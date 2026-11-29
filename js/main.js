@@ -241,6 +241,13 @@ if (S.isTouch) {
   initTouch({
     onInteract: interactNow,
     onBury: buryNow,
+    onToggleMute: () => {
+      setMuted(!isMuted());
+      const muted = isMuted();
+      toast(muted ? 'sound off' : 'sound on', 1.2);
+      return muted;
+    },
+    isMuted,
   });
   titleEl.querySelector('.go').textContent = 'TAP TO PLAY';
   pauseEl.querySelector('.go').textContent = 'TAP TO RESUME';
@@ -251,7 +258,7 @@ if (S.isTouch) {
     '<b>BITE</b> - a comic boop for dog noses and ranger ankles<br>' +
     'no fall damage. squirrels do not take fall damage. this is science.';
   const help = document.getElementById('hud-help');
-  if (help) help.innerHTML = 'left stick: move - drag right side: look<br>jump / bite / act / bury buttons - sprint toggles';
+  if (help) help.innerHTML = 'left stick: move - drag right side: look<br>jump / bite / act / bury buttons - sprint toggles - sound button';
 }
 
 // ---------- debug screenshot mode: ?shot=<pose>&t=<hour> ----------

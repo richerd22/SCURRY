@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0c0f0a">
-<meta name="scurry-version" content="0.7.16">
+<meta name="scurry-version" content="0.7.17">
 <title>SCURRY - a Boston Common squirrel game</title>
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0c0f0a;
@@ -74,6 +74,8 @@
     width: 58px; height: 58px; font-size: 11px; }
   #btn-sprint { left: calc(38px + env(safe-area-inset-left)); bottom: calc(232px + env(safe-area-inset-bottom));
     width: 56px; height: 56px; font-size: 10.5px; }
+  #btn-mute { left: calc(14px + env(safe-area-inset-left)); top: calc(102px + env(safe-area-inset-top));
+    width: 54px; height: 54px; font-size: 9px; line-height: 1.15; }
 
   /* ---- small screens / touch HUD ---- */
   @media (max-width: 700px) {
@@ -190,6 +192,7 @@ E interact / beg / snatch - F bury food - CLICK bite (boop) - G map - M mute</di
   <div class="tbtn" id="btn-bite">BITE</div>
   <div class="tbtn" id="btn-act">ACT</div>
   <div class="tbtn" id="btn-bury">BURY</div>
+  <button type="button" class="tbtn" id="btn-mute" aria-label="Toggle sound" aria-pressed="false">SOUND ON</button>
 </div>
 
 <div class="overlay" id="title">

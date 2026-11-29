@@ -71,3 +71,13 @@ test('pause before any WebAudio gesture is safe and schedules nothing',async()=>
     assert.equal(called,0);
   }finally{globalThis.setTimeout=priorSet;}
 });
+test('touch UI exposes a separate accessible sound control and main wires it to saved mute state',()=>{
+  const touch=readFileSync(new URL('../js/ui/touch.js',import.meta.url),'utf8');
+  const main=readFileSync(new URL('../js/main.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  assert.match(html,/id="btn-mute"[^>]*aria-label="Toggle sound"[^>]*aria-pressed="false"/);
+  assert.match(touch,/holdButton\('btn-mute'/);
+  assert.match(touch,/muteButton\.textContent = muted \? 'SOUND OFF' : 'SOUND ON'/);
+  assert.match(main,/onToggleMute: \(\) =>/);
+  assert.match(main,/isMuted,/);
+});

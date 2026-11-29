@@ -6,7 +6,7 @@
 import { S } from '../state.js';
 import { pressBite, setTouchKey } from '../systems/player.js';
 
-export function initTouch({ onInteract, onBury }) {
+export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
   const ui = document.getElementById('touchui');
   if (!ui) return;
   ui.style.display = 'block';
@@ -115,6 +115,20 @@ export function initTouch({ onInteract, onBury }) {
     S.touch.sprint = !S.touch.sprint;
     setTouchKey('ShiftLeft', S.touch.sprint);
     el.classList.toggle('on', S.touch.sprint);
+  });
+  // Phones do not have the desktop M key. Keep sound in the touch layer,
+  // away from the look zone and every movement control, with an explicit
+  // state label so a quiet park is never a mystery.
+  const muteButton = document.getElementById('btn-mute');
+  const renderMute = (muted) => {
+    if (!muteButton) return;
+    muteButton.classList.toggle('on', !!muted);
+    muteButton.textContent = muted ? 'SOUND OFF' : 'SOUND ON';
+    muteButton.setAttribute('aria-pressed', String(!!muted));
+  };
+  renderMute(isMuted ? isMuted() : false);
+  holdButton('btn-mute', () => {
+    if (onToggleMute) renderMute(onToggleMute());
   });
   // The shared keyboard state also clears on focus loss. Reset the toggle
   // badge with it or iOS can display SPRINT ON while actually walking.
