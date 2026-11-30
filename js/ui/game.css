@@ -169,6 +169,83 @@ body:not(.playing) :is(.hud, .park-tools, #touchui) { display: none !important; 
 }
 .forage-heading { margin-top: -5px; }
 #forage-note { margin: 3px 0 0; color: var(--muted); }
+.pantry-pockets { flex-wrap: wrap; }
+#pantry-award { margin-top: 5px; color: var(--gold); white-space: nowrap; }
+#pantry-forage {
+  display: block;
+  pointer-events: auto;
+  margin-top: 5px;
+  min-height: 30px;
+  padding: 2px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  width: 100%;
+  background: transparent;
+  color: var(--gold);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#pantry-forage span { float: right; }
+.atlas-open #touchui { display: none !important; }
+.atlas-open #app canvas { pointer-events: none; }
+#map-panel {
+  max-height: calc(100dvh - 117px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+.atlas-views { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 9px; }
+.atlas-views button, #map-close {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #1b3025;
+  color: var(--cream);
+  font: 700 10px/1.2 ui-monospace, monospace;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.atlas-views button[aria-pressed="true"] { background: var(--gold); color: #201909; }
+#map-forage p { margin-block: 9px; color: var(--muted); line-height: 1.45; }
+#forage-destinations { display: grid; grid-template-columns: repeat(auto-fit, minmax(143px, 1fr)); gap: 6px; }
+.forage-destination {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #1b3025;
+  color: var(--muted);
+  text-align: left;
+  font: 11px/1.4 ui-monospace, monospace;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.forage-destination strong { color: var(--cream); font-size: 14px; }
+.forage-method { color: var(--gold); font-weight: 700; text-transform: uppercase; }
+.forage-destination:hover, .forage-destination[aria-pressed="true"] { border-color: var(--gold); }
+#winter-finish {
+  background: radial-gradient(ellipse at 50% 36%, #38422a91, #0b130df0 74%);
+  text-align: center;
+}
+.winter-panel {
+  width: min(100%, 31rem);
+  border-color: #f6cc7582;
+  background: linear-gradient(155deg, #33432b, #142219 76%);
+}
+.winter-medal { width: clamp(76px, 14vw, 112px); height: auto; margin-bottom: 10px; }
+.winter-panel .eyebrow { display: block; margin-bottom: 10px; }
+.winter-panel p:not(.eyebrow) { max-width: 32ch; margin-inline: auto; }
+@media (max-height: 420px) {
+  .winter-panel { padding-block: 12px; }
+  .winter-medal { height: 64px; margin-bottom: 3px; }
+}
 
 #hud-clock, .park-tools { right: calc(var(--hud-x) + env(safe-area-inset-right)); }
 #hud-clock { top: calc(12px + env(safe-area-inset-top)); padding: 5px 8px; background: var(--panel); border-radius: 4px; color: var(--muted); }

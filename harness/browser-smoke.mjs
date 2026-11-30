@@ -128,7 +128,7 @@ async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false
         'Field Notes must open in map panel');
       assert.equal(await page.locator('#map-guide [role="listitem"]').count(),15);
       await page.screenshot({path:out+'/'+title+'-field-notes.png'});
-      await page.locator('#map-guide-toggle').tap();
+      await page.locator('#map-overview-toggle').tap();
       assert.equal(await page.locator('#map-canvas').isVisible(),true,
         'Field Notes must return to the atlas');
       await page.screenshot({ path: out + '/' + title + '-atlas.png' });
@@ -865,18 +865,23 @@ async function checkTouchGameplay() {
     await page.locator('#play-game').tap();
     await page.waitForFunction(() => document.getElementById('pantry-meter').value === 1);
     assert.equal(await page.locator('#first-forage').isHidden(),true,'completed guide stays dismissed after reload');
+    await page.locator('#pantry-forage').tap();
+    await page.getByRole('button',{name:'Track Acorn patch'}).tap();
+    assert.match(await page.locator('#map-route').innerText(),/acorn patch/i);
+    await page.locator('#map-route').tap();
     await page.locator('#map-toggle').tap();
     await page.locator('#map-guide-toggle').tap();
     const saved=page.locator('#map-guide [data-note-id="burrows"]');
     assert.equal(await saved.getAttribute('data-found'),'true',
       'Field Notes burrow discovery must survive a full reload');
     await page.screenshot({path:out+'/'+title+'-saved-notes.png'});
-    await page.locator('#map-guide-toggle').tap();
+    await page.locator('#map-close').tap();
     await page.evaluate(() => window.__scurryQA.place(140,0,42));
     await page.waitForFunction(() => {
       try { return JSON.parse(localStorage.getItem('scurry-field-notes-v1'))?.ids?.includes('bandstand'); }
       catch { return false; }
     },null,{timeout:15000});
+    await page.locator('#map-toggle').tap();
     await page.waitForFunction(() => document.querySelector(
       '#map-legend [data-note-id="bandstand"]')?.dataset.found==='true',
       null,{timeout:10000});
@@ -891,6 +896,62 @@ async function checkTouchGameplay() {
     results.push({title,status:'FAIL'});
     try{await page.screenshot({path:out+'/'+title+'-failure.png'});}catch{}
   } finally {await context.close();}
+}
+
+async function checkPantryEnding() {
+  const title = 'pantry-ending';
+  const context = await browser.newContext({ viewport: { width: 960, height: 640 } });
+  const page = await context.newPage();
+  page.on('pageerror', e => faults.push(title + ': JS ' + (e.stack || e.message)));
+  page.on('console', m => { if (m.type() === 'error') faults.push(title + ': console ' + m.text()); });
+  try {
+    await page.goto(base + '/?qa=1&lowq=1', { waitUntil:'domcontentloaded', timeout:60000 });
+    await page.waitForFunction(() => !!window.__scurryQA, null, { timeout:120000 });
+    await page.evaluate(() => localStorage.setItem('scurry-save-v1', JSON.stringify({ v:1, stash:58 })));
+    await page.reload({ waitUntil:'domcontentloaded', timeout:60000 });
+    await page.locator('#play-game').click({ timeout:120000 });
+    await page.waitForFunction(() => document.getElementById('pantry-meter').value === 58);
+    await page.keyboard.press('g');
+    await page.waitForFunction(() => !document.pointerLockElement);
+    await page.locator('#map-forage-toggle').click();
+    assert.equal(await page.locator('#forage-destinations button').count(),3);
+    await page.getByRole('button',{name:'Track Acorn patch'}).click();
+    assert.match(await page.locator('#map-route').innerText(),/Acorn patch/);
+    assert.equal(await page.evaluate(() => window.__scurryQA.state().paused),false,
+      'the atlas releasing mouse lock must not pause gameplay');
+    await page.evaluate(() => window.__scurryQA.placeOnTerrain(30,35,-2.2));
+    await page.waitForFunction(() => /take acorn/i.test(window.__scurryQA.state().prompt || ''));
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => window.__scurryQA.state().bury?.includes('acorn'));
+    await page.keyboard.press('f');
+    await page.waitForFunction(() => document.getElementById('pantry-meter').value === 59);
+    await page.evaluate(() => window.__scurryQA.placeOnTerrain(22.4,55.7,0));
+    await page.waitForFunction(() => /snatch it/i.test(window.__scurryQA.state().prompt || ''));
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => window.__scurryQA.state().bury?.includes('sandwich'));
+    assert.match(await page.locator('#hud-carried').innerText(), /Sandwich scrap · \+2/);
+    await page.keyboard.press('f');
+    const finish = page.getByRole('dialog', { name: 'Ready for winter.' });
+    await finish.waitFor();
+    assert.equal(await page.evaluate(() => window.__scurryQA.state().paused),true);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('scurry-save-v1')).stash),61);
+    await page.screenshot({ path: out + '/' + title + '.png' });
+    await page.getByRole('button', { name: 'Keep exploring' }).click();
+    await page.locator('#pantry-award').waitFor();
+    assert.equal(await page.evaluate(() => window.__scurryQA.state().paused),false);
+    assert.equal(await finish.isHidden(),true);
+    await page.reload({ waitUntil:'domcontentloaded', timeout:60000 });
+    await page.locator('#play-game').click({ timeout:120000 });
+    await page.locator('#pantry-award').waitFor();
+    assert.equal(await finish.isHidden(),true,'the finish should not reopen on reload');
+    assert.equal(await page.locator('#pantry-count').innerText(),'61 / 60');
+    results.push({title,status:'PASS'});
+    console.log(title+': PASS atlas route, real acorn and picnic, finish, resume and saved badge');
+  } catch (e) {
+    faults.push(title+': '+(e.stack||e));
+    results.push({title,status:'FAIL'});
+    try { await page.screenshot({ path: out + '/' + title + '-failure.png' }); } catch {}
+  } finally { await context.close(); }
 }
 
 async function checkBootRecovery() {
@@ -917,6 +978,7 @@ try {
   if (suite==='all'||suite==='gameplay') {
     await checkGameplay();
     await checkTouchGameplay();
+    await checkPantryEnding();
     await checkBootRecovery();
   }
   if (suite==='all'||suite==='visuals') {

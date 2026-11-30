@@ -2,19 +2,19 @@
 
 **What is this?**
 A first-person squirrel game on a full model of Boston Common + the Public
-Garden. No missions, no shooting, no winning screen - you are a squirrel,
-winter is coming, and the only score that matters is how much food you
-bury before you get there. Play it at https://scurry.cold.fyi - it runs
+Garden. You’re a squirrel. Fill the winter pantry to earn your winter
+badge, then keep exploring at your own pace. Play it at https://scurry.cold.fyi - it runs
 in the browser on desktop and phones, nothing to install.
 
 **How do I play on my phone?**
-Open the site and tap TAP TO PLAY. Left thumbstick moves, drag the right
+Open the site and tap Play. Left thumbstick moves, drag the right
 side of the screen to look, and the round buttons are JUMP, BITE, ACT
 (beg / take / interact) and BURY, plus a SPRINT toggle. It works in
 Safari and in in-app browsers (the ones inside Instagram, etc.) - no
 pointer lock or special mode needed.
 
 **How do I get food?**
+- **Gather:** open Forage routes for directions to a renewable acorn patch.
 - **Beg:** walk up to someone sitting on a bench and press E / ACT. Look
   cute. Receive snacks.
 - **Steal:** picnics have food on the blanket. The owners look away -
@@ -23,9 +23,9 @@ pointer lock or special mode needed.
 - **The pretzel cart** by the bandstand: the vendor can be begged too.
 
 **What do I do with food?**
-Carry one item at a time. Press F / BURY on grass to bury it: stash +1
-and your winter meter fills. Eating is not simulated. This is a hoarding
-game. We respect it.
+Carry one item at a time. Press F / BURY on grass to bury it. Nuts are
+worth one, pretzels, sandwiches and popcorn are worth two, and croissants
+are worth three. Eating is not simulated. This is a hoarding game.
 
 **The dogs?**
 Off-leash and extremely interested in you. On the ground they'll chase;
@@ -59,9 +59,9 @@ dusk, night (lamps on, windows lit, stars out), dawn. The park is best at
 golden hour. The squirrel has opinions about this and so do we.
 
 **Is my progress saved?**
-Not yet. The stash resets when you close the tab. Saving, the canopy
-highway network, burrow tunnels, the hawk (her name is Hawk Dua), geese,
-crows, and multiplayer are all on the roadmap.
+Yes, in your current browser. Your stash, caps, winter badge and Field
+Notes survive a reload. The ranger can still raid your stash, but you
+won’t lose a badge you’ve earned.
 
 **Who made this?**
 Third Polar Arch. The dogs, humans and lamp posts are CC0 models by

@@ -6,6 +6,8 @@ import { test } from 'node:test';
 
 const source = readFileSync(new URL('../js/systems/food.js', import.meta.url), 'utf8');
 const gardenLayout = readFileSync(new URL('../js/world/garden-lagoon-layout.js', import.meta.url),'utf8');
+const pantrySource = readFileSync(new URL('../js/systems/winter-pantry.js', import.meta.url), 'utf8');
+const pantry = await import('data:text/javascript;base64,' + Buffer.from(pantrySource).toString('base64'));
 class Vector3 {
   constructor(x=0,y=0,z=0) { Object.assign(this,{x,y,z}); }
   set(x,y,z) { Object.assign(this,{x,y,z}); return this; }
@@ -26,7 +28,7 @@ let moduleCounter = 0;
 async function harness() {
   const S = {
     scene: { meshes:new Set(), add(m){this.meshes.add(m);},remove(m){this.meshes.delete(m);} },
-    foods:[], interactables:[], blankets:[], stash:0, caps:0, carried:null,
+    foods:[], solids:[], interactables:[], blankets:[], stash:0, caps:0, carried:null,
     player: { pos:new Vector3(1,0,1), grounded:true, climbing:null,
       inHollow:false,inBurrow:false,inFenway:false,inGarden:false,
       inCityHall:false,inEsplanade:false }
@@ -39,7 +41,7 @@ async function harness() {
   globalThis.__foodTest = { THREE, S, audio, toast(){}, setGossip(){},
     setCarriedVisual(){}, groundHeight(){ return 0; },
     isGrass(x,z){ return x>=0 && z>=0; },
-    crossedPantryMilestone(){ return null; }, pantryMilestoneMessage(){ return ''; },
+    pantry,
     gardenBridgeDeck:lagoon.gardenBridgeDeck,gardenBridgeHeight:lagoon.gardenBridgeHeight };
   const body = source.replace("import * as THREE from 'three';", 'const THREE = globalThis.__foodTest.THREE;')
     .replace("import { S } from '../state.js';", 'const S = globalThis.__foodTest.S;')
@@ -52,8 +54,8 @@ async function harness() {
       'const {toast,setGossip} = globalThis.__foodTest;')
     .replace("import { setCarriedVisual } from './player.js';",
       'const {setCarriedVisual} = globalThis.__foodTest;')
-    .replace("import { crossedPantryMilestone, pantryMilestoneMessage } from './winter-pantry.js';",
-      'const {crossedPantryMilestone,pantryMilestoneMessage} = globalThis.__foodTest;');
+    .replace(/import \{ (.+) \} from '\.\/winter-pantry\.js';/,
+      'const { $1 } = globalThis.__foodTest.pantry;');
   assert.ok(!body.includes('import '), 'all dependency imports must be replaced');
   const mod = await import('data:text/javascript;base64,' +
     Buffer.from(body+'\n// test-harness-'+(++moduleCounter)).toString('base64'));
@@ -119,6 +121,36 @@ test('stale bury actions cannot increment stash twice or after leaving grass', a
   stale.action();
   assert.equal(h.S.stash,3);
   assert.equal(h.S.carried,'acorn');
+});
+test('a higher-value snack can finish the pantry, but finishing only happens once', async () => {
+  const h = await harness();
+  const earned = [];
+  h.S.onPantryEarned = () => earned.push(h.S.stash);
+  h.S.stash = 59; h.S.carried = 'pretzel';
+  h.buryAction().action();
+  assert.equal(h.S.stash, 61);
+  assert.equal(h.S.pantryEarned, true);
+  h.S.stash = 58; h.S.carried = 'croissant';
+  h.buryAction().action();
+  assert.equal(h.S.stash, 61);
+  assert.deepEqual(earned, [61]);
+});
+test('the acorn patch does not stack food or refill while the player waits in it', async () => {
+  const h = await harness();
+  h.initFood();
+  const getPatch = () => h.S.foods.filter(f => f.source === 'acorn-patch');
+  const initial = getPatch();
+  assert.equal(initial.length, pantry.ACORN_PATCH.spots.length);
+  const [first] = initial;
+  h.removeFoodItem(first);
+  h.S.player.pos.set(first.x, 0, first.z);
+  h.updateFood(80);
+  assert.equal(getPatch().length, initial.length - 1);
+  h.S.player.pos.set(1, 0, 1);
+  h.updateFood(1);
+  h.updateFood(80);
+  assert.equal(getPatch().length, initial.length);
+  assert.ok(getPatch().some(f => f !== first && f.x === first.x && f.z === first.z));
 });
 
 test('home park ambient food restocks even when many realm/cache items exist', async () => {

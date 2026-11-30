@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 const source = readFileSync(new URL('../js/systems/save.js', import.meta.url), 'utf8');
+const pantrySource = readFileSync(new URL('../js/systems/winter-pantry.js', import.meta.url), 'utf8');
+const pantryUrl = 'data:text/javascript;base64,' + Buffer.from(pantrySource).toString('base64');
 async function harness(storage, initial = {}) {
   const S = { stash: 0, caps: 0, muted: false, timeHours: 17.6, ...initial };
   let muted = false;
@@ -14,6 +16,8 @@ async function harness(storage, initial = {}) {
   else Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => storage });
   const body = source
     .replace("import { S } from '../state.js';", 'const S = globalThis.__scurryTestS;')
+    .replace("import { WINTER_PANTRY_GOAL } from './winter-pantry.js';",
+      'const { WINTER_PANTRY_GOAL } = await import(' + JSON.stringify(pantryUrl) + ');')
     .replace("import { isMuted, setMuted } from './audio.js';",
       'const isMuted = () => globalThis.__scurryTestAudio.get();\nconst setMuted = m => globalThis.__scurryTestAudio.set(m);');
   assert.ok(!body.includes("import {"), 'dependency stubs must match source imports');
@@ -82,6 +86,27 @@ test('legacy players with a stocked pantry do not see the tutorial', async () =>
   h.loadSave(); h.observeSave();
   assert.equal(h.S.firstForageDone, true);
   assert.equal(s.writes, 0);
+});
+test('an earned winter badge survives losses and reloads without inflating the live stash', async () => {
+  const s = memoryStore(), h = await harness(s);
+  h.loadSave();
+  h.S.stash = 61; h.S.pantryEarned = true; h.observeSave();
+  h.S.stash = 45; h.observeSave();
+  const returning = await harness(s);
+  const save = returning.loadSave();
+  assert.equal(save.pantryEarned, true);
+  assert.equal(save.stash, 45);
+  returning.observeSave();
+  assert.equal(s.writes, 2);
+});
+test('legacy saves at the goal inherit the badge without a load-time rewrite', async () => {
+  const s = memoryStore(JSON.stringify({v: 1, stash: 60}));
+  const h = await harness(s);
+  assert.equal(h.loadSave().pantryEarned, true);
+  h.observeSave();
+  assert.equal(s.writes, 0);
+  h.S.stash = 45; h.observeSave();
+  assert.equal(JSON.parse(s.raw).pantryEarned, true);
 });
 test('unsupported future save stays byte-for-byte intact', async () => {
   const raw = JSON.stringify({ v: 99, stash: 100, futurePerks: ['rainbow tail'] });
