@@ -746,6 +746,10 @@ async function checkTouchGameplay() {
     await page.locator('#play-game').tap();
     await page.waitForFunction(()=>window.__scurryQA.state().started,null,{timeout:15000});
     await page.waitForFunction(() => /gold marker/.test(document.getElementById('forage-note').textContent));
+    assert.equal(await page.locator('#first-forage button').evaluate(button => {
+      const { left, top, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    }), true, 'the right-side look surface must not intercept Hide');
     await page.screenshot({path:out+'/mobile-first-forage.png'});
     await page.evaluate(() => {
       const stick=document.getElementById('stick-base'),r=stick.getBoundingClientRect();

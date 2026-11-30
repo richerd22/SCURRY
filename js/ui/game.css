@@ -126,6 +126,7 @@ body:not(.playing) :is(.hud, .park-tools, #touchui) { display: none !important; 
   text-shadow: 0 1px 4px #000c;
 }
 #hud-topleft {
+  z-index: 7;
   top: calc(12px + env(safe-area-inset-top));
   left: calc(var(--hud-x) + env(safe-area-inset-left));
   width: clamp(154px, 24vw, 225px);
