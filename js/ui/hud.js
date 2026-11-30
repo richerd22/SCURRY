@@ -4,6 +4,7 @@
 import { S } from '../state.js';
 import { clockString, phaseName } from '../systems/daycycle.js';
 import { loadSave, observeSave } from '../systems/save.js';
+import { WINTER_PANTRY_GOAL, pantryProgress } from '../systems/winter-pantry.js';
 
 const el = {};
 export function initHUD() {
@@ -36,9 +37,11 @@ export function updateHUD(promptText, warnText) {
   observeSave(); // save persistence: dirty-checked, writes only on change
   if (!el['hud-stash']) return;
   el['hud-stash'].textContent = 'STASH ' + S.stash + (S.caps > 0 ? ' · CAPS ' + S.caps : '');
+  const pantry = pantryProgress(S.stash);
   const barLen = 24;
-  const filled = Math.min(barLen, Math.round(S.stash / 60 * barLen));
-  el['hud-bar'].textContent = 'winter [' + '#'.repeat(filled) + '-'.repeat(barLen - filled) + ']';
+  const filled = Math.min(barLen, Math.round(pantry.stored / WINTER_PANTRY_GOAL * barLen));
+  el['hud-bar'].textContent = (pantry.complete ? 'WINTER PANTRY READY ' : 'winter pantry ')
+    + pantry.stored + '/' + WINTER_PANTRY_GOAL + ' [' + '#'.repeat(filled) + '-'.repeat(barLen - filled) + ']';
   el['hud-carried'].textContent = S.carried ? 'carrying: ' + (FOOD_NAMES[S.carried] || S.carried) : 'paws empty';
   el['hud-clock'].textContent = clockString(S.timeHours) + ' ' + phaseName(S.timeHours);
   el['hud-prompt'].textContent = promptText || '';

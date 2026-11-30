@@ -9,6 +9,7 @@ import { gardenBridgeDeck,gardenBridgeHeight } from '../world/garden-lagoon-layo
 import { sfx } from './audio.js';
 import { toast, setGossip } from '../ui/hud.js';
 import { setCarriedVisual } from './player.js';
+import { crossedPantryMilestone, pantryMilestoneMessage } from './winter-pantry.js';
 
 const FOOD_STYLE = {
   acorn:    { color: 0x7a4a22, s: 0.055 },
@@ -273,11 +274,13 @@ export function buryAction() {
       if (!canBuryHere()) return;
       const type = S.carried;
       const value = BURY_VALUES[type] || 1;
+      const previousStash = S.stash;
       S.carried = null;
       setCarriedVisual(null);
       S.stash += value;
       sfx.dig();
-      toast(value > 1
+      const milestone = crossedPantryMilestone(previousStash, S.stash);
+      toast(milestone ? pantryMilestoneMessage(milestone) : value > 1
         ? 'buried. stash: ' + S.stash + ' (+' + value + ' - the good stuff). future you is eating well.'
         : 'buried. stash: ' + S.stash + '. future you says thanks.', 2.4);
       if (S.onStashChange) S.onStashChange();
