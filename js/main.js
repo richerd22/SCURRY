@@ -1093,7 +1093,7 @@ const clock = new THREE.Clock();
 const mobileQuality = createMobileQualityState();
 let appliedQualityTier = 0;
 function perfLadder(rawFrameDt) {
-  if (!S.isTouch || S.debugShot || !S.started || S.paused) return;
+  if (!S.isTouch || S.debugShot || S.lowQ || !S.started || S.paused) return;
   const tier = advanceMobileQuality(mobileQuality, rawFrameDt);
   if (tier === appliedQualityTier) return;
   appliedQualityTier = tier;

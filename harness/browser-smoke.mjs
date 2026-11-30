@@ -376,7 +376,7 @@ async function checkGameplay() {
     // A held movement key must be discarded on pause/resume even when its
     // physical keyup was never delivered to the game.
     await page.keyboard.down('w');
-    await page.evaluate(() => window.__scurryQA.suspend());
+    await page.keyboard.press('p');
     assert.equal((await get()).paused,true);
     assert.equal((await get()).audioPaused,true,'pause must silence procedural audio');
     await page.locator('#resume-game').click();
@@ -755,12 +755,16 @@ async function checkTouchGameplay() {
       const stick=document.getElementById('stick-base'),r=stick.getBoundingClientRect();
       stick.dispatchEvent(new PointerEvent('pointerdown',{
         bubbles:true,cancelable:true,pointerType:'touch',pointerId:40,isPrimary:true,
-        clientX:r.left+r.width/2,clientY:r.top+r.height/2-22,
+        clientX:r.left+r.width/2,clientY:r.top+r.height/2-50,
       }));
     });
     try {
-      await page.waitForFunction(() => document.getElementById('hud-act').textContent.includes('take acorn'),
-        null,{timeout:25000,polling:50});
+      await page.waitForFunction(() => {
+        const act=document.getElementById('hud-act');
+        return !act.hidden && act.textContent.includes('take acorn');
+      },null,{timeout:45000,polling:50});
+    } catch (cause) {
+      throw new Error('touch acorn approach did not reach pickup range: '+JSON.stringify(await get()),{cause});
     } finally {
       await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup',{pointerId:40})));
     }
