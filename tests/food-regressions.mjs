@@ -39,6 +39,7 @@ async function harness() {
   globalThis.__foodTest = { THREE, S, audio, toast(){}, setGossip(){},
     setCarriedVisual(){}, groundHeight(){ return 0; },
     isGrass(x,z){ return x>=0 && z>=0; },
+    crossedPantryMilestone(){ return null; }, pantryMilestoneMessage(){ return ''; },
     gardenBridgeDeck:lagoon.gardenBridgeDeck,gardenBridgeHeight:lagoon.gardenBridgeHeight };
   const body = source.replace("import * as THREE from 'three';", 'const THREE = globalThis.__foodTest.THREE;')
     .replace("import { S } from '../state.js';", 'const S = globalThis.__foodTest.S;')
@@ -50,7 +51,9 @@ async function harness() {
     .replace("import { toast, setGossip } from '../ui/hud.js';",
       'const {toast,setGossip} = globalThis.__foodTest;')
     .replace("import { setCarriedVisual } from './player.js';",
-      'const {setCarriedVisual} = globalThis.__foodTest;');
+      'const {setCarriedVisual} = globalThis.__foodTest;')
+    .replace("import { crossedPantryMilestone, pantryMilestoneMessage } from './winter-pantry.js';",
+      'const {crossedPantryMilestone,pantryMilestoneMessage} = globalThis.__foodTest;');
   assert.ok(!body.includes('import '), 'all dependency imports must be replaced');
   const mod = await import('data:text/javascript;base64,' +
     Buffer.from(body+'\n// test-harness-'+(++moduleCounter)).toString('base64'));
