@@ -30,7 +30,8 @@ import { buildMBTA, initMBTA, updateMBTA, mbtaDebugState, qaAdvanceMBTA } from '
 import { initAudio, setMuted, isMuted, setGameAudioPaused, isGameAudioPaused } from './systems/audio.js';
 import { initHUD, updateHUD, toast } from './ui/hud.js';
 import { initTouch } from './ui/touch.js';
-import { initParkMap, updateParkMap } from './ui/park-map.js';
+import { initParkMap, updateParkMap, closeParkMap } from './ui/park-map.js';
+import { startFirstForage, updateFirstForage, dismissFirstForage } from './systems/first-forage.js';
 import { initDiscoveries, updateDiscoveries } from './systems/discoveries.js';
 import { createContactRecorder } from './systems/contact-recorder.js';
 import { boxSurfaceHeight, walkSurface } from './systems/collision.js';
@@ -181,15 +182,23 @@ S.fadeCatch = (lost, opts) => {
 // ---------- title / pause ----------
 const titleEl = document.getElementById('title');
 const pauseEl = document.getElementById('pause');
+const playButton = document.getElementById('play-game');
+const resumeButton = document.getElementById('resume-game');
+let resetTouchInput = () => {};
 function startGame() {
   // Starting/resuming is a new input session: no keys held behind overlays.
   clearPlayerInput();
+  resetTouchInput();
   initAudio();
   setGameAudioPaused(false);
+  if (!S.started) startFirstForage();
   S.started = true;
   S.paused = false;
   titleEl.style.display = 'none';
   pauseEl.style.display = 'none';
+  document.body.classList.add('playing');
+  syncPlayerCamera(camera);
+  renderer.domElement.focus({ preventScroll: true });
   // pointer lock is desktop-only; touch devices play without it (and iOS
   // Safari / in-app browsers would throw or silently fail the request)
   if (!S.isTouch && !(qaLocal && Q.has('nolock')) && renderer.domElement.requestPointerLock) {
@@ -199,8 +208,9 @@ function startGame() {
     } catch (e) { /* no lock, no problem - mouse still works via click-drag fallback */ }
   }
 }
-titleEl.addEventListener('click', startGame);
-pauseEl.addEventListener('click', startGame);
+renderer.domElement.tabIndex = -1;
+playButton.addEventListener('click', startGame);
+resumeButton.addEventListener('click', startGame);
 // Only *losing a lock we actually held* pauses desktop play. Browsers
 // can deny requestPointerLock (privacy, embedded tabs, automation). An
 // unsuccessful request must keep play alive with mouse-drag camera fallback.
@@ -209,36 +219,44 @@ document.addEventListener('pointerlockchange', () => {
   if (S.debugShot || S.isTouch) return;
   const locked = document.pointerLockElement === renderer.domElement;
   if (locked) {
+    if (S.paused || document.hidden) {
+      document.exitPointerLock();
+      return;
+    }
     previouslyLocked = true;
-    S.paused = false;
-    setGameAudioPaused(false);
-    pauseEl.style.display = 'none';
   } else if (previouslyLocked) {
     previouslyLocked = false;
-    if (S.started) {
-      clearPlayerInput();
-      S.paused = true;
-      setGameAudioPaused(true);
-      pauseEl.style.display = 'flex';
-    }
+    suspendGame();
   }
 });
 
 // Safari sometimes background-suspends without a blur or pointer-lock event.
 // Pause physics; each input module separately releases its held controls.
 const suspendGame = () => {
-  if (!S.started || S.debugShot) return;
+  if (!S.started || S.paused || S.debugShot) return;
   clearPlayerInput();
+  resetTouchInput();
   S.paused = true;
+  closeParkMap();
   setGameAudioPaused(true);
+  document.body.classList.remove('playing');
   pauseEl.style.display = 'flex';
+  if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+  if (!document.hidden) resumeButton.focus({ preventScroll: true });
 };
+document.getElementById('pause-game').addEventListener('click', suspendGame);
+document.addEventListener('keydown', (e) => {
+  if (!S.started || S.paused || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.code === 'KeyP') suspendGame();
+  if (e.code === 'Escape' && !document.pointerLockElement && !closeParkMap()) suspendGame();
+  if (e.code === 'KeyH') dismissFirstForage();
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) suspendGame(); });
 window.addEventListener('pagehide', suspendGame);
 
 // ---------- touch controls (mobile requirement) ----------
 if (S.isTouch) {
-  initTouch({
+  resetTouchInput = initTouch({
     onInteract: interactNow,
     onBury: buryNow,
     onToggleMute: () => {
@@ -249,16 +267,6 @@ if (S.isTouch) {
     },
     isMuted,
   });
-  titleEl.querySelector('.go').textContent = 'TAP TO PLAY';
-  pauseEl.querySelector('.go').textContent = 'TAP TO RESUME';
-  const ctl = titleEl.querySelector('.controls');
-  if (ctl) ctl.innerHTML = '<b>LEFT STICK</b> scurry &nbsp; <b>DRAG</b> right side to look &nbsp; <b>SPRINT</b> toggle to run<br>' +
-    '<b>push into a trunk</b> to climb - canopy tops are walkable, leap tree to tree<br>' +
-    '<b>ACT</b> beg / take / snatch / slip through knot-holes &nbsp; <b>BURY</b> stash food (+1)<br>' +
-    '<b>BITE</b> - a comic boop for dog noses and ranger ankles<br>' +
-    'no fall damage. squirrels do not take fall damage. this is science.';
-  const help = document.getElementById('hud-help');
-  if (help) help.innerHTML = 'left stick: move - drag right side: look<br>jump / bite / act / bury buttons - sprint toggles - sound button';
 }
 
 // ---------- debug screenshot mode: ?shot=<pose>&t=<hour> ----------
@@ -274,6 +282,7 @@ if (Q.has('shot')) {
   const eye = Number(Q.get('eye'));
   if (Q.has('eye') && Number.isFinite(eye) && eye >= 0.15 && eye <= 2) S.debugEye = eye;
   S.started = true;
+  document.body.classList.add('playing');
   titleEl.style.display = 'none';
   pauseEl.style.display = 'none';
   if (Q.get('t')) S.timeHours = parseFloat(Q.get('t'));
@@ -1014,15 +1023,7 @@ if (qaLocal) {
       syncPlayerCamera(camera);
       scanInteractions();
     },
-    suspend: () => {
-      // A real background/visibility transition also exits pointer lock.
-      if (document.pointerLockElement && document.exitPointerLock)
-        document.exitPointerLock();
-      clearPlayerInput();
-      S.paused = true;
-      setGameAudioPaused(true);
-      pauseEl.style.display = 'flex';
-    },
+    suspend: suspendGame,
   });
   // Low-cost software WebGL for the real play loop, not just screenshot mode.
   if (Q.has('lowq') && !S.debugShot) {
@@ -1149,8 +1150,8 @@ function loop() {
     // Realm clamps, catches, and portals may move the feet after physics.
     syncPlayerCamera(camera);
     scanInteractions();
-    const prompt = currentE ? currentE.label : (currentF ? currentF.label : '');
-    updateHUD(prompt, warnings());
+    updateFirstForage(!!currentF);
+    updateHUD(currentE?.label, currentF?.label, warnings());
     updateParkMap(dt);
     updateDiagnostics(dt, rawFrameDt);
   }
@@ -1163,4 +1164,10 @@ function loop() {
     lastIdleRender = performance.now();
   }
 }
+if (!S.started) {
+  camera.position.set(-96, visibleGroundHeight(-96, 6) + 2.4, 6);
+  camera.lookAt(-140, 1.5, 0);
+}
 loop();
+playButton.disabled = false;
+document.getElementById('boot-status').textContent = '';

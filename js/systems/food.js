@@ -282,7 +282,7 @@ export function buryAction() {
       const milestone = crossedPantryMilestone(previousStash, S.stash);
       toast(milestone ? pantryMilestoneMessage(milestone) : value > 1
         ? 'buried. stash: ' + S.stash + ' (+' + value + ' - the good stuff). future you is eating well.'
-        : 'buried. stash: ' + S.stash + '. future you says thanks.', 2.4);
+        : 'buried. stash: ' + S.stash + '. future you says thanks.', milestone ? 4.2 : 2.4);
       if (S.onStashChange) S.onStashChange();
     },
   };

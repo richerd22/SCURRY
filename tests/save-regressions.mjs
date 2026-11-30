@@ -64,6 +64,25 @@ test('corrupted JSON and blocked localStorage do not throw', async () => {
   h.S.stash = 3;
   assert.doesNotThrow(() => h.observeSave());
 });
+test('the guide can be dismissed at zero stash and stays dismissed across reloads', async () => {
+  const s = memoryStore();
+  const h = await harness(s);
+  h.loadSave();
+  assert.equal(h.S.firstForageDone, false);
+  h.S.firstForageDone = true; h.observeSave(); h.observeSave();
+  assert.equal(s.writes, 1);
+  assert.equal(JSON.parse(s.raw).firstForageDone, true);
+  const returning = await harness(s);
+  returning.loadSave();
+  assert.equal(returning.S.firstForageDone, true);
+});
+test('legacy players with a stocked pantry do not see the tutorial', async () => {
+  const s = memoryStore(JSON.stringify({v: 1, stash: 3}));
+  const h = await harness(s);
+  h.loadSave(); h.observeSave();
+  assert.equal(h.S.firstForageDone, true);
+  assert.equal(s.writes, 0);
+});
 test('unsupported future save stays byte-for-byte intact', async () => {
   const raw = JSON.stringify({ v: 99, stash: 100, futurePerks: ['rainbow tail'] });
   const s = memoryStore(raw);

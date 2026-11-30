@@ -22,7 +22,7 @@ from CDN via the import map in `index.html` (pinned: three@0.160.0).
 - [CI](.github/workflows/ci.yml): syntax checks, pure Node physics/input regressions, and static no-build/mobile invariants on every push/PR.
 - [Headless WebGL smoke](.github/workflows/browser-smoke.yml): Chromium/SwiftShader runtime boot, still screenshots, real desktop PLAY/WALK/JUMP/PORTAL round trips, simulated mobile dual-touch controls, optional map/notes checks, and screenshots/console artifacts on pushes to main.
 
-**Current version: v0.7.18.** The existing stash bar is now a clear, soft game goal: fill a **60-snack winter pantry** by burying food. The HUD says exactly where you stand, celebrates 25/50/75% moments, and marks the pantry ready at 60—then lets you keep freely exploring Boston. (v0.7.17: touch players gained a safe-area-aware SOUND button with explicit on/off state.) Existing dog UX, resident courtesy, mobile cold boot, real Garden geography, living schedules, MBTA, humans, wildlife and Swan Boats remain intact. Physical iPhone Safari FPS/thermals remain unverified.
+**Current version: v0.8.0.** Follow the gold marker to your first acorn, then bury it on grass. The optional first-forage guide disappears after your first burial and stays dismissed on return. Fill the **60-snack winter pantry**, then keep exploring Boston. The new title, pantry meter and pause menu work with desktop and touch controls. Physical iPhone Safari FPS/thermals remain unverified.
 
 ## Controls
 
@@ -38,6 +38,8 @@ Desktop:
 | F | bury carried food on grass (stash +1) |
 | Left click | BITE - a comic boop; escapes dogs and the ranger |
 | M | mute |
+| P / Esc | pause (Esc closes an open atlas in mouse-drag mode) |
+| H | hide the optional first-forage guide |
 | G / MAP | toggle the hand-drawn park atlas (landmarks, paths, direction) |
 | FIELD NOTES inside MAP | view the 14 optional discoveries you've visited (saved locally) |
 | Map landmark number | select/clear an optional compass waypoint with metre distance |
@@ -51,6 +53,7 @@ Mobile (touch devices get a full control layer - no pointer lock needed):
 | SPRINT button | sprint toggle |
 | JUMP / BITE / ACT / BURY buttons | jump / bite / interact / bury |
 | MAP button | park map (home realm); remote destinations show their own title |
+| Ⅱ button | pause and review controls |
 | FIELD NOTES inside MAP | open the exploration checklist; discoveries save separately from stash |
 
 No fall damage. Squirrels do not take fall damage. This is science.

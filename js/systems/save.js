@@ -9,6 +9,7 @@
 //   {
 //     v: 1,            // schema version, for future migrations
 //     stash: number,   // the LIVE stash, mirrored as-is (see below)
+//     firstForageDone: boolean, // finished or dismissed the optional guide
 //     caps: number,    // bottle caps: the rat-market balance (burrows.js)
 //     bestDays: number,// longest run, in days survived (dawn rule below)
 //     daysPlayed: number, // cumulative days survived across ALL sessions
@@ -62,6 +63,7 @@ let daysPlayed = 0;        // cumulative dawn crossings, persisted
 let bestDays = 0;          // longest currentRunDays ever, persisted
 // last successfully persisted snapshot (the dirty-check baseline)
 let snapStash = null, snapCaps = null, snapBestDays = null, snapDaysPlayed = null, snapMuted = null;
+let snapFirstForage = false;
 let retryAfter = 0;        // Date.now() before which a failed write is not retried
 let futureSchema = false; // don't overwrite a save created by a newer build
 
@@ -96,6 +98,7 @@ function readStored() {
   }
   return {
     stash: cleanCount(data.stash),
+    firstForageDone: data.firstForageDone === true || cleanCount(data.stash) > 0,
     caps: cleanCount(data.caps),
     bestDays: cleanCount(data.bestDays),
     daysPlayed: cleanCount(data.daysPlayed),
@@ -110,6 +113,7 @@ function writeStored() {
   const payload = {
     v: 1,
     stash: cleanCount(S.stash),
+    firstForageDone: S.firstForageDone === true,
     caps: cleanCount(S.caps),
     bestDays,
     daysPlayed,
@@ -123,6 +127,7 @@ function writeStored() {
     return false;
   }
   snapStash = payload.stash;
+  snapFirstForage = payload.firstForageDone;
   snapCaps = payload.caps;
   snapBestDays = payload.bestDays;
   snapDaysPlayed = payload.daysPlayed;
@@ -147,6 +152,8 @@ function writeStored() {
 export function loadSave() {
   futureSchema = false;
   const stored = readStored();
+  S.firstForageDone = stored?.firstForageDone ?? false;
+  snapFirstForage = S.firstForageDone;
   currentRunDays = 0;
   prevHours = null;
   if (stored) {
@@ -222,6 +229,7 @@ export function observeSave() {
 
   // --- dirty-check: write only when a persisted value changed ---
   if (cleanCount(S.stash) === snapStash && cleanCount(S.caps) === snapCaps &&
+      (S.firstForageDone === true) === snapFirstForage &&
       bestDays === snapBestDays &&
       daysPlayed === snapDaysPlayed && m === snapMuted) return;
   if (futureSchema) return; // preserve unknown newer save verbatim
