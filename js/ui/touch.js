@@ -8,7 +8,7 @@ import { pressBite, setTouchKey } from '../systems/player.js';
 
 export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
   const ui = document.getElementById('touchui');
-  if (!ui) return;
+  if (!ui) return () => {};
   ui.style.display = 'block';
   document.body.classList.add('touch');
 
@@ -77,6 +77,7 @@ export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
   document.addEventListener('visibilitychange', () => { if (document.hidden) lookId = null; });
 
   // ---- buttons ----
+  const resetButtons = [];
   function holdButton(id, down, up) {
     const el = document.getElementById(id);
     if (!el) return;
@@ -97,6 +98,7 @@ export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
       activePointer = null;
       if (up) up(el);
     };
+    resetButtons.push(() => release(null));
     el.addEventListener('pointerup', release);
     el.addEventListener('pointercancel', release);
     el.addEventListener('lostpointercapture', release);
@@ -127,7 +129,7 @@ export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
     muteButton.setAttribute('aria-pressed', String(!!muted));
   };
   renderMute(isMuted ? isMuted() : false);
-  holdButton('btn-mute', () => {
+  muteButton?.addEventListener('click', () => {
     if (onToggleMute) renderMute(onToggleMute());
   });
   // The shared keyboard state also clears on focus loss. Reset the toggle
@@ -140,4 +142,10 @@ export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
   window.addEventListener('blur', resetSprint);
   window.addEventListener('pagehide', resetSprint);
   document.addEventListener('visibilitychange', () => { if (document.hidden) resetSprint(); });
+  return () => {
+    resetStick();
+    lookId = null;
+    resetButtons.forEach(reset => reset());
+    resetSprint();
+  };
 }

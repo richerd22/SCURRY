@@ -76,7 +76,7 @@ test('touch UI exposes a separate accessible sound control and main wires it to 
   const main=readFileSync(new URL('../js/main.js',import.meta.url),'utf8');
   const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
   assert.match(html,/id="btn-mute"[^>]*aria-label="Toggle sound"[^>]*aria-pressed="false"/);
-  assert.match(touch,/holdButton\('btn-mute'/);
+  assert.match(touch,/muteButton\?\.addEventListener\('click'/);
   assert.match(touch,/muteButton\.textContent = muted \? 'SOUND OFF' : 'SOUND ON'/);
   assert.match(main,/onToggleMute: \(\) =>/);
   assert.match(main,/isMuted,/);

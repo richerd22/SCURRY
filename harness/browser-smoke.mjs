@@ -190,9 +190,25 @@ async function checkGameplay() {
       'Common-only entry eagerly downloaded Fenway neighborhood before portal');
     assert.equal(arenaRequests.length,0,
       'Common-only entry eagerly downloaded 6.66 MiB TD Garden arena');
-    await page.locator('#title').click({timeout:30000});
+    await page.screenshot({path:out+'/desktop-title.png'});
+    await page.locator('#play-game').press('Enter', {timeout:30000});
     await page.waitForFunction(() => window.__scurryQA.state().started, null, {timeout:15000});
     const start = await get();
+    await page.waitForFunction(() => /gold marker/.test(document.getElementById('forage-note').textContent));
+    await page.screenshot({path:out+'/desktop-first-forage.png'});
+    await page.keyboard.down('w');
+    try {
+      await page.waitForFunction(() => /take acorn/.test(window.__scurryQA.state().prompt), null,
+        {timeout:20000,polling:50});
+    } finally { await page.keyboard.up('w'); }
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => /Bury it/.test(document.getElementById('forage-step').textContent));
+    await page.keyboard.press('f');
+    await page.waitForFunction(() => document.getElementById('pantry-meter').value === 1 &&
+      document.getElementById('first-forage').hidden);
+    const savedForage = await page.evaluate(() => JSON.parse(localStorage.getItem('scurry-save-v1')));
+    assert.equal(savedForage.firstForageDone,true,'first burial permanently completes the guide');
+    assert.equal(savedForage.stash,1,'first burial saves a real pantry snack');
     const fleet=await page.evaluate(()=>window.__scurryQA.surveySwanFleet());
     assert.equal(fleet.length,3,'actual 3-boat fleet');
     for(const b of fleet){
@@ -360,10 +376,10 @@ async function checkGameplay() {
     // A held movement key must be discarded on pause/resume even when its
     // physical keyup was never delivered to the game.
     await page.keyboard.down('w');
-    await page.evaluate(() => window.__scurryQA.suspend());
+    await page.keyboard.press('p');
     assert.equal((await get()).paused,true);
     assert.equal((await get()).audioPaused,true,'pause must silence procedural audio');
-    await page.locator('#pause').click();
+    await page.locator('#resume-game').click();
     assert.equal((await get()).paused,false);
     assert.equal((await get()).audioPaused,false,'resume must unpause audio');
     const resumed=await get();
@@ -726,8 +742,43 @@ async function checkTouchGameplay() {
     await page.waitForFunction(()=>!!window.__scurryQA&&!!document.getElementById('stick-base'),
       null,{timeout:120000});
     assert.equal((await get()).started,false,'mobile title must wait for a tap');
-    await page.locator('#title').tap();
+    await page.screenshot({path:out+'/mobile-title.png'});
+    await page.locator('#play-game').tap();
     await page.waitForFunction(()=>window.__scurryQA.state().started,null,{timeout:15000});
+    await page.waitForFunction(() => /gold marker/.test(document.getElementById('forage-note').textContent));
+    assert.equal(await page.locator('#first-forage button').evaluate(button => {
+      const { left, top, width, height } = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+    }), true, 'the right-side look surface must not intercept Hide');
+    await page.screenshot({path:out+'/mobile-first-forage.png'});
+    await page.evaluate(() => {
+      const stick=document.getElementById('stick-base'),r=stick.getBoundingClientRect();
+      stick.dispatchEvent(new PointerEvent('pointerdown',{
+        bubbles:true,cancelable:true,pointerType:'touch',pointerId:40,isPrimary:true,
+        clientX:r.left+r.width/2,clientY:r.top+r.height/2-50,
+      }));
+    });
+    try {
+      await page.waitForFunction(() => {
+        const act=document.getElementById('hud-act');
+        return !act.hidden && act.textContent.includes('take acorn');
+      },null,{timeout:45000,polling:50});
+    } catch (cause) {
+      throw new Error('touch acorn approach did not reach pickup range: '+JSON.stringify(await get()),{cause});
+    } finally {
+      await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup',{pointerId:40})));
+    }
+    assert.equal(await page.locator('#hud-act kbd').textContent(),'ACT');
+    await page.locator('#btn-act').tap();
+    await page.waitForFunction(() => document.getElementById('forage-step').textContent.includes('Bury it'));
+    assert.equal(await page.locator('#hud-bury kbd').textContent(),'BURY');
+    await page.locator('#btn-bury').tap();
+    await page.waitForFunction(() => document.getElementById('pantry-meter').value === 1 &&
+      document.getElementById('first-forage').hidden);
+    await page.locator('#pause-game').tap();
+    assert.equal((await get()).paused,true,'touch has an explicit pause control');
+    await page.locator('#resume-game').tap();
+    assert.equal((await get()).paused,false);
     const start=await get();
     // Keep touch #41 held while triggering touch #42 on JUMP.
     await page.evaluate(()=>{
@@ -811,7 +862,9 @@ async function checkTouchGameplay() {
     // persistence. The same browser context must restore discovered ids.
     await page.reload({waitUntil:'domcontentloaded',timeout:60000});
     await page.waitForFunction(()=>!!window.__scurryQA,null,{timeout:120000});
-    await page.locator('#title').tap();
+    await page.locator('#play-game').tap();
+    await page.waitForFunction(() => document.getElementById('pantry-meter').value === 1);
+    assert.equal(await page.locator('#first-forage').isHidden(),true,'completed guide stays dismissed after reload');
     await page.locator('#map-toggle').tap();
     await page.locator('#map-guide-toggle').tap();
     const saved=page.locator('#map-guide [data-note-id="burrows"]');
@@ -840,12 +893,31 @@ async function checkTouchGameplay() {
   } finally {await context.close();}
 }
 
+async function checkBootRecovery() {
+  const title='boot-error-recovery';
+  const context=await browser.newContext();
+  const page=await context.newPage();
+  try {
+    await page.route('**/js/main.js', route => route.abort());
+    await page.goto(base+'/',{waitUntil:'domcontentloaded',timeout:60000});
+    await page.locator('#retry-game').waitFor({state:'visible'});
+    assert.match(await page.locator('#boot-status').textContent(), /Couldn’t start the park/);
+    assert.equal(await page.locator('#play-game').isHidden(),true);
+    results.push({title,status:'PASS'});
+    console.log(title+': PASS actionable module-load failure');
+  } catch(e) {
+    faults.push(title+': '+(e.stack||e));
+    results.push({title,status:'FAIL'});
+  } finally { await context.close(); }
+}
+
 try {
   // Each CI worker is independent: one performs actual gameplay, the other
   // renders visual references. The default all still runs both in one call.
   if (suite==='all'||suite==='gameplay') {
     await checkGameplay();
     await checkTouchGameplay();
+    await checkBootRecovery();
   }
   if (suite==='all'||suite==='visuals') {
     await checkScene('spawn');

@@ -24,7 +24,7 @@ test('only newly crossed pantry milestones celebrate, including premium food jum
 test('HUD and food bury path expose the same existing pantry goal', () => {
   const hud = readFileSync(new URL('../js/ui/hud.js', import.meta.url), 'utf8');
   const food = readFileSync(new URL('../js/systems/food.js', import.meta.url), 'utf8');
-  assert.match(hud, /winter pantry/);
-  assert.match(hud, /WINTER_PANTRY_GOAL/);
+  assert.match(hud, /winter pantry/i);
+  assert.match(hud, /meter\.max = pantry\.goal/);
   assert.match(food, /crossedPantryMilestone\(previousStash, S\.stash\)/);
 });

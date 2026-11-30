@@ -134,6 +134,11 @@ function hide() {
   toggle?.setAttribute('aria-expanded','false');
   updateRoute();
 }
+export function closeParkMap() {
+  if (!open) return false;
+  hide();
+  return true;
+}
 export function updateParkMap(dt) {
   if (!open && !selected) return;
   elapsed += dt;

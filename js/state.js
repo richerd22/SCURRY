@@ -49,6 +49,7 @@ export const S = {
 
   // game state
   stash: 0,
+  firstForageDone: false,
   caps: 0,             // bottle caps: rat-market currency (systems/burrows.js owns)
   gooseWarn: 0,        // seconds of goose warning left for the HUD (systems/geese.js manages)
   shotPose: null,      // ?shot= pose name in debug mode (main.js sets; systems read)
