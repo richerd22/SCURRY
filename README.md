@@ -22,7 +22,7 @@ from CDN via the import map in `index.html` (pinned: three@0.160.0).
 - [CI](.github/workflows/ci.yml): syntax checks, pure Node physics/input regressions, and static no-build/mobile invariants on every push/PR.
 - [Headless WebGL smoke](.github/workflows/browser-smoke.yml): Chromium/SwiftShader runtime boot, still screenshots, real desktop PLAY/WALK/JUMP/PORTAL round trips, simulated mobile dual-touch controls, optional map/notes checks, and screenshots/console artifacts on pushes to main.
 
-**Current version: v0.8.4.** Follow the gold marker to your first acorn, then open **Forage routes** to find ready acorns, stocked picnic blankets or the pretzel vendor. The atlas shows when a spot is closed or needs time to regrow. Bury up to three nuts at once, or carry one prepared snack worth two (three for the Rat Exchange croissant). Fill the **60-snack winter pantry** to earn a permanent winter badge, then keep exploring Boston. Physical iPhone Safari FPS/thermals remain unverified.
+**Current version: v0.8.5.** Follow the gold marker to your first acorn, then open **Forage routes** to find ready acorns, stocked picnic blankets or the pretzel vendor. The atlas shows when a spot is closed or needs time to regrow. Bury up to three nuts at once, or carry one prepared snack worth two (three for the Rat Exchange croissant). Fill the **60-snack winter pantry** to earn a permanent winter badge, then keep exploring Boston. Physical iPhone Safari FPS/thermals remain unverified.
 
 ## Controls
 

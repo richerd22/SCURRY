@@ -5,15 +5,21 @@
 
 import * as THREE from 'three';
 import { S } from '../state.js';
-import { groundHeight, visibleGroundHeight } from '../world/world.js';
-import { makeHuman, setActorRole } from './humans.js';
+import { visibleGroundHeight, inWater, onRoad } from '../world/world.js';
+import { makeHuman, registerHumanActor, setActorRole } from './humans.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { isOnGroundLow } from './player.js';
 import { RANGER_PATROL } from './civilian-patrol-rules.js';
+import { RANGER_SEARCH_SECONDS, rangerCanPursue, nextRangerState, rangerPursuitTarget } from './ranger-rules.js';
+import { createObstacleIndex, resolveHorizontal } from './collision.js';
+import { wildlifeStep } from './wildlife-step-rules.js';
 
 let ranger;
 const PATROL = RANGER_PATROL;
+const RANGER_RADIUS=.34;
+const rangerProbe={x:0,y:0,z:0},rangerStep={x:0,z:0},patrolTarget={x:0,z:0};
+let rangerObstacleIndex=null;
 
 export function buildRanger(scene) {
   const mesh = makeHuman(1.04);
@@ -43,9 +49,10 @@ export function buildRanger(scene) {
   setActorRole(mesh, 'ranger');
   scene.add(mesh);
   ranger = {
-    mesh, net, wi: 0, state: 'patrol', stumble: 0, giveUp: 0,
+    mesh,net,wi:0,state:'patrol',stumble:0,searchTime:0,lastSeen:new THREE.Vector3(),moving:false,
     pos: new THREE.Vector3(PATROL[0][0], 0, PATROL[0][1]), phase: 1,
   };
+  ranger.presence=registerHumanActor(mesh,ranger.pos.x,ranger.pos.z,RANGER_RADIUS);
   S.ranger = ranger;
 }
 
@@ -61,39 +68,46 @@ export function updateRanger(dt) {
   if (S.rangerAlert > 0) S.rangerAlert -= dt;
   if (ranger.stumble > 0) ranger.stumble -= dt;
 
-  const playerCatchable = isOnGroundLow() && !P.inHollow && !P.climbing;
-  const wantChase = ranger.stumble <= 0 &&
-    ((S.rangerAlert > 0 && dist < 30) || (dist < 6.5)) && playerCatchable;
-
-  if (wantChase) {
-    if (ranger.state !== 'chase') { ranger.state = 'chase'; ranger.giveUp = 0; sfx.yelp(); }
-    moveToward(P.pos, 5.7, dt);
-    if (dist < 1.15) return netCatch();
-  } else if (ranger.state === 'chase') {
-    // losing the trail: squirrel went up a tree or got far away
-    ranger.giveUp += dt;
-    if (ranger.giveUp > 2.5 || dist > 34) {
-      ranger.state = 'patrol';
+  if(!rangerObstacleIndex)
+    rangerObstacleIndex=createObstacleIndex(S.solids,S.solidBoxes,S.walls,RANGER_RADIUS);
+  const before=ranger.state;
+  if(before==='investigate')ranger.searchTime-=dt;
+  const catchable=rangerCanPursue(P,isOnGroundLow());
+  ranger.state=nextRangerState(before,ranger.stumble,catchable,dist,S.rangerAlert,ranger.searchTime);
+  ranger.moving=false;
+  if(ranger.state!==before){
+    if(ranger.state==='chase'&&before!=='investigate')sfx.yelp();
+    if(ranger.state==='investigate')ranger.searchTime=RANGER_SEARCH_SECONDS;
+    if(ranger.state==='patrol'&&before==='investigate'){
       if (S.rangerAlert > 3) S.rangerAlert = 3;
       toast('you lost him. the trees remember their own.', 2.4);
-    } else {
-      moveToward(P.pos, 5.2, dt);
     }
-  } else if (ranger.stumble > 0) {
+  }
+  const target=rangerPursuitTarget(ranger.state,P.pos,ranger.lastSeen);
+  if(ranger.state==='chase'){
+    ranger.lastSeen.copy(target);
+    ranger.moving=moveToward(target,5.7,dt);
+    if(dist<1.15)netCatch();
+  }else if(ranger.state==='investigate'){
+    if(Math.hypot(target.x-ranger.pos.x,target.z-ranger.pos.z)>.55)
+      ranger.moving=moveToward(target,2.5,dt);
+    else ranger.mesh.rotation.y+=Math.sin(ranger.searchTime*4)*dt*1.8;
+  }else if (ranger.stumble > 0) {
     // hopping on one foot, dignity gone
     ranger.mesh.position.y = ranger.pos.y + Math.abs(Math.sin(now * 10)) * 0.08;
   } else {
-    ranger.state = 'patrol';
-    const wp = PATROL[ranger.wi];
+    let wp=PATROL[ranger.wi];
     if (Math.hypot(ranger.pos.x - wp[0], ranger.pos.z - wp[1]) < 2) ranger.wi = (ranger.wi + 1) % PATROL.length;
-    moveToward({ x: wp[0], z: wp[1] }, 1.7, dt);
+    wp=PATROL[ranger.wi];patrolTarget.x=wp[0];patrolTarget.z=wp[1];
+    ranger.moving=moveToward(patrolTarget,1.7,dt);
   }
 
   ranger.pos.y = visibleGroundHeight(ranger.pos.x, ranger.pos.z); // rendered surface, v0.7.14
+  ranger.presence.x=ranger.pos.x;ranger.presence.z=ranger.pos.z;
   if (ranger.stumble <= 0) ranger.mesh.position.copy(ranger.pos);
   else ranger.mesh.position.set(ranger.pos.x, ranger.mesh.position.y, ranger.pos.z);
   const speedF = ranger.state === 'chase' ? 10 : 5.5;
-  const sw = Math.sin(now * speedF + ranger.phase) * (ranger.state === 'patrol' ? 0.3 : 0.55);
+  const sw = ranger.moving?Math.sin(now*speedF+ranger.phase)*(ranger.state==='chase'?.55:.3):0;
   if (!ranger.mesh.userData.actor || !ranger.mesh.userData.actor.model) {
     const p = ranger.mesh.userData.parts;
     p.legL.rotation.x = sw; p.legR.rotation.x = -sw;
@@ -103,28 +117,36 @@ export function updateRanger(dt) {
 }
 
 function moveToward(target, speed, dt) {
-  const dx = target.x - ranger.pos.x, dz = target.z - ranger.pos.z;
-  const l = Math.hypot(dx, dz);
-  if (l < 0.05) return;
-  ranger.pos.x += dx / l * speed * dt;
-  ranger.pos.z += dz / l * speed * dt;
+  const pos=ranger.pos;
+  const next=wildlifeStep(pos.x,pos.z,target.x,target.z,speed*dt,rangerFreeStep,1,rangerStep);
+  const dx=next.x-pos.x,dz=next.z-pos.z;
+  if(Math.hypot(dx,dz)<.0001)return false;
+  pos.x=next.x;pos.z=next.z;
   const targetYaw = Math.atan2(dx, dz);
   let dy = targetYaw - ranger.mesh.rotation.y;
   while (dy > Math.PI) dy -= Math.PI * 2;
   while (dy < -Math.PI) dy += Math.PI * 2;
   ranger.mesh.rotation.y += dy * Math.min(1, dt * 7);
+  return true;
+}
+
+function rangerFreeStep(x,z) {
+  if(inWater(x,z)||onRoad(x,z))return false;
+  rangerProbe.x=x;rangerProbe.z=z;rangerProbe.y=visibleGroundHeight(x,z);
+  resolveHorizontal(rangerProbe,S.solids,S.solidBoxes,S.walls,RANGER_RADIUS,null,rangerObstacleIndex);
+  return Math.hypot(rangerProbe.x-x,rangerProbe.z-z)<.003;
 }
 
 function netCatch() {
   // Multiple threats or close-range frame repeats cannot raid stash again
   // while a relocation is fading or its landing grace is active.
   if (S.relocating || S.catchGrace > 0) return;
-  const P = S.player;
   sfx.caught();
   const lost = Math.floor(S.stash * 0.25);
   S.stash -= lost;
   S.rangerAlert = 0;
   ranger.state = 'patrol';
+  ranger.moving=false;
   if (S.onStashChange) S.onStashChange();
   if (S.fadeCatch) S.fadeCatch(lost); // main.js does the fade + teleport
 }

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import {test} from 'node:test';
 const src=readFileSync(new URL('../js/systems/dog-rules.js',import.meta.url),'utf8');
 const dogSystem=readFileSync(new URL('../js/systems/dogs.js',import.meta.url),'utf8');
-const {DOG_PROFILES,DOG_PATROLS,dogMayChase}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
+const {DOG_PROFILES,DOG_PATROLS,DOG_STATE_SECONDS,dogMayChase,nextDogState}=await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
 const stepSrc=readFileSync(new URL('../js/systems/wildlife-step-rules.js',import.meta.url),'utf8');
 const {wildlifeStep}=await import('data:text/javascript;base64,'+Buffer.from(stepSrc).toString('base64'));
 test('dog pack has distinct sizes, safe leashed walkers and a non-chasing curious dog',()=>{
@@ -66,4 +66,24 @@ test('dog-sized NPC steers around a solid rather than entering it',()=>{
   assert.match(dogSystem,/for \(const a of S\.wildlifeActors \|\| \[\]\)/);
   assert.match(dogSystem,/export function nearestDogThreatDist\(\)/);
   assert.match(dogSystem,/dogMayChase\(d\.profile,chaseState\)/);
+});
+
+test('an eligible dog notices before chasing and disengages before reacquiring',()=>{
+  const dog=DOG_PROFILES[1],player={grounded:true,sprinting:true};
+  assert.equal(nextDogState(dog,'patrol',0,0,player,4),'notice');
+  assert.equal(nextDogState(dog,'notice',DOG_STATE_SECONDS.notice,0,player,4),'notice');
+  assert.equal(nextDogState(dog,'notice',0,0,player,4),'chase');
+  assert.equal(nextDogState(dog,'chase',0,0,player,dog.alert+1),'chase');
+  assert.equal(nextDogState(dog,'notice',.1,0,{...player,onSwanBoat:true},4),'disengage');
+  assert.equal(nextDogState(dog,'chase',0,0,{...player,grounded:false},4),'disengage');
+  assert.equal(nextDogState(dog,'disengage',.1,0,player,4),'disengage');
+  assert.equal(nextDogState(dog,'disengage',0,0,player,4),'notice');
+});
+
+test('a leashed dog takes a sniff break and resumes patrol instead of chasing',()=>{
+  const dog=DOG_PROFILES[2],player={grounded:true,sprinting:true};
+  assert.equal(nextDogState(dog,'patrol',0,0,player,1),'sniff');
+  assert.equal(nextDogState(dog,'sniff',.1,8,player,1),'sniff');
+  assert.equal(nextDogState(dog,'sniff',0,8,player,1),'patrol');
+  assert.equal(nextDogState(dog,'proud',.1,0,player,1),'proud');
 });
