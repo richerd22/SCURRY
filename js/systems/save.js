@@ -24,7 +24,7 @@
 // written, on the same dirty-check - so a spend at the stall persists on
 // the next frame's observe, no explicit save call at the trade site.
 //
-// Stash semantics: S.stash is the live stash. Burying adds +1 (food.js),
+// Stash semantics: S.stash is the live stash. Burying adds its food value,
 // a ranger catch raids 25% (ranger.js). The save mirrors whatever S.stash
 // is right now - it is NOT a best/high-water stash. bestDays is the only
 // "best" record kept.
@@ -114,11 +114,15 @@ function readStored() {
 function writeStored() {
   const store = getStore();
   if (!store) return false;
+  const latest = readStored();
+  if (futureSchema) return false;
+  // A stale tab can write a lower live stash, but cannot unearn the badge.
+  S.pantryEarned = S.pantryEarned === true || latest?.pantryEarned === true;
   const payload = {
     v: 1,
     stash: cleanCount(S.stash),
     firstForageDone: S.firstForageDone === true,
-    pantryEarned: S.pantryEarned === true,
+    pantryEarned: S.pantryEarned,
     caps: cleanCount(S.caps),
     bestDays,
     daysPlayed,

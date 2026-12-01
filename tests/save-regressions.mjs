@@ -19,7 +19,7 @@ async function harness(storage, initial = {}) {
     .replace("import { WINTER_PANTRY_GOAL } from './winter-pantry.js';",
       'const { WINTER_PANTRY_GOAL } = await import(' + JSON.stringify(pantryUrl) + ');')
     .replace("import { isMuted, setMuted } from './audio.js';",
-      'const isMuted = () => globalThis.__scurryTestAudio.get();\nconst setMuted = m => globalThis.__scurryTestAudio.set(m);');
+      'const { get: isMuted, set: setMuted } = globalThis.__scurryTestAudio;');
   assert.ok(!body.includes("import {"), 'dependency stubs must match source imports');
   const mod = await import('data:text/javascript;base64,' + Buffer.from(body + '\n// ' + Math.random()).toString('base64'));
   return { S, ...mod, getMuted: () => muted, setMuted: m => { muted = !!m; } };
@@ -107,6 +107,20 @@ test('legacy saves at the goal inherit the badge without a load-time rewrite', a
   assert.equal(s.writes, 0);
   h.S.stash = 45; h.observeSave();
   assert.equal(JSON.parse(s.raw).pantryEarned, true);
+});
+test('a tab that was already open cannot erase another tab’s badge when muting', async () => {
+  const s = memoryStore(JSON.stringify({ v: 1, stash: 59 }));
+  const older = await harness(s);
+  older.loadSave();
+  const winner = await harness(s);
+  winner.loadSave();
+  winner.S.stash = 60; winner.S.pantryEarned = true; winner.observeSave();
+  assert.equal(JSON.parse(s.raw).pantryEarned, true);
+  older.setMuted(true); older.observeSave();
+  assert.deepEqual([JSON.parse(s.raw).muted, older.S.pantryEarned], [true, true]);
+  const returning = await harness(s);
+  const save = returning.loadSave();
+  assert.deepEqual([save.stash, save.pantryEarned], [59, true]);
 });
 test('unsupported future save stays byte-for-byte intact', async () => {
   const raw = JSON.stringify({ v: 99, stash: 100, futurePerks: ['rainbow tail'] });
