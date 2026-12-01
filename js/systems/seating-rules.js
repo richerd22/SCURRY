@@ -27,6 +27,13 @@ export function seatedOriginY(slot, scale, rigged) {
   return slot.y - scale * hips;
 }
 
+const hipDepth = { chair: -.02, bench: -.10, rim: .08, step: .07 };
+
+export function seatedOrigin(slot, scale, hip, rotY = slot.rotY) {
+  const anchor = seatPoint(slot, hipDepth[slot.kind] ?? 0);
+  return { ...seatPoint({ ...anchor, rotY }, -hip.z * scale, -hip.x * scale), rotY };
+}
+
 export function seatPoint(slot, forward, side = 0) {
   const sin = Math.sin(slot.rotY), cos = Math.cos(slot.rotY);
   return { x: slot.x + sin * forward + cos * side, z: slot.z + cos * forward - sin * side };

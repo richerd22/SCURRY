@@ -508,6 +508,36 @@ async function checkGameplay() {
     const seated = await page.evaluate(() => window.__scurryQA.seats().filter(s => s.stage === 'sitting'));
     for (const kind of ['bench', 'chair', 'rim', 'step'])
       assert.ok(seated.some(s => s.kind === kind), 'visitors must use ' + kind + ' seats');
+    const hips = await page.evaluate(async () => {
+      const { seatSlots } = await import('/js/systems/seating.js');
+      const { Vector3 } = await import('three');
+      return seatSlots.filter(s => seatedVisitor(s)).map(s => {
+        const mesh = s.occupant.mesh;
+        const joint = name => (mesh.getObjectByName(name + 'L') || mesh.getObjectByName(name + '.L'))
+          .getWorldPosition(new Vector3());
+        const hip = joint('UpperLeg');
+        const knee = joint('LowerLeg');
+        const right = mesh.getObjectByName('UpperLegR') || mesh.getObjectByName('UpperLeg.R');
+        hip.lerp(right.getWorldPosition(new Vector3()), .5);
+        const forwardX = Math.sin(s.rotY), forwardZ = Math.cos(s.rotY);
+        const dx = hip.x - s.x, dz = hip.z - s.z;
+        return { kind: s.kind, side: dx * forwardZ - dz * forwardX, depth: dx * forwardX + dz * forwardZ,
+          heading: Math.cos(mesh.rotation.y - s.rotY),
+          kneeForward: (knee.x - hip.x) * forwardX + (knee.z - hip.z) * forwardZ };
+      });
+      function seatedVisitor(s) {
+        return s.kind !== 'blanket' && s.occupant?.stage === 'sitting' && s.occupant.mesh.userData.actor.model;
+      }
+    });
+    for (const [kind, halfDepth] of [['bench', .30], ['chair', .245], ['rim', .17], ['step', .26]]) {
+      const poses = hips.filter(h => h.kind === kind);
+      assert.ok(poses.length, 'missing rigged ' + kind + ' sitter');
+      for (const h of poses) {
+        assert.ok(Math.abs(h.side) < .25 && Math.abs(h.depth) < halfDepth, JSON.stringify(h));
+        assert.ok(h.heading > .999 && h.kneeForward > .20, JSON.stringify(h));
+        if (kind === 'chair') assert.ok(Math.abs(h.depth) < .06, JSON.stringify(h));
+      }
+    }
     const sitter = seated.find(s=>s.venue==='garden-chairs');
     await page.evaluate(s => window.__scurryQA.placeOnTerrain(
       s.x + Math.sin(s.rotY) * .85, s.z + Math.cos(s.rotY) * .85, s.rotY), sitter);

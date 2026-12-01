@@ -2,12 +2,13 @@ import { S } from '../state.js';
 import { visibleGroundHeight } from '../world/world.js';
 import { toast } from '../ui/hud.js';
 import { actorVisible } from './park-shifts.js';
-import { claimSeat, createSeatRegistry, releaseSeat, seatedOriginY, seatPoint } from './seating-rules.js';
+import { claimSeat, createSeatRegistry, releaseSeat, seatedOrigin, seatedOriginY, seatPoint } from './seating-rules.js';
 
 const registry = createSeatRegistry();
 export const seatSlots = registry.slots;
 export const registerSeat = registry.add;
 const visitors = [];
+const fallbackHip = { x: 0, z: 0 };
 
 function atPark(p) {
   return !S.relocating && !p.inHollow && !p.inBurrow && !p.inMBTA &&
@@ -31,7 +32,7 @@ function canPerch(s, p) {
     Math.abs(p.pos.y - s.y) < .92 && Math.hypot(p.pos.x - s.x, p.pos.z - s.z) < 1.22;
 }
 
-export function buildSeating(scene, { makeHuman, setPose, registerHumanActor, startBeg }) {
+export function buildSeating(scene, { makeHuman, setPose, setLook, registerHumanActor, startBeg }) {
   const venues = new Map();
   for (const slot of seatSlots) {
     if (slot.kind === 'blanket') continue;
@@ -62,11 +63,12 @@ export function buildSeating(scene, { makeHuman, setPose, registerHumanActor, st
   for (const choices of venues.values()) {
     const i = visitors.length;
     const mesh = makeHuman(.95 + (i % 5) * .025);
+    mesh.userData.seatVisitor = true;
     mesh.visible = false;
     scene.add(mesh);
     const presence = registerHumanActor(mesh, choices[0].x, choices[0].z, .31);
-    visitors.push({ choices, mesh, presence, setPose, slot: null, stage: 'away',
-      timer: i % 3 * .2, next: 0, cooldown: 0, i });
+    visitors.push({ choices, mesh, presence, setPose, setLook, slot: null, stage: 'away',
+      timer: i % 3 * .2, next: 0, cooldown: 0, look: 0, i });
   }
 }
 
@@ -92,6 +94,7 @@ function sit(a) {
   a.stage = 'sitting';
   a.timer = 19 + ((a.i * 7 + a.next * 11) % 20);
   a.lapTime = 0;
+  a.look = 0;
   a.seatedRig = null;
   a.setPose(a.mesh, 'sit');
   placeSeated(a, s.rotY);
@@ -100,13 +103,13 @@ function sit(a) {
 function placeSeated(a, facing) {
   const s = a.slot;
   const scale = a.mesh.scale.y;
-  const rigged = a.mesh.userData.actor.model;
-  const offset = (rigged ? .18 : 0) * scale;
+  const actor = a.mesh.userData.actor;
+  const rigged = actor.model;
+  const origin = seatedOrigin(s, scale, actor.seatedHip ?? fallbackHip, facing);
   const y = seatedOriginY(s, scale, rigged);
   a.seatedRig = rigged;
-  place(a, s, y, facing);
-  a.mesh.position.x += Math.sin(s.rotY) * offset;
-  a.mesh.position.z += Math.cos(s.rotY) * offset;
+  place(a, s, y, origin.rotY);
+  a.mesh.position.set(origin.x, y, origin.z);
 }
 
 function depart(a) {
@@ -152,14 +155,14 @@ export function updateSeating(dt, density) {
       a.timer -= dt;
       const dx = p.pos.x - s.x, dz = p.pos.z - s.z;
       const dist2 = playerNearSeats ? dx * dx + dz * dz : Infinity;
-      let facing = s.rotY;
+      let look = 0;
       if (dist2 < 2.6 ** 2 && Math.abs(p.pos.y - s.y) < 1.1) {
         const angle = Math.atan2(dx, dz) - s.rotY;
         const glance = Math.atan2(Math.sin(angle), Math.cos(angle));
-        if (Math.abs(glance) < 1.65) facing += Math.max(-.34, Math.min(.34, glance));
+        if (Math.abs(glance) < 1.65) look = Math.max(-.34, Math.min(.34, glance));
       }
-      const delta = facing - a.mesh.rotation.y;
-      if (Math.abs(delta) > .001) a.mesh.rotation.y += delta * Math.min(1, dt * 6);
+      a.look += (look - a.look) * Math.min(1, dt * 6);
+      if (Math.abs(a.look) > .001) a.setLook(a.mesh, a.look);
       const onLap = dist2 < .38 ** 2 && p.grounded && Math.abs(p.pos.y - s.y) < .12;
       a.lapTime = onLap ? a.lapTime + dt : 0;
       if (a.lapTime > .4) {

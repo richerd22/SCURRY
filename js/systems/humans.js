@@ -24,6 +24,8 @@ function pick(arr) { return arr[(ci = (ci * 7 + 3) % 997) % arr.length]; }
 
 // ---- actor registry: every human group, with the role its model should play
 const actors = [];
+const SEATED_TIME = .60;
+let seatedHip;
 export function setActorRole(group, role) {
   const a = actors.find((x) => x.group === group);
   if (a) { a.role = role; applyActorClip(a); }
@@ -51,7 +53,7 @@ function playActorClip(a, name, start = 0, once = false) {
 function applyActorClip(a) {
   if (!a.mixer) return;
   if (a.role === 'walk') playActorClip(a, 'Walk');
-  else if (a.role === 'seating' || a.role === 'sit') playActorClip(a, 'Sitting', a.role === 'sit' ? .60 : 0, true);
+  else if (a.role === 'seating' || a.role === 'sit') playActorClip(a, 'Sitting', a.role === 'sit' ? SEATED_TIME : 0, true);
   else if (a.role === 'rising') playActorClip(a, 'Standing', 0, true);
   else if (a.role === 'ranger') playActorClip(a, S.ranger && S.ranger.state === 'chase' ? 'Run' : 'Walk');
   else playActorClip(a, 'Idle');
@@ -81,6 +83,26 @@ function poseBlanketOwner(a, model) {
   const g = a.group;
   g.position.y = seatedOriginY(g.userData.blanketSeat, g.scale.y, true);
 }
+
+function seatRigHip(a, model) {
+  const joint = side => model.getObjectByName('UpperLeg' + side) || model.getObjectByName('UpperLeg.' + side);
+  const left = joint('L'), right = joint('R'), sitting = a.actions.Sitting;
+  if (!left || !right || !sitting) return;
+  sitting.play();
+  sitting.time = SEATED_TIME;
+  a.mixer.update(0);
+  const midpoint = left.getWorldPosition(new THREE.Vector3()).lerp(right.getWorldPosition(new THREE.Vector3()), .5);
+  seatedHip = a.group.worldToLocal(midpoint);
+  sitting.stop();
+}
+
+function setSeatLook(mesh, angle) {
+  const a = mesh.userData.actor;
+  const head = a.model ? a.seatHead : mesh.userData.parts.head;
+  if (!head) return;
+  head.rotateY(angle);
+  a.seatLook = angle;
+}
 // Load the Man template once, then swap every registered actor's body.
 let manStarted = false;
 function ensureManLoading() {
@@ -107,7 +129,16 @@ function ensureManLoading() {
       }
       a.model = true;
       if (a.group.userData.blanketSeat) poseBlanketOwner(a, m);
-      else applyActorClip(a);
+      else {
+        if (a.group.userData.seatVisitor) {
+          if (!seatedHip) seatRigHip(a, m);
+          a.seatedHip = seatedHip;
+          a.seatHead = m.getObjectByName('Head');
+          a.group.userData.parts.head.rotation.y = 0;
+          a.seatLook = 0;
+        }
+        applyActorClip(a);
+      }
     }
   }).catch(() => { /* procedural humans stay */ });
 }
@@ -170,7 +201,7 @@ function registerHumanActor(mesh, x, z, r=.34) {
 
 export function buildHumans(scene) {
   S.humanActors=humanActors;
-  buildSeating(scene, { makeHuman, setPose: setSeatPose, registerHumanActor, startBeg });
+  buildSeating(scene, { makeHuman, setPose: setSeatPose, setLook: setSeatLook, registerHumanActor, startBeg });
   // wanderers on the path network
   const loopIdx = CIVILIAN_PATH_INDICES; // proven dry at every 35cm; never cross Frog Pond
   for (let i = 0; i < 9; i++) {
@@ -269,6 +300,10 @@ export function updateHumans(dt) {
   }
   // sourced-model actors: advance mixers, keep the ranger's clip honest
   for (const a of actors) {
+    if (a.seatLook) {
+      setSeatLook(a.group, -a.seatLook);
+      a.seatLook = 0;
+    }
     if (!a.mixer || a.group.userData.blanketSeat) continue;
     if (a.role === 'ranger') applyActorClip(a);
     a.mixer.update(dt);

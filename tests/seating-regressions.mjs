@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { claimSeat, createSeatRegistry, releaseSeat, seatedOriginY, seatPoint, seatSegment } from '../js/systems/seating-rules.js';
+import { claimSeat, createSeatRegistry, releaseSeat, seatedOrigin, seatedOriginY, seatPoint, seatSegment } from '../js/systems/seating-rules.js';
 import { createSurfaceIndex, walkSurface } from '../js/systems/collision.js';
 
 test('registry assigns stable slots and only their owner can release them', () => {
@@ -43,6 +43,27 @@ test('sitting pose hips meet each surface, including ground-level blankets', () 
     for (const [rigged, hip] of [[true, modelHip], [false, fallbackHip]]) {
       const scale = .95;
       assert.ok(Math.abs(seatedOriginY({ kind, y }, scale, rigged) + hip * scale - y) < 1e-9, kind);
+    }
+  }
+});
+
+test('seated hips stay in the footprint and the sitter faces the front of the seat', () => {
+  const scale = 1.05;
+  for (const [kind, width, depth] of [
+    ['chair', .53, .49], ['bench', 2.42, .60], ['rim', .70, .34], ['step', 1, .52],
+  ]) {
+    for (const rotY of [-1.02, 0, Math.PI * .8]) {
+      const slot = { x: 12, z: -28, rotY, kind };
+      for (const hips of [{ x: -.009, z: -.279 }, { x: 0, z: 0 }]) {
+        const origin = seatedOrigin(slot, scale, hips);
+        const hip = seatPoint(origin, hips.z * scale, hips.x * scale);
+        const dx = hip.x - slot.x, dz = hip.z - slot.z;
+        const side = dx * Math.cos(rotY) - dz * Math.sin(rotY);
+        const depthInSeat = dx * Math.sin(rotY) + dz * Math.cos(rotY);
+        assert.ok(Math.abs(side) < width / 2, kind);
+        assert.ok(Math.abs(depthInSeat) < depth / 2, kind);
+        assert.equal(origin.rotY, rotY, kind);
+      }
     }
   }
 });
