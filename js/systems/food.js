@@ -255,7 +255,6 @@ export function nearestFoodAction() {
         if (!collectFood(best, P)) return;
         if (!b.lookingAway) {
           S.rangerAlert = 14;
-          S.spottedFlash = 3;
           sfx.yelp();
           toast('SPOTTED. the ranger has been informed. rude.', 3);
         } else {

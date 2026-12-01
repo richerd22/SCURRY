@@ -523,7 +523,8 @@ function doCatch() {
   const P = S.player;
   const catchPoint = P.pos.clone();
   // carried food drops at the catch point (trivial via food.js, dogs do it)
-  if (S.carried) { try { dropCarried(); } catch (e) { /* food is a bonus */ } }
+  let dropped = false;
+  if (S.carried) { try { dropped = !!dropCarried(); } catch (e) { /* food is a bonus */ } }
   sfx.caught();
   // relocation: a random registered tree's canopy platform
   const cands = (S.trees || []).filter((t) => t && typeof t.canopyY === 'number');
@@ -546,7 +547,8 @@ function doCatch() {
   // bandstand roof). Stash is INTACT: lost is 0 and S.stash is untouched.
   let handled = false;
   if (S.fadeCatch) {
-    try { handled = S.fadeCatch(0, { pos: dest, message: CATCH_TOAST, grounded: true }) !== false; } catch (e) { handled = false; }
+    try { handled = S.fadeCatch(0, { pos: dest, cause: 'hawk', dropped, grounded: true,
+      landing: cands.length ? 'Treetop' : S.respawnPoint ? 'Bandstand roof' : null }) !== false; } catch (e) { handled = false; }
   }
   if (!handled) {
     P.pos.copy(dest);

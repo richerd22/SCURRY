@@ -7,6 +7,7 @@ import { loadSave, observeSave } from '../systems/save.js';
 import { NUT_CARRY_LIMIT, isPantryNut, pantryCarryValue, pantryProgress } from '../systems/winter-pantry.js';
 
 const el = {};
+let recovery = null;
 const write = (node, value) => { if (node.textContent !== value) node.textContent = value; };
 export function initHUD() {
   for (const id of ['hud-stash', 'hud-carried', 'hud-clock', 'hud-act', 'hud-bury', 'hud-warn',
@@ -38,7 +39,7 @@ function updatePrompt(id, text) {
   write(node.lastElementChild, text.replace(/^[EF]\s*[-—·]\s*/i, ''));
 }
 
-export function updateHUD(act, bury, warnText) {
+export function updateHUD(act, bury, warnText, dt) {
   observeSave(); // save persistence: dirty-checked, writes only on change
   if (!el['hud-stash']) return;
   const pantry = pantryProgress(S.stash);
@@ -62,13 +63,15 @@ export function updateHUD(act, bury, warnText) {
   updatePrompt('act', act);
   updatePrompt('bury', bury);
   write(el['hud-warn'], warnText || '');
-  if (S.message && performance.now() < S.message.until) {
-    write(el['hud-toast'], S.message.text);
-    el['hud-toast'].style.opacity = 1;
-  } else {
-    el['hud-toast'].style.opacity = 0;
-    write(el['hud-toast'], '');
-  }
+  if (recovery && (recovery.remaining -= dt) <= 0) recovery = null;
+  const message = recovery?.text || (S.message && performance.now() < S.message.until ? S.message.text : '');
+  el['hud-toast'].classList.toggle('catch-recovery', !!recovery);
+  el['hud-toast'].style.opacity = message ? 1 : 0;
+  write(el['hud-toast'], message);
+}
+
+export function showCatchRecap(text) {
+  recovery = { text, remaining: 7 };
 }
 
 export function toast(text, seconds = 3.2) {

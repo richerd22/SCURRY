@@ -282,6 +282,9 @@ body:not(.playing) :is(.hud, .park-tools, #touchui) { display: none !important; 
 #hud-warn { top: max(15%, calc(87px + env(safe-area-inset-top))); color: #ffc2ae; font-weight: 700; }
 #hud-toast { top: max(22%, calc(115px + env(safe-area-inset-top))); color: var(--cream); opacity: 0; transition: opacity .3s; }
 #hud-warn:not(:empty), #hud-toast:not(:empty), #hud-gossip:not(:empty) { box-sizing: border-box; padding: 6px 9px; border-radius: 5px; background: var(--panel); }
+#hud-toast.catch-recovery { max-width: min(84vw, 340px); border: 1px solid var(--gold);
+  padding: 9px 13px; white-space: pre-line; }
+#hud-toast.catch-recovery::first-line { color: var(--gold); font-weight: 700; }
 #hud-gossip { bottom: calc(5% + env(safe-area-inset-bottom)); color: var(--gold); transition: opacity .3s; }
 #hud-help { bottom: 10px; left: var(--hud-x); color: var(--muted); font-size: 11px; }
 .tbtn.available { border-color: var(--gold); background: #423814e8; color: #ffe8b6; }
@@ -321,5 +324,5 @@ body.touch #hud-prompt { bottom: max(34%, calc(174px + env(safe-area-inset-botto
   #btn-bite { bottom: calc(92px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  #hud-toast, #hud-gossip { transition: none; }
+  #hud-toast, #hud-gossip, #fade { transition: none; }
 }

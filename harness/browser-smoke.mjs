@@ -704,9 +704,11 @@ async function checkGameplay() {
     assert.ok(missingCanopy.feetY>7,
       'missing canopy must never teleport a 7m climber to 0m lawn');
     // Actual shared fade code, not just relocation.js pure state tests.
-    const transitions = await page.evaluate(() => [
-      window.__scurryQA.tryRelocation(), window.__scurryQA.tryRelocation()
-    ]);
+    const transitions = await page.evaluate(() => {
+      const started = window.__scurryQA.tryRelocation();
+      document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW'}));
+      return [started,window.__scurryQA.tryRelocation()];
+    });
     assert.deepEqual(transitions,[true,false], 'two catches may not start two teleports');
     assert.equal((await get()).relocating,true);
     await page.waitForFunction(() => !window.__scurryQA.state().relocating,
@@ -717,6 +719,14 @@ async function checkGameplay() {
     assert.ok(landing.catchGrace>0, 'landing must grant catch immunity');
     assert.equal(await page.evaluate(() => window.__scurryQA.tryRelocation()),false,
       'landing grace must refuse immediate catch');
+    const movement = await page.evaluate(async () => {
+      const before = window.__scurryQA.state().pos;
+      for (let i=0;i<4;i++) await new Promise(requestAnimationFrame);
+      const after = window.__scurryQA.state().pos;
+      return Math.hypot(after.x-before.x,after.z-before.z);
+    });
+    await page.keyboard.up('w');
+    assert.ok(movement < .03,'a movement press during the fade must not move the squirrel after landing');
     results.push({title,status:'PASS',routes:'walk/jump/pause + four destinations + five lawn paths + three elevated supports + relocation'});
     await page.screenshot({path:out+'/'+title+'.png'});
     console.log(title+': PASS walk, jump, pause, burrow and destination return routes');
@@ -843,6 +853,11 @@ async function checkTouchGameplay() {
     assert.equal((await get()).touch.sprint,true,'sprint toggles on');
     await page.locator('#btn-sprint').tap();
     assert.equal((await get()).touch.sprint,false,'sprint toggles off');
+    await page.locator('#btn-sprint').tap();
+    assert.equal(await page.evaluate(() => window.__scurryQA.tryRelocation()),true);
+    assert.equal((await get()).touch.sprint,false,'a catch resets the sprint toggle');
+    await page.waitForFunction(() => !window.__scurryQA.state().relocating);
+    assert.equal(await page.locator('#btn-sprint').evaluate(el => el.classList.contains('on')),false);
     // Positioning is QA-only; entering burrow must still use ACT's
     // pointerdown callback as the real phone UI would.
     const prompt=await page.evaluate(()=>{
@@ -986,8 +1001,16 @@ async function checkPantryEnding() {
     await page.locator('#pantry-award').waitFor();
     assert.equal(await finish.isHidden(),true,'the finish should not reopen on reload');
     assert.equal(await page.locator('#pantry-count').innerText(),'61 / 60');
+    await page.evaluate(() => {
+      const [x,,z] = window.__scurryQA.state().rangerPosition;
+      window.__scurryQA.placeOnTerrain(x,z,0);
+    });
+    await page.waitForFunction(() => document.getElementById('hud-toast').classList.contains('catch-recovery'));
+    assert.match(await page.locator('#hud-toast').innerText(),/Netted · Bandstand roof\s+The ranger took 15 pantry snacks\. Climb a tree/);
+    assert.equal(await page.locator('#pantry-count').innerText(),'46 / 60');
+    assert.equal(await page.locator('#pantry-award').isVisible(),true);
     results.push({title,status:'PASS'});
-    console.log(title+': PASS route availability, three-acorn haul, picnic, finish, resume and saved badge');
+    console.log(title+': PASS forage routes, winter finish, saved badge and ranger recovery');
   } catch (e) {
     faults.push(title+': '+(e.stack||e));
     results.push({title,status:'FAIL'});

@@ -305,7 +305,7 @@ function gooseJustice(P) {
   }
   if (S.fadeCatch) {
     try {
-      S.fadeCatch(0, { pos: dest, message: CATCH_TOAST, grounded: true });
+      S.fadeCatch(0, { pos: dest, cause: 'geese', grounded: true });
       return;
     } catch (e) { /* fall through to the hard teleport below */ }
   }

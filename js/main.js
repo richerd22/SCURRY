@@ -28,7 +28,7 @@ import { initSwanRide, updateSwanRide, qaFinishSwanRide, qaAdvanceSwanRide, swan
 import { buildWildlife, updateWildlife, biteWildlife } from './systems/wildlife.js';
 import { buildMBTA, initMBTA, updateMBTA, mbtaDebugState, qaAdvanceMBTA } from './systems/mbta.js';
 import { initAudio, setMuted, isMuted, setGameAudioPaused, isGameAudioPaused } from './systems/audio.js';
-import { initHUD, updateHUD, toast } from './ui/hud.js';
+import { initHUD, showCatchRecap, updateHUD, toast } from './ui/hud.js';
 import { initTouch } from './ui/touch.js';
 import { initParkMap, updateParkMap, closeParkMap, isParkMapOpen } from './ui/park-map.js';
 import { startFirstForage, updateFirstForage, dismissFirstForage } from './systems/first-forage.js';
@@ -36,7 +36,7 @@ import { observeSave } from './systems/save.js';
 import { initDiscoveries, updateDiscoveries } from './systems/discoveries.js';
 import { createContactRecorder } from './systems/contact-recorder.js';
 import { boxSurfaceHeight, walkSurface } from './systems/collision.js';
-import { beginRelocation, completeRelocation, advanceRelocation } from './systems/relocation.js';
+import { beginRelocation, completeRelocation, advanceRelocation, catchRecap } from './systems/relocation.js';
 import { createMobileQualityState, advanceMobileQuality } from './systems/mobile-quality.js';
 import { whenModelsSettled } from './systems/models.js';
 import { groundHeight, visibleGroundHeight } from './world/world.js';
@@ -150,31 +150,28 @@ document.addEventListener('keydown', (e) => {
 // bite: boop whatever is in range
 S.onBite = () => { biteDogs() || biteRanger() || biteHawk() || biteCrow() || biteWildlife(); };
 
-// ranger net catch: fade, relocate to the bandstand roof, stash raided.
-// Hawk Dua reuses the same fade with opts {pos, message, grounded}: a
-// canopy relocation with its own toast and the stash intact (lost = 0).
-// The ranger call passes no opts and keeps the original behaviour exactly.
-S.fadeCatch = (lost, opts) => {
+S.fadeCatch = (lost, opts = {}) => {
   if (!beginRelocation(S)) return false;
   // Input and physics are frozen while the fade is pending; no second
   // attacker can deduct more stash or queue another relocation.
   clearPlayerInput();
+  resetTouchInput();
   const fade = document.getElementById('fade');
   fade.style.opacity = 1;
-  const dest = (opts && opts.pos) ? opts.pos : S.respawnPoint;
+  const dest = opts.pos || S.respawnPoint;
   setTimeout(() => {
     const P = S.player;
     P.pos.copy(dest);
     P.vel.set(0, 0, 0);
     P.climbing = null; P.climbRegrab = 0;
-    P.begging = 0; P.moving = false; P.sprinting = false;
-    P.grounded = (opts && typeof opts.grounded === 'boolean') ? opts.grounded : false;
+    P.begging = 0; P.scramble = 0;
+    P.grounded = opts.grounded ?? false;
+    clearPlayerInput();
+    resetTouchInput();
     completeRelocation(S, 1.5);
     syncPlayerCamera(camera);
     fade.style.opacity = 0;
-    toast((opts && opts.message) ? opts.message : (lost > 0
-      ? 'NETTED. relocated to the bandstand roof. the ranger took ' + lost + ' from your stash.'
-      : 'NETTED. relocated to the bandstand roof. undignified, but free.'), 4.5);
+    showCatchRecap(opts.message || catchRecap(opts.cause, { lost, dropped: opts.dropped, landing: opts.landing }));
   }, 650);
   return true;
 };
@@ -455,6 +452,7 @@ if (qaLocal) {
         started: S.started, paused: S.paused,
         gardenAssetStatus:S.gardenAssetStatus??'idle',
         relocating: S.relocating, catchGrace: S.catchGrace,
+        rangerPosition: S.ranger?.pos.toArray(),
         pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z },
         floor: p.inFenway ? S.realmGround.fenway?.(p.pos.x,p.pos.z) :
           p.inGarden ? S.realmGround.garden?.(p.pos.x,p.pos.z) :
@@ -1143,6 +1141,7 @@ function perfLadder(rawFrameDt) {
 function warnings() {
   if (S.player.inHollow || S.player.inBurrow || S.player.inFenway || S.player.inGarden || S.player.inCityHall || S.player.inEsplanade || S.player.inMBTA) return '';
   if (S.ranger && S.ranger.state === 'chase') return '! THE RANGER IS AFTER YOU - CLIMB SOMETHING !';
+  if (S.rangerAlert > 0) return 'Spotted at the picnic. Watch for the ranger.';
   if (S.gooseWarn > 0) return '! THE GEESE ARE OBJECTING - WAIT, BRIBE THEM, OR GO AROUND !';
   if (S.hawkFlash > 0) return '! HAWK DUA HAS YOU MARKED - GET UNDER COVER !';
   if (S.spottedFlash > 0) return '! A DOG HAS YOUR SCENT !';
@@ -1186,7 +1185,7 @@ function loop() {
     syncPlayerCamera(camera);
     scanInteractions();
     updateFirstForage(!!currentF);
-    updateHUD(currentE?.label, currentF?.label, warnings());
+    updateHUD(currentE?.label, currentF?.label, warnings(), dt);
     updateDiagnostics(dt, rawFrameDt);
   }
   updateParkMap(dt);

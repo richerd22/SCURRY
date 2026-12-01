@@ -21,12 +21,14 @@ const obstacleIndex = createObstacleIndex(S.solids, S.solidBoxes, S.walls, RADIU
 let paws, belly, bellyMat, hindMat, pawL, pawR, carriedMesh, carriedVisual;
 let tailGroup, tailMat, tailTipMat;
 let runPhase = 0;
+let clearLookDrag = () => {};
 
 // Every pause, app switch, and new session discards held keys and queued
 // jumps. A missed keyup after Escape must never cause ghost movement.
 export function clearPlayerInput() {
   for (const code in keys) keys[code] = false;
   resetJumpIntent(jumpIntent);
+  clearLookDrag();
   S.player.moving = false;
   S.player.sprinting = false;
 }
@@ -40,7 +42,7 @@ export function initPlayer(scene, camera) {
   P.yaw = -2.2; P.pitch = 0;
   buildPawRig(camera);
   document.addEventListener('keydown', (e) => {
-    if (S.started && !S.paused) keys[e.code] = true;
+    if (S.started && !S.paused && !S.relocating && !e.repeat) keys[e.code] = true;
   });
   document.addEventListener('keyup', (e) => { keys[e.code] = false; });
   window.addEventListener('blur', clearPlayerInput);
@@ -57,7 +59,7 @@ export function initPlayer(scene, camera) {
     P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch));
   };
   document.addEventListener('mousemove', (e) => {
-    if (S.paused || !S.started || S.isTouch) return;
+    if (S.paused || S.relocating || !S.started || S.isTouch) return;
     const locked = document.pointerLockElement === document.body ||
       document.pointerLockElement === S.renderer.domElement;
     if (locked) { lookBy(e.movementX, e.movementY, 0.0021); return; }
@@ -69,7 +71,7 @@ export function initPlayer(scene, camera) {
     if (lookDrag.moved) lookBy(dx, dy, 0.004);
   });
   document.addEventListener('mousedown', (e) => {
-    if (!S.started || S.paused || S.isTouch || e.button !== 0) return;
+    if (!S.started || S.paused || S.relocating || S.isTouch || e.button !== 0) return;
     // The canvas is the only bite/aim surface. Map controls and waypoint
     // buttons must not trigger a bite in unlocked mouse-drag mode.
     if (e.target !== S.renderer.domElement) return;
@@ -84,7 +86,8 @@ export function initPlayer(scene, camera) {
     if (!lookDrag.moved && S.started && !S.paused) tryBite();
     lookDrag = null;
   });
-  const endDrag = () => { lookDrag = null; };
+  clearLookDrag = () => { lookDrag = null; };
+  const endDrag = clearLookDrag;
   window.addEventListener('blur', endDrag);
   window.addEventListener('pagehide', endDrag);
   document.addEventListener('visibilitychange', () => {
@@ -232,7 +235,7 @@ export function setCarriedVisual(type) {
 
 function tryBite() {
   const P = S.player;
-  if (!S.started || S.paused || P.biteCooldown > 0 || P.begging > 0) return;
+  if (!S.started || S.paused || S.relocating || P.biteCooldown > 0 || P.begging > 0) return;
   P.biteCooldown = 1.4;
   P.biteAnim = 0.22;
   sfx.boop();
@@ -244,7 +247,7 @@ function tryBite() {
 // write into the same key table the keyboard uses.
 export function pressBite() { tryBite(); }
 export function setTouchKey(code, down) {
-  if (down && (!S.started || S.paused)) return;
+  if (down && (!S.started || S.paused || S.relocating)) return;
   keys[code] = !!down;
 }
 
