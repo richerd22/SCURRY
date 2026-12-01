@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight } from './world.js';
 import { plankTex, glowTex } from './textures.js';
-import { loadModel, fitHeight } from '../systems/models.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { loadModel } from '../systems/models.js';
 
 const iron = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.6, metalness: 0.5 });
 const slat = new THREE.MeshStandardMaterial({ map: plankTex(), roughness: 1 });
@@ -88,9 +89,36 @@ function swapBenches() {
   }).catch(() => { /* procedural benches stay */ });
 }
 
+// Boston Common / Public Garden lamps are black cast-iron posts with a
+// four-sided lantern head and a ladder bar under it (the old gas-lamp
+// pattern). One merged iron geometry + one glass box per lamp: two draws.
+// Heights in metres; the roof tops out at the crows' 3.3 m perch.
+const LANTERN_Y = 2.92;
+function lampIronGeometry() {
+  const parts = [];
+  const add = (g, x, y, z, ry = 0) => {
+    if (ry) g.rotateY(ry);
+    g.translate(x, y, z);
+    parts.push(g);
+  };
+  add(new THREE.CylinderGeometry(0.17, 0.21, 0.22, 8), 0, 0.11, 0);   // plinth
+  add(new THREE.CylinderGeometry(0.12, 0.17, 0.12, 8), 0, 0.28, 0);   // plinth cap
+  add(new THREE.CylinderGeometry(0.055, 0.075, 2.26, 8), 0, 1.47, 0); // fluted shaft
+  for (const y of [0.4, 1.05, 2.55]) add(new THREE.TorusGeometry(0.075, 0.018, 5, 10).rotateX(Math.PI / 2), 0, y, 0);
+  add(new THREE.BoxGeometry(0.62, 0.035, 0.035), 0, 2.46, 0);          // ladder bar
+  for (const sx of [-1, 1]) add(new THREE.SphereGeometry(0.03, 6, 4), sx * 0.31, 2.46, 0);
+  add(new THREE.CylinderGeometry(0.17, 0.07, 0.12, 4), 0, 2.66, 0, Math.PI / 4); // lantern bowl
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
+    add(new THREE.BoxGeometry(0.022, 0.42, 0.022), x * 0.13, LANTERN_Y, z * 0.13); // glass frame
+  add(new THREE.BoxGeometry(0.3, 0.025, 0.3), 0, 3.13, 0);              // roof band
+  add(new THREE.ConeGeometry(0.22, 0.15, 4), 0, 3.22, 0, Math.PI / 4);  // pyramid roof
+  add(new THREE.SphereGeometry(0.03, 6, 4), 0, 3.31, 0);               // finial
+  return mergeGeometries(parts.map((g) => g.toNonIndexed()));
+}
+
 function buildLamps(scene) {
-  const postGeo = new THREE.CylinderGeometry(0.06, 0.09, 3.4, 6);
-  const bulbGeo = new THREE.SphereGeometry(0.15, 8, 6);
+  const ironGeo = lampIronGeometry();
+  const glassGeo = new THREE.BoxGeometry(0.24, 0.4, 0.24);
   const lampSpots = [];
   // along the promenade + spines + garden loop
   for (let x = -28; x <= 192; x += 24) lampSpots.push([x, -24]);
@@ -109,51 +137,35 @@ function buildLamps(scene) {
       'void main(){ float a = pow(clamp(vUv.y, 0.0, 1.0), 1.7) * uOpacity; gl_FragColor = vec4(uColor, a); }',
   });
   S.lampConeMat = coneMat;
-  const coneGeo = new THREE.ConeGeometry(1.7, 3.3, 12, 1, true);
+  const coneGeo = new THREE.ConeGeometry(1.7, 3.0, 12, 1, true);
   let lampIndex = 0;
   for (const [x, z] of lampSpots) {
     const gy = groundHeight(x, z);
     const g = new THREE.Group();
-    const post = new THREE.Mesh(postGeo, iron); post.position.y = 1.7; post.castShadow = true; g.add(post);
-    const bulbMat = new THREE.MeshStandardMaterial({ color: 0xd8d4c4, emissive: 0xffb45e, emissiveIntensity: 0 });
-    const bulb = new THREE.Mesh(bulbGeo, bulbMat); bulb.position.y = 3.45; g.add(bulb);
+    const post = new THREE.Mesh(ironGeo, iron); post.castShadow = true; g.add(post);
+    // frosted glass panes: the daycycle drives their emissive glow at dusk
+    const bulbMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc0, roughness: 0.35, emissive: 0xffb45e, emissiveIntensity: 0 });
+    const bulb = new THREE.Mesh(glassGeo, bulbMat); bulb.position.y = LANTERN_Y; g.add(bulb);
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, color: 0xffbe78, transparent: true, opacity: 0, depthWrite: false }));
     sprite.scale.set(4.5, 4.5, 1);
-    sprite.position.y = 3.45;
+    sprite.position.y = LANTERN_Y;
     g.add(sprite);
     const cone = new THREE.Mesh(coneGeo, coneMat);
-    cone.position.y = 1.78;
+    cone.position.y = LANTERN_Y - 1.5;
     g.add(cone);
     // a real PointLight only every 4th lamp (shader budget); glow sprites carry the rest
     let light = null;
     if (lampIndex++ % 4 === 0) {
       light = new THREE.PointLight(0xffb45e, 0, 17, 1.6);
-      light.position.y = 3.4;
+      light.position.y = LANTERN_Y;
       g.add(light);
     }
     g.position.set(x, gy, z);
+    g.rotation.y = Math.atan2(x, z) % (Math.PI / 2);
     scene.add(g);
     S.lamps.push({ sprite, bulbMat, light, x, z });
-    S.solids.push({ x, z, r: 0.3, minY: gy - 0.1, maxY: gy + 3.45 });
-    lampGroups.push({ g, post });
+    S.solids.push({ x, z, r: 0.3, minY: gy - 0.1, maxY: gy + 3.3 });
   }
-  swapLampPosts();
-}
-
-// CC0 Post Lantern (Kay Lousberg) replaces the plain cylinder posts where it
-// loads cleanly; the emissive bulb + sprite + cone stay ours for the glow.
-const lampGroups = [];
-function swapLampPosts() {
-  loadModel('assets/models/PostLantern.glb').then((tpl) => {
-    if (!tpl) return;
-    for (const { g, post } of lampGroups) {
-      const m = tpl.scene.clone(true);
-      fitHeight(m, 3.42);
-      m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-      post.visible = false;
-      g.add(m);
-    }
-  }).catch(() => { /* procedural posts stay */ });
 }
 
 function buildTrashCans(scene) {

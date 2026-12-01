@@ -459,7 +459,7 @@ audio), plus:
 
 ## Credits — third-party models and source evidence
 
-The verified **model file inventory** is [model-provenance.json](assets/model-provenance.json); [public model sourcing / quality standards](docs/MODEL-SOURCING.md). Sources credited by the project include Quaternius (dogs/humans), Kay Lousberg/KayKit (lamps), Garner/King/Thrall (Fenway 3D Warehouse), and BPDA/City of Boston 3D data (City Hall/Hatch Shell/Fenway neighborhood).
+The verified **model file inventory** is [model-provenance.json](assets/model-provenance.json); [public model sourcing / quality standards](docs/MODEL-SOURCING.md). Sources credited by the project include Quaternius (dogs and five park-visitor figures, all CC0 and byte-verified against their Poly Pizza items), Garner/King/Thrall (Fenway 3D Warehouse), and BPDA/City of Boston 3D data (City Hall/Hatch Shell/Fenway neighborhood).
 
 These credits are **not blanket CC0 clearance**. Exact per-model evidence is incomplete in the public repo. The BPDA city-data *source family* is PDDL; individual Poly Pizza models may be CC0 or CC BY; 3D Warehouse has separate terms. The **TD Garden interior GLB is already publicly shipped** on the owner's documented decision despite its original author and rights being unknown. That is an open rights/provenance issue, not permission. Existing review warnings are preserved in the new asset gate; new models require item-level source and license evidence before entry.
 
