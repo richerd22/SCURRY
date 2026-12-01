@@ -715,9 +715,9 @@ async function checkGameplay() {
     } finally { await page.keyboard.up('w'); }
     assert.match(await page.locator('#hud-climb').innerText(), /Space leap/);
     const beforeLook = await get();
-    await page.mouse.move(600,300);
+    await page.mouse.move(420,275);
     await page.mouse.down();
-    await page.mouse.move(820,300,{steps:5});
+    await page.mouse.move(640,275,{steps:5});
     await page.mouse.up();
     await page.waitForFunction(yaw => Math.abs(window.__scurryQA.state().yaw-yaw)>.4,beforeLook.yaw);
     const looked = await get();
