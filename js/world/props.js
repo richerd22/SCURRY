@@ -20,7 +20,7 @@ const BENCHES = [
   [30, 46, 0.9], [150, 30, -1.4], [176, -24, 1.8], [10, -50, 0.3], [-14, -44, -0.8],
   [196, 20, -1.57], [40, 88, 0.1], [150, 88, -0.2], [86, -50, 2.9],
   // Garden benches face the lagoon
-  [-96, -20, 1.9], [-96, 22, 1.4], [-168, -22, -1.8], [-168, 20, -1.2],
+  [-96, -22, 1.9], [-96, 22, 1.4], [-168, -22, -1.8], [-168, 20, -1.2],
   [-120, -62, 3.1], [-146, 59, 0.2], [-86, -52, 2.6], [-180, 44, -0.9],
 ];
 
@@ -53,11 +53,12 @@ function buildBenches(scene) {
     scene.add(g);
     benchGroups.push({ g, parts });
     const center = { x, z, rotY };
-    const slot = registerSeat({ ...seatPoint(center, .017), y: gy + .545, rotY, kind: 'bench',
+    const slot = registerSeat({ ...seatPoint(center, .017), y: gy + .545, rotY, kind: 'bench', width: 2.42, depth: .60,
       venue: venues.has(i) ? 'bench-' + i : null });
-    addFurnitureSurface(slot, 2.42, .60, gy + .455);
-    const rail = registerSeat({ ...seatPoint(center, -.41), y: gy + 1.18, rotY, kind: 'backrest' });
-    addFurnitureSurface(rail, 2.46, .08, gy + .545);
+    addFurnitureSurface(slot, gy + .455);
+    const rail = registerSeat({ ...seatPoint(center, -.41), y: gy + 1.18, rotY, kind: 'backrest',
+      width: 2.46, depth: .08, parentSeatId: slot.id });
+    addFurnitureSurface(rail, gy + .545);
   }
   swapBenches();
 }
@@ -86,14 +87,15 @@ function swapBenches() {
   }).catch(() => { /* procedural benches stay */ });
 }
 
-function addFurnitureSurface(slot, width, depth, bottom) {
-  S.platformSegments.push(seatSupport(slot, width, depth));
-  S.walls.push({ ...seatSegment(slot, width, depth), minY: bottom, maxY: slot.y });
+function addFurnitureSurface(slot, bottom) {
+  S.platformSegments.push(seatSupport(slot, slot.width, slot.depth));
+  S.walls.push({ ...seatSegment(slot, slot.width, slot.depth), minY: bottom, maxY: slot.y,
+    seatId: slot.parentSeatId ?? slot.id });
 }
 
 function buildChairs(scene) {
   const clusters = [
-    { venue: 'frog-pond', x: 83, z: -4.2, rotY: .47 },
+    { venue: 'frog-pond', x: 84.7, z: -3.45, rotY: .47 },
     { venue: 'garden-chairs', x: -84, z: 38, rotY: -1.25 },
   ];
   const poses = clusters.flatMap(({ venue, x, z, rotY }) =>
@@ -122,10 +124,11 @@ function buildChairs(scene) {
     scene.add(mesh);
   }
   for (const { x, z, rotY, gy, venue } of poses) {
-    const slot = registerSeat({ x, z, rotY, y: gy + .475, kind: 'chair', venue });
-    addFurnitureSurface(slot, .53, .49, gy + .42);
-    const rail = registerSeat({ ...seatPoint(slot, -.22), rotY, y: gy + .88, kind: 'backrest' });
-    addFurnitureSurface(rail, .48, .045, gy + .475);
+    const slot = registerSeat({ x, z, rotY, y: gy + .475, kind: 'chair', venue, width: .53, depth: .49 });
+    addFurnitureSurface(slot, gy + .42);
+    const rail = registerSeat({ ...seatPoint(slot, -.22), rotY, y: gy + .88, kind: 'backrest',
+      width: .48, depth: .045, parentSeatId: slot.id });
+    addFurnitureSurface(rail, gy + .475);
     for (const side of [-.22, .22]) for (const front of [-.22, .20]) {
       S.solids.push({ ...seatPoint(slot, front, side), r: .025, minY: gy, maxY: slot.y });
     }
@@ -239,7 +242,7 @@ function buildBlankets(scene) {
     const seats = [-1, 1].map(side => {
       const dx = side * 1.1, dz = side < 0 ? -.7 : .6;
       return registerSeat({ x: x + dx, y: gy + cloth.position.y, z: z + dz,
-        rotY: Math.atan2(-dx, -dz), kind: 'blanket' });
+        rotY: Math.atan2(-dx, -dz), kind: 'blanket', width: .55, depth: .55 });
     });
     S.blankets.push({
       x, z, gy, index: i, mesh:g, seats,

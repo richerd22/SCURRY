@@ -186,6 +186,14 @@ async function checkGameplay() {
     assert.equal(response?.status(),200);
     await page.waitForFunction(() => !!window.__scurryQA && !!window.__scurryQA.state().pos,
       null,{timeout:120000});
+    const seatConflicts = await page.evaluate(async () => {
+      const { S } = await import('/js/state.js');
+      const { seatSlots } = await import('/js/systems/seating.js');
+      const { seatPlacementConflicts } = await import('/js/systems/seat-placement.js');
+      return seatPlacementConflicts(seatSlots, { circles: S.solids, boxes: S.solidBoxes, walls: S.walls,
+        burrows: S.interactables.filter(item => item.burrowEntrance) });
+    });
+    assert.deepEqual(seatConflicts, [], 'registered seat footprints must stay clear of park obstacles');
     assert.equal((await get()).started,false,'title should not auto-play');
     assert.equal(largeHoodRequests.length,0,
       'Common-only entry eagerly downloaded Fenway neighborhood before portal');

@@ -97,7 +97,7 @@ function buildStateHouse(scene) {
     S.platformBoxes.push({ minX: x - 7.5, maxX: x + 7.5, minZ: z + zf, maxZ: z + zf + 0.9, y: gy + top });
     if (i === 3) for (const side of [-4.2, 4.2]) {
       registerSeat({ x: x + side, z: z + zf + .64, y: gy + top, rotY: 0,
-        kind: 'step', venue: 'state-house-steps' });
+        kind: 'step', venue: 'state-house-steps', width: .6, depth: .52 });
     }
   }
   box(58, 1.6, 18, white, 0, 13.6, 0, g);                     // cornice
@@ -179,7 +179,7 @@ function buildMonument(scene) {
   solidBox(x, z + 5.95, 4, .45, gy + .55, gy);
   for (const side of [-2.6, 2.6]) {
     registerSeat({ x: x + side, z: z + 6.13, y: gy + .55, rotY: 0,
-      kind: 'step', venue: 'soldiers-and-sailors-steps' });
+      kind: 'step', venue: 'soldiers-and-sailors-steps', width: .6, depth: .52 });
   }
   box(8.5, 1.2, 8.5, stone, 0, 1.8, 0, g);
   box(6, 2.2, 6, granite, 0, 3.5, 0, g);
@@ -353,7 +353,8 @@ function buildBrewerFountain(scene) {
     S.platformSegments.push({ x0: a.x, z0: a.z, x1: b.x, z1: b.z, r: .18, y: gy + .96 });
   }
   for (const rotY of [-.71, .78, -2.39, 2.36]) {
-    registerSeat({ ...rimPoint(rotY), y: gy + .96, rotY, kind: 'rim', venue: 'brewer-fountain', front: .77 });
+    registerSeat({ ...rimPoint(rotY), y: gy + .96, rotY, kind: 'rim', venue: 'brewer-fountain',
+      front: .77, width: .7, depth: .34 });
   }
   const basinWater = new THREE.Mesh(new THREE.CircleGeometry(4.2, 20), fountainWaterMat);
   basinWater.rotation.x = -Math.PI / 2; basinWater.position.y = 0.75; g.add(basinWater);
