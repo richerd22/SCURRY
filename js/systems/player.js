@@ -254,7 +254,7 @@ const STEP_UP = 1.3;       // preserve the original scramble onto stage steps
 const SNAP_DOWN = 0.25;    // regular lawn, kerbs and low furniture
 const BRANCH_SNAP_DOWN = 0.9; // canopy links can intentionally descend ~0.75m
 
-function baseHeight(x, z) {
+export function playerGroundHeight(x, z) {
   const P = S.player;
   if (P.inHollow || P.inBurrow || P.inMBTA) return 0;
   if (P.inFenway && S.realmGround.fenway) return S.realmGround.fenway(x, z);
@@ -265,7 +265,7 @@ function baseHeight(x, z) {
 }
 
 function surfaceAt(x, z, refY, stepTol = 0.55) {
-  return walkSurface(x, z, refY, stepTol, baseHeight(x, z),
+  return walkSurface(x, z, refY, stepTol, playerGroundHeight(x, z),
     S.platforms, S.platformBoxes, S.platformSegments, surfaceIndex);
 }
 
@@ -311,7 +311,7 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
   // Ground first, then walls: standing ON a bench/roof must not trigger its
   // lower wall collider. Descending uses previous feet Y (a swept landing).
   let support = surfaceAt(P.pos.x, P.pos.z, oldY, wasGrounded ? STEP_UP : 0.08);
-  const snapDown = oldY - baseHeight(P.pos.x, P.pos.z) > 2 ? BRANCH_SNAP_DOWN : SNAP_DOWN;
+  const snapDown = oldY - playerGroundHeight(P.pos.x, P.pos.z) > 2 ? BRANCH_SNAP_DOWN : SNAP_DOWN;
   if (wasGrounded) {
     if (support >= oldY - snapDown && support <= oldY + STEP_UP) {
       P.pos.y = support; P.vel.y = 0;
@@ -332,7 +332,7 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
       P.pos.y = support; P.vel.y = 0;
     } else P.grounded = false;
   } else {
-    const floor = baseHeight(P.pos.x, P.pos.z);
+    const floor = playerGroundHeight(P.pos.x, P.pos.z);
     if (P.pos.y < floor) { P.pos.y = floor; P.vel.y = 0; P.grounded = true; }
   }
   // Stop inertial air acceleration into an impassable wall.
@@ -551,5 +551,5 @@ function animatePaws(dt, camera) {
 
 export function isOnGroundLow() {
   const P = S.player;
-  return !P.climbing && P.pos.y - baseHeight(P.pos.x, P.pos.z) < 1.1;
+  return !P.climbing && P.pos.y - playerGroundHeight(P.pos.x, P.pos.z) < 1.1;
 }

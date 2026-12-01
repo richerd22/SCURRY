@@ -4,6 +4,7 @@
 
 export const WINTER_PANTRY_GOAL = 60;
 export const WINTER_PANTRY_MILESTONES = Object.freeze([15, 30, 45, WINTER_PANTRY_GOAL]);
+export const NUT_CARRY_LIMIT = 3;
 
 export const ACORN_PATCH = {
   x: 32, z: 37,
@@ -14,6 +15,12 @@ export function pantryFoodValue(type) {
   if (type === 'croissant') return 3;
   if (type === 'pretzel' || type === 'sandwich' || type === 'popcorn') return 2;
   return 1;
+}
+
+export const isPantryNut = type => type === 'acorn' || type === 'peanut';
+
+export function pantryCarryValue(type, extraNuts) {
+  return type ? pantryFoodValue(type) + extraNuts : 0;
 }
 
 export function pantryProgress(stash) {

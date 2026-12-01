@@ -8,7 +8,7 @@ import { mapPoint, mapHeading, mapRealm, waypointBearing } from './map-math.js';
 import { LANDMARKS, FIELD_NOTES } from '../systems/discovery-rules.js';
 import { MBTA_STATIONS } from '../systems/mbta-rules.js';
 import { discoveryProgress } from '../systems/discoveries.js';
-import { ACORN_PATCH } from '../systems/winter-pantry.js';
+import { ACORN_PATCH, NUT_CARRY_LIMIT } from '../systems/winter-pantry.js';
 
 let panel, canvas, note, legend, route, toggle, guide, guideToggle, forage, forageShortcut,
   onOpen, onReturn, selected = null, view = 'overview', open = false, elapsed = 0;
@@ -91,8 +91,8 @@ export function initParkMap({ onOpen: opened, onReturn: returned }) {
     bindDestination(item, entry);
     legend.appendChild(item);
   }
-  const patch = { ...ACORN_PATCH, label: 'Acorn patch', kind: 'Gather · +1 each',
-    hint: 'Search this lawn for fallen acorns. Come back later for more.' };
+  const patch = { ...ACORN_PATCH, label: 'Acorn patch', kind: 'Gather · Up to +' + NUT_CARRY_LIMIT,
+    hint: 'Fill your cheeks with fallen acorns, then bury them together. Check back later for more.' };
   const picnic = S.blankets[0];
   const cart = S.pretzelCart;
   const destinations = [patch,

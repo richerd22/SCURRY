@@ -55,7 +55,8 @@ export const S = {
   gooseWarn: 0,        // seconds of goose warning left for the HUD (systems/geese.js manages)
   shotPose: null,      // ?shot= pose name in debug mode (main.js sets; systems read)
   debugEye: null,      // optional camera eye height in shot mode only; never changes physics
-  carried: null,       // food type string or null
+  carried: null,       // first carried snack, or null
+  cheekNuts: [],       // extra nuts; prepared food occupies the whole carry
   timeHours: 17.6,     // starts at golden hour
   rangerAlert: 0,      // seconds the ranger stays mad
   spottedFlash: 0,     // HUD warning timer (dogs)
