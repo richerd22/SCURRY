@@ -28,7 +28,7 @@ let moduleCounter = 0;
 async function harness() {
   const S = {
     scene: { meshes:new Set(), add(m){this.meshes.add(m);},remove(m){this.meshes.delete(m);} },
-    foods:[], solids:[], interactables:[], blankets:[], stash:0, caps:0, carried:null,
+    foods:[], solids:[], interactables:[], blankets:[], stash:0, caps:0, carried:null, cheekNuts:[],
     player: { pos:new Vector3(1,0,1), grounded:true, climbing:null,
       inHollow:false,inBurrow:false,inFenway:false,inGarden:false,
       inCityHall:false,inEsplanade:false }
@@ -121,6 +121,61 @@ test('stale bury actions cannot increment stash twice or after leaving grass', a
   stale.action();
   assert.equal(h.S.stash,3);
   assert.equal(h.S.carried,'acorn');
+});
+test('three mixed nuts can be banked together; a fourth remains in the world', async () => {
+  const h = await harness();
+  for (const type of ['acorn', 'peanut']) {
+    h.spawnFood(type, 1, 1);
+    assert.match(h.nearestFoodAction().label, /take/);
+    h.nearestFoodAction().action();
+  }
+  const fourth = h.spawnFood('peanut', 1.6, 1);
+  const stale = h.nearestFoodAction();
+  h.spawnFood('acorn', 1, 1);
+  h.nearestFoodAction().action();
+  assert.equal(h.nearestFoodAction(), null, 'full cheeks do not offer another nut');
+  stale.action();
+  assert.deepEqual(h.S.foods, [fourth], 'a stale prompt cannot add a fourth nut');
+  assert.deepEqual([h.S.carried, ...h.S.cheekNuts], ['acorn', 'peanut', 'acorn']);
+  h.S.stash = 58;
+  let finishes = 0;
+  h.S.onPantryEarned = () => { finishes++; };
+  const bury = h.buryAction();
+  assert.match(bury.label, /bury 3 nuts/);
+  bury.action(); bury.action();
+  assert.deepEqual([h.S.stash, h.S.carried, ...h.S.cheekNuts], [61, null]);
+  assert.equal(finishes, 1);
+});
+test('taking one snack for a thief or wildlife leaves the other nuts carried', async () => {
+  const h = await harness();
+  h.S.carried = 'acorn';
+  h.S.cheekNuts.push('peanut', 'acorn');
+  assert.equal(h.takeCarriedSnack(), 'acorn');
+  assert.equal(h.S.carried, 'peanut');
+  assert.match(h.buryAction().label, /bury 2 nuts/);
+  h.buryAction().action();
+  assert.equal(h.S.stash, 2);
+  assert.equal(h.takeCarriedSnack(), null);
+});
+test('collisions and prepared-food swaps release the whole haul without deleting any nuts', async () => {
+  const h = await harness();
+  h.S.carried = 'acorn';
+  h.S.cheekNuts.push('peanut', 'acorn');
+  const bread = h.spawnFood('sandwich', 1, 1);
+  assert.match(h.nearestFoodAction().label, /swap for sandwich/);
+  h.nearestFoodAction().action();
+  assert.equal(h.S.carried, 'sandwich');
+  assert.equal(h.S.cheekNuts.length, 0);
+  assert.ok(!h.S.foods.includes(bread));
+  assert.deepEqual(h.S.foods.map(f => f.type), ['acorn', 'peanut', 'acorn']);
+  assert.equal(new Set(h.S.foods.map(f => [f.x, f.z].join(','))).size, 3);
+  h.buryAction().action();
+  assert.equal(h.S.stash, 2);
+  h.S.carried = 'peanut';
+  h.S.cheekNuts.push('acorn');
+  assert.equal(h.dropCarried().type, 'peanut');
+  assert.equal(h.S.foods.length, 5);
+  assert.deepEqual([h.S.carried, ...h.S.cheekNuts], [null]);
 });
 test('a higher-value snack can finish the pantry, but finishing only happens once', async () => {
   const h = await harness();

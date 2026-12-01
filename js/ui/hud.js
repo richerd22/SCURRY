@@ -4,7 +4,7 @@
 import { S } from '../state.js';
 import { clockString, phaseName } from '../systems/daycycle.js';
 import { loadSave, observeSave } from '../systems/save.js';
-import { pantryFoodValue, pantryProgress } from '../systems/winter-pantry.js';
+import { NUT_CARRY_LIMIT, isPantryNut, pantryCarryValue, pantryProgress } from '../systems/winter-pantry.js';
 
 const el = {};
 const write = (node, value) => { if (node.textContent !== value) node.textContent = value; };
@@ -50,9 +50,11 @@ export function updateHUD(act, bury, warnText) {
   if (meter.max !== pantry.goal) meter.max = pantry.goal;
   if (meter.value !== filled) meter.value = filled;
   write(el['hud-stash'], S.caps > 0 ? 'Caps ' + S.caps : '');
+  const carryLabel = isPantryNut(S.carried)
+    ? 'Cheeks ' + (1 + S.cheekNuts.length) + '/' + NUT_CARRY_LIMIT
+    : FOOD_NAMES[S.carried] || S.carried;
   write(el['hud-carried'], S.carried
-    ? (FOOD_NAMES[S.carried] || S.carried) + ' · +' + pantryFoodValue(S.carried)
-    : 'Paws empty');
+    ? carryLabel + ' · +' + pantryCarryValue(S.carried, S.cheekNuts.length) : 'Paws empty');
   el['pantry-award'].hidden = !S.pantryEarned;
   el['pantry-forage'].hidden = !S.firstForageDone;
   el['hud-carried'].classList.toggle('carrying', !!S.carried);

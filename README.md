@@ -22,7 +22,7 @@ from CDN via the import map in `index.html` (pinned: three@0.160.0).
 - [CI](.github/workflows/ci.yml): syntax checks, pure Node physics/input regressions, and static no-build/mobile invariants on every push/PR.
 - [Headless WebGL smoke](.github/workflows/browser-smoke.yml): Chromium/SwiftShader runtime boot, still screenshots, real desktop PLAY/WALK/JUMP/PORTAL round trips, simulated mobile dual-touch controls, optional map/notes checks, and screenshots/console artifacts on pushes to main.
 
-**Current version: v0.8.1.** Follow the gold marker to your first acorn and bury it on grass. Then open **Forage routes** in the atlas to track an acorn patch, a picnic or the pretzel cart. Nuts are worth one pantry snack, prepared food is worth two, and the Rat Exchange’s croissant is worth three. Fill the **60-snack winter pantry** to earn a permanent winter badge, then keep exploring Boston. Physical iPhone Safari FPS/thermals remain unverified.
+**Current version: v0.8.2.** Follow the gold marker to your first acorn, then open **Forage routes** to find the patch, picnic or pretzel cart. Bury up to three nuts at once, or carry one prepared snack worth two (three for the Rat Exchange croissant). Fill the **60-snack winter pantry** to earn a permanent winter badge, then keep exploring Boston. Physical iPhone Safari FPS/thermals remain unverified.
 
 ## Controls
 
@@ -35,7 +35,7 @@ Desktop:
 | Space | big squirrel jump (strong air control - tail-steer) |
 | Push into a trunk | climb it; canopy tops are walkable; leap tree to tree |
 | E | beg / take food / snatch picnic food / raid trash / slip through knot-holes and burrow mouths |
-| F | bury carried food on grass (adds its shown pantry value) |
+| F | bury all carried food on grass |
 | Left click | BITE - a comic boop; escapes dogs and the ranger |
 | M | mute |
 | P / Esc | pause (Esc closes an open atlas first) |

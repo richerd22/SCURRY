@@ -23,9 +23,10 @@ pointer lock or special mode needed.
 - **The pretzel cart** by the bandstand: the vendor can be begged too.
 
 **What do I do with food?**
-Carry one item at a time. Press F / BURY on grass to bury it. Nuts are
-worth one, pretzels, sandwiches and popcorn are worth two, and croissants
-are worth three. Eating is not simulated. This is a hoarding game.
+Carry up to three acorns or peanuts in your cheeks, or one prepared
+snack. Press F / BURY on grass to bury everything you’re carrying.
+Nuts are worth one each, pretzels, sandwiches and popcorn are worth two,
+and croissants are worth three.
 
 **The dogs?**
 Off-leash and extremely interested in you. On the ground they'll chase;

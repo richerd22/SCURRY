@@ -911,10 +911,10 @@ async function checkPantryEnding() {
   try {
     await page.goto(base + '/?qa=1&lowq=1', { waitUntil:'domcontentloaded', timeout:60000 });
     await page.waitForFunction(() => !!window.__scurryQA, null, { timeout:120000 });
-    await page.evaluate(() => localStorage.setItem('scurry-save-v1', JSON.stringify({ v:1, stash:58 })));
+    await page.evaluate(() => localStorage.setItem('scurry-save-v1', JSON.stringify({ v:1, stash:56 })));
     await page.reload({ waitUntil:'domcontentloaded', timeout:60000 });
     await page.locator('#play-game').click({ timeout:120000 });
-    await page.waitForFunction(() => document.getElementById('pantry-meter').value === 58);
+    await page.waitForFunction(() => document.getElementById('pantry-meter').value === 56);
     await page.keyboard.press('g');
     await page.waitForFunction(() => !document.pointerLockElement);
     await page.locator('#map-forage-toggle').click();
@@ -923,12 +923,18 @@ async function checkPantryEnding() {
     assert.match(await page.locator('#map-route').innerText(),/Acorn patch/);
     assert.equal(await page.evaluate(() => window.__scurryQA.state().paused),false,
       'the atlas releasing mouse lock must not pause gameplay');
-    await page.evaluate(() => window.__scurryQA.placeOnTerrain(30,35,-2.2));
-    await page.waitForFunction(() => /take acorn/i.test(window.__scurryQA.state().prompt || ''));
-    await page.keyboard.press('e');
-    await page.waitForFunction(() => window.__scurryQA.state().bury?.includes('acorn'));
+    for (const [i, [x,z]] of [[30,35], [32,38], [29,40]].entries()) {
+      await page.evaluate(([x,z]) => window.__scurryQA.placeOnTerrain(x,z,-2.2), [x,z]);
+      await page.waitForFunction(() => /take acorn/i.test(window.__scurryQA.state().prompt || ''));
+      await page.keyboard.press('e');
+      await page.waitForFunction(n => document.getElementById('hud-carried').textContent ===
+        'Cheeks ' + n + '/3 · +' + n, i + 1);
+    }
+    await page.waitForFunction(() => /bury 3 nuts/i.test(window.__scurryQA.state().bury || ''));
+    assert.equal(await page.locator('#pantry-count').innerText(),'56 / 60','collecting alone does not bank food');
     await page.keyboard.press('f');
     await page.waitForFunction(() => document.getElementById('pantry-meter').value === 59);
+    assert.equal(await page.locator('#hud-carried').innerText(),'Paws empty');
     await page.evaluate(() => window.__scurryQA.placeOnTerrain(22.4,55.7,0));
     await page.waitForFunction(() => /snatch it/i.test(window.__scurryQA.state().prompt || ''));
     await page.keyboard.press('e');
@@ -950,7 +956,7 @@ async function checkPantryEnding() {
     assert.equal(await finish.isHidden(),true,'the finish should not reopen on reload');
     assert.equal(await page.locator('#pantry-count').innerText(),'61 / 60');
     results.push({title,status:'PASS'});
-    console.log(title+': PASS atlas route, real acorn and picnic, finish, resume and saved badge');
+    console.log(title+': PASS three-acorn haul, picnic, finish, resume and saved badge');
   } catch (e) {
     faults.push(title+': '+(e.stack||e));
     results.push({title,status:'FAIL'});

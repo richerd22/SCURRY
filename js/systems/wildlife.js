@@ -6,10 +6,9 @@ import { S, MAP } from '../state.js';
 import { visibleGroundHeight, inWater, onRoad } from '../world/world.js';
 import { insideParkLawn } from '../world/ground-rules.js';
 import { TUN } from './burrows.js';
-import { setCarriedVisual } from './player.js';
 import { toast } from '../ui/hud.js';
 import { WILDLIFE_SPAWNS, wildlifeResponse, nearestThreatDistance, nearestRatSnack } from './wildlife-rules.js';
-import { removeFoodItem } from './food.js';
+import { removeFoodItem, takeCarriedSnack } from './food.js';
 import { parkShift } from './park-shifts.js';
 import { createObstacleIndex, resolveHorizontal } from './collision.js';
 import { wildlifeStep } from './wildlife-step-rules.js';
@@ -109,8 +108,7 @@ function act(a) {
   a.cooldown=a.kind==='squirrel'?7:5;
   if(a.kind==='squirrel'){
     if(S.carried){
-      const meal=S.carried;
-      S.carried=null;setCarriedVisual(null);
+      const meal=takeCarriedSnack();
       a.friendly=25;a.flee=0;
       toast('shared a '+meal+'. your new squirrel friend follows for a while.',3);
     }else {
