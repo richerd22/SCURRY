@@ -924,10 +924,12 @@ async function checkPantryEnding() {
   page.on('pageerror', e => faults.push(title + ': JS ' + (e.stack || e.message)));
   page.on('console', m => { if (m.type() === 'error') faults.push(title + ': console ' + m.text()); });
   try {
+    // Seed before the first load rather than canceling in-flight model requests.
+    await context.addInitScript(() => {
+      const key = 'scurry-save-v1';
+      if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ v:1, stash:56 }));
+    });
     await page.goto(base + '/?qa=1&lowq=1', { waitUntil:'domcontentloaded', timeout:60000 });
-    await page.waitForFunction(() => !!window.__scurryQA, null, { timeout:120000 });
-    await page.evaluate(() => localStorage.setItem('scurry-save-v1', JSON.stringify({ v:1, stash:56 })));
-    await page.reload({ waitUntil:'domcontentloaded', timeout:60000 });
     await page.locator('#play-game').click({ timeout:120000 });
     await page.waitForFunction(() => document.getElementById('pantry-meter').value === 56);
     const openForage = async () => {
