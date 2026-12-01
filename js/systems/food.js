@@ -8,7 +8,7 @@ import { groundHeight, isGrass } from '../world/world.js';
 import { gardenBridgeDeck,gardenBridgeHeight } from '../world/garden-lagoon-layout.js';
 import { sfx } from './audio.js';
 import { toast, setGossip } from '../ui/hud.js';
-import { setCarriedVisual } from './player.js';
+import { playerGroundHeight, setCarriedVisual } from './player.js';
 import { ACORN_PATCH, NUT_CARRY_LIMIT, WINTER_PANTRY_GOAL, crossedPantryMilestone, isPantryNut, pantryCarryValue, pantryMilestoneMessage } from './winter-pantry.js';
 
 const FOOD_STYLE = {
@@ -120,7 +120,7 @@ export function dropCarried() {
     const x = P.x + 0.4 * Math.cos(angle), z = P.z + 0.4 * Math.sin(angle);
     // A dropped snack stays on the bridge only when both feet and snack are over the deck.
     const onDeck=gardenBridgeDeck(P.x,P.z,P.y)&&gardenBridgeDeck(x,z);
-    const item = spawnFood(type,x,z,onDeck?{y:gardenBridgeHeight(x)}:{});
+    const item = spawnFood(type,x,z,{y:onDeck?gardenBridgeHeight(x):playerGroundHeight(x,z)});
     first ??= item;
     angle += Math.PI * 2 / NUT_CARRY_LIMIT;
   }

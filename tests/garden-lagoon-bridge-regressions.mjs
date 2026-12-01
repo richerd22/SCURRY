@@ -121,7 +121,7 @@ test('geese guard only the actual deck, not water below or canopy above',()=>{
 test('dropped bridge snacks land on real raised planks, not submerged soil',()=>{
  const food=readFileSync(new URL('../js/systems/food.js',import.meta.url),'utf8');
  assert.match(food,/gardenBridgeDeck\(P\.x,P\.z,P\.y\)&&gardenBridgeDeck\(x,z\)/);
- assert.match(food,/onDeck\?\{y:gardenBridgeHeight\(x\)\}:\{\}/);
+ assert.match(food,/onDeck\?gardenBridgeHeight\(x\):playerGroundHeight\(x,z\)/);
 });
 
 test('elevated physics smoke selects actual registered 3.20m arch strip, not old flat bridge',()=>{

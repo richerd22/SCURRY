@@ -40,6 +40,7 @@ async function harness() {
     Buffer.from(gardenLayout).toString('base64'));
   globalThis.__foodTest = { THREE, S, audio, toast(){}, setGossip(){},
     setCarriedVisual(){}, groundHeight(){ return 0; },
+    playerGroundHeight(x,z){ return S.player.inEsplanade ? 1.05 + (z + 6000) * .1 : 0; },
     isGrass(x,z){ return x>=0 && z>=0; },
     pantry,
     gardenBridgeDeck:lagoon.gardenBridgeDeck,gardenBridgeHeight:lagoon.gardenBridgeHeight };
@@ -52,8 +53,8 @@ async function harness() {
     .replace("import { sfx } from './audio.js';", 'const sfx = globalThis.__foodTest.audio;')
     .replace("import { toast, setGossip } from '../ui/hud.js';",
       'const {toast,setGossip} = globalThis.__foodTest;')
-    .replace("import { setCarriedVisual } from './player.js';",
-      'const {setCarriedVisual} = globalThis.__foodTest;')
+    .replace("import { playerGroundHeight, setCarriedVisual } from './player.js';",
+      'const {playerGroundHeight,setCarriedVisual} = globalThis.__foodTest;')
     .replace(/import \{ (.+) \} from '\.\/winter-pantry\.js';/,
       'const { $1 } = globalThis.__foodTest.pantry;');
   assert.ok(!body.includes('import '), 'all dependency imports must be replaced');
@@ -176,6 +177,21 @@ test('collisions and prepared-food swaps release the whole haul without deleting
   assert.equal(h.dropCarried().type, 'peanut');
   assert.equal(h.S.foods.length, 5);
   assert.deepEqual([h.S.carried, ...h.S.cheekNuts], [null]);
+});
+test('swapping nuts on elevated destination terrain leaves each snack on its local floor', async () => {
+  const h = await harness();
+  h.S.player.inEsplanade = true;
+  h.S.player.pos.set(-3000, 1.05, -6000);
+  h.S.carried = 'acorn';
+  h.S.cheekNuts.push('peanut');
+  h.spawnFood('pretzel', -3000, -6000, { y: 1.1 });
+  h.nearestFoodAction().action();
+  assert.equal(h.S.carried, 'pretzel');
+  assert.deepEqual(h.S.foods.map(f => f.type), ['acorn', 'peanut']);
+  for (const f of h.S.foods) {
+    assert.ok(Math.abs(f.floorY - (1.05 + (f.z + 6000) * .1)) < .001);
+    assert.ok(f.mesh.position.y > f.floorY);
+  }
 });
 test('a higher-value snack can finish the pantry, but finishing only happens once', async () => {
   const h = await harness();
