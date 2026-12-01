@@ -30,8 +30,9 @@ import { buildMBTA, initMBTA, updateMBTA, mbtaDebugState, qaAdvanceMBTA } from '
 import { initAudio, setMuted, isMuted, setGameAudioPaused, isGameAudioPaused } from './systems/audio.js';
 import { initHUD, updateHUD, toast } from './ui/hud.js';
 import { initTouch } from './ui/touch.js';
-import { initParkMap, updateParkMap, closeParkMap } from './ui/park-map.js';
+import { initParkMap, updateParkMap, closeParkMap, isParkMapOpen } from './ui/park-map.js';
 import { startFirstForage, updateFirstForage, dismissFirstForage } from './systems/first-forage.js';
+import { observeSave } from './systems/save.js';
 import { initDiscoveries, updateDiscoveries } from './systems/discoveries.js';
 import { createContactRecorder } from './systems/contact-recorder.js';
 import { boxSurfaceHeight, walkSurface } from './systems/collision.js';
@@ -100,7 +101,6 @@ initDaycycle(scene);
 initPlayer(scene, camera);
 initHUD();
 initDiscoveries();
-initParkMap();
 
 // ---------- interaction plumbing ----------
 let currentE = null;   // {label, action}
@@ -131,12 +131,12 @@ function scanInteractions() {
 // Portals, flying food, and rapid multitouch can change world state between
 // the last requestAnimationFrame and the next E/F/ACT/BURY action.
 function interactNow() {
-  if (!S.started || S.paused) return;
+  if (!S.started || S.paused || S.relocating || isParkMapOpen()) return;
   scanInteractions();
   if (currentE) currentE.action();
 }
 function buryNow() {
-  if (!S.started || S.paused) return;
+  if (!S.started || S.paused || S.relocating || isParkMapOpen()) return;
   scanInteractions();
   if (currentF) currentF.action();
 }
@@ -184,7 +184,15 @@ const titleEl = document.getElementById('title');
 const pauseEl = document.getElementById('pause');
 const playButton = document.getElementById('play-game');
 const resumeButton = document.getElementById('resume-game');
+const finishEl = document.getElementById('winter-finish');
+const exploreButton = document.getElementById('keep-exploring');
 let resetTouchInput = () => {};
+function requestMouseLook() {
+  if (S.isTouch || (qaLocal && Q.has('nolock')) || !renderer.domElement.requestPointerLock) return;
+  try {
+    renderer.domElement.requestPointerLock()?.catch(() => {});
+  } catch (e) { /* Mouse-drag look remains available. */ }
+}
 function startGame() {
   // Starting/resuming is a new input session: no keys held behind overlays.
   clearPlayerInput();
@@ -196,30 +204,26 @@ function startGame() {
   S.paused = false;
   titleEl.style.display = 'none';
   pauseEl.style.display = 'none';
+  finishEl.hidden = true;
   document.body.classList.add('playing');
   syncPlayerCamera(camera);
   renderer.domElement.focus({ preventScroll: true });
-  // pointer lock is desktop-only; touch devices play without it (and iOS
-  // Safari / in-app browsers would throw or silently fail the request)
-  if (!S.isTouch && !(qaLocal && Q.has('nolock')) && renderer.domElement.requestPointerLock) {
-    try {
-      const p = renderer.domElement.requestPointerLock();
-      if (p && p.catch) p.catch(() => {});
-    } catch (e) { /* no lock, no problem - mouse still works via click-drag fallback */ }
-  }
+  requestMouseLook();
 }
 renderer.domElement.tabIndex = -1;
 playButton.addEventListener('click', startGame);
 resumeButton.addEventListener('click', startGame);
+exploreButton.addEventListener('click', startGame);
 // Only *losing a lock we actually held* pauses desktop play. Browsers
 // can deny requestPointerLock (privacy, embedded tabs, automation). An
 // unsuccessful request must keep play alive with mouse-drag camera fallback.
 let previouslyLocked = false;
+let reengageLookAfterAtlas = false;
 document.addEventListener('pointerlockchange', () => {
   if (S.debugShot || S.isTouch) return;
   const locked = document.pointerLockElement === renderer.domElement;
   if (locked) {
-    if (S.paused || document.hidden) {
+    if (S.paused || document.hidden || isParkMapOpen()) {
       document.exitPointerLock();
       return;
     }
@@ -229,10 +233,28 @@ document.addEventListener('pointerlockchange', () => {
     suspendGame();
   }
 });
+initParkMap({
+  onOpen: () => {
+    clearPlayerInput();
+    resetTouchInput();
+    reengageLookAfterAtlas = document.pointerLockElement === renderer.domElement;
+    if (reengageLookAfterAtlas) {
+      previouslyLocked = false;
+      document.exitPointerLock();
+    }
+  },
+  onReturn: () => {
+    clearPlayerInput();
+    resetTouchInput();
+    if (!S.isTouch) renderer.domElement.focus({ preventScroll: true });
+    if (reengageLookAfterAtlas) requestMouseLook();
+    reengageLookAfterAtlas = false;
+  },
+});
 
 // Safari sometimes background-suspends without a blur or pointer-lock event.
 // Pause physics; each input module separately releases its held controls.
-const suspendGame = () => {
+function suspendAt(button) {
   if (!S.started || S.paused || S.debugShot) return;
   clearPlayerInput();
   resetTouchInput();
@@ -240,15 +262,27 @@ const suspendGame = () => {
   closeParkMap();
   setGameAudioPaused(true);
   document.body.classList.remove('playing');
-  pauseEl.style.display = 'flex';
+  if (button === exploreButton) finishEl.hidden = false;
+  else pauseEl.style.display = 'flex';
   if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
-  if (!document.hidden) resumeButton.focus({ preventScroll: true });
+  if (!document.hidden) button.focus({ preventScroll: true });
+}
+const suspendGame = () => suspendAt(resumeButton);
+S.onPantryEarned = () => {
+  observeSave();
+  suspendAt(exploreButton);
 };
+finishEl.addEventListener('keydown', e => {
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    exploreButton.focus();
+  }
+});
 document.getElementById('pause-game').addEventListener('click', suspendGame);
 document.addEventListener('keydown', (e) => {
   if (!S.started || S.paused || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
   if (e.code === 'KeyP') suspendGame();
-  if (e.code === 'Escape' && !document.pointerLockElement && !closeParkMap()) suspendGame();
+  if (e.code === 'Escape' && !closeParkMap(true) && !document.pointerLockElement) suspendGame();
   if (e.code === 'KeyH') dismissFirstForage();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) suspendGame(); });
@@ -1121,8 +1155,9 @@ function loop() {
   requestAnimationFrame(loop);
   const rawFrameDt = clock.getDelta();
   const dt = Math.min(0.05, rawFrameDt); // cap simulation step, NOT diagnostic FPS
-  perfLadder(rawFrameDt);
-  if (S.started && !S.paused) {
+  const running = S.started && !S.paused && !isParkMapOpen();
+  if (running) {
+    perfLadder(rawFrameDt);
     advanceRelocation(S,dt);
     if (S.spottedFlash > 0) S.spottedFlash -= dt;
     if (S.hawkFlash > 0) S.hawkFlash -= dt;
@@ -1152,13 +1187,13 @@ function loop() {
     scanInteractions();
     updateFirstForage(!!currentF);
     updateHUD(currentE?.label, currentF?.label, warnings());
-    updateParkMap(dt);
     updateDiagnostics(dt, rawFrameDt);
   }
+  updateParkMap(dt);
   // Title/pause overlays are CSS, while the underlying 3D world is static.
   // Keep a modest 4fps backdrop refresh instead of burning full GPU power
   // behind a pause screen on iOS. Resume returns to full-rate instantly.
-  if (S.started && !S.paused) renderer.render(scene, camera);
+  if (running) renderer.render(scene, camera);
   else if (performance.now() - lastIdleRender >= 250) {
     renderer.render(scene, camera);
     lastIdleRender = performance.now();

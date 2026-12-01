@@ -8,19 +8,25 @@ import { mapPoint, mapHeading, mapRealm, waypointBearing } from './map-math.js';
 import { LANDMARKS, FIELD_NOTES } from '../systems/discovery-rules.js';
 import { MBTA_STATIONS } from '../systems/mbta-rules.js';
 import { discoveryProgress } from '../systems/discoveries.js';
+import { ACORN_PATCH } from '../systems/winter-pantry.js';
 
-let panel, canvas, note, legend, route, toggle, guide, guideToggle,
-  selected = null, guideOpen=false, open = false, elapsed = 0;
+let panel, canvas, note, legend, route, toggle, guide, guideToggle, forage, forageShortcut,
+  onOpen, onReturn, selected = null, view = 'overview', open = false, elapsed = 0;
+const destinationButtons = new Map();
 const MARKERS = LANDMARKS; // shared source of truth for atlas and Field Notes
 const PADD = 12;
 
-export function initParkMap() {
+export function initParkMap({ onOpen: opened, onReturn: returned }) {
+  onOpen = opened;
+  onReturn = returned;
   panel = document.getElementById('map-panel');
   canvas = document.getElementById('map-canvas');
   note = document.getElementById('map-note');
   legend = document.getElementById('map-legend');
   guide = document.getElementById('map-guide');
   guideToggle = document.getElementById('map-guide-toggle');
+  forage = document.getElementById('map-forage');
+  forageShortcut = document.getElementById('pantry-forage');
   route = document.getElementById('map-route');
   toggle = document.getElementById('map-toggle');
   const close = document.getElementById('map-close');
@@ -42,17 +48,23 @@ export function initParkMap() {
         FIELD_NOTES.find(x=>x.id===item.dataset.noteId).label;
     }
   };
-  guideToggle.addEventListener('click',event=>{
-    event.preventDefault();event.stopPropagation();
-    guideOpen=!guideOpen;
-    guide.style.display=guideOpen?'grid':'none';
-    canvas.style.display=guideOpen?'none':'block';
-    note.style.display=guideOpen?'none':'block';
-    legend.style.display=guideOpen?'none':'grid';
-    guideToggle.setAttribute('aria-pressed',String(guideOpen));
-    refreshGuide();
-    if(!guideOpen)draw();
-  });
+  const viewButtons = {
+    overview: document.getElementById('map-overview-toggle'),
+    forage: document.getElementById('map-forage-toggle'),
+    notes: guideToggle,
+  };
+  const setView = next => {
+    view = next;
+    for (const [name, button] of Object.entries(viewButtons))
+      button.setAttribute('aria-pressed', String(name === view));
+    guide.style.display = view === 'notes' ? 'grid' : 'none';
+    canvas.hidden = note.hidden = legend.hidden = view !== 'overview';
+    forage.hidden = view !== 'forage';
+    if (view === 'notes') refreshGuide();
+    if (view === 'overview') draw();
+  };
+  for (const [name, button] of Object.entries(viewButtons))
+    button.addEventListener('click', () => setView(name));
   refreshGuide();
   // Build an accessible, stable legend once—not new DOM objects every 5Hz.
   // Numbered pins replace the long inline labels that clipped on phones.
@@ -76,67 +88,102 @@ export function initParkMap() {
     item.dataset.transit = entry.transit?'true':'false';
     item.dataset.found = entry.transit?'true':'false';
     item.setAttribute('aria-label', 'Track ' + entry.label);
-    item.setAttribute('aria-pressed', 'false');
-    item.addEventListener('click', (event) => {
-      event.preventDefault(); event.stopPropagation();
-      selected = selected === entry ? null : entry;
-      for (const button of legend.querySelectorAll('button'))
-        button.setAttribute('aria-pressed', String(button === item && !!selected));
-      hide();
-      updateRoute();
-      toggle.focus();
-    });
+    bindDestination(item, entry);
     legend.appendChild(item);
   }
+  const patch = { ...ACORN_PATCH, label: 'Acorn patch', kind: 'Gather · +1 each',
+    hint: 'Search this lawn for fallen acorns. Come back later for more.' };
+  const picnic = S.blankets[0];
+  const cart = S.pretzelCart;
+  const destinations = [patch,
+    ...(picnic ? [{ x: picnic.x, z: picnic.z, label: 'Picnic lawn', kind: 'Snatch · +2 each',
+      hint: 'Check the blankets before dark. Wait until the owners look away.' }] : []),
+    ...(cart ? [{ x: cart.x, z: cart.z, label: 'Pretzel cart', kind: 'Beg · +2 each',
+      hint: 'Ask the vendor for a pretzel before dark. Wait for it to land.' }] : []),
+  ];
+  for (const entry of destinations) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'forage-destination';
+    const kind = document.createElement('span');
+    kind.className = 'forage-method';
+    kind.textContent = entry.kind;
+    const title = document.createElement('strong');
+    title.textContent = entry.label;
+    const hint = document.createElement('span');
+    hint.textContent = entry.hint;
+    item.append(kind, title, hint);
+    item.setAttribute('aria-label', 'Track ' + entry.label);
+    bindDestination(item, entry);
+    document.getElementById('forage-destinations').appendChild(item);
+  }
   route.addEventListener('click', () => {
-    selected=null;
-    for(const button of legend.querySelectorAll('button'))
-      button.setAttribute('aria-pressed','false');
-    updateRoute();
+    selectDestination(null);
   });
   if (S.isTouch) toggle.textContent = 'MAP';
 
-  const toggleMap = () => {
-    if (!S.started || S.paused) return;
-    open = !open;
-    if(open){
-      guideOpen=false;
-      guide.style.display='none';
-      canvas.style.display='block';
-      note.style.display='block';
-      guideToggle.setAttribute('aria-pressed','false');
-      refreshGuide();
-    }
-    panel.style.display = open ? 'block' : 'none';
-    panel.setAttribute('aria-hidden', String(!open));
-    toggle.setAttribute('aria-expanded', String(open));
-    if (open) draw();
+  const toggleMap = (initial = 'overview') => {
+    if (!S.started || S.paused || S.relocating) return;
+    if (open) return hide(true);
+    open = true;
+    document.body.classList.add('atlas-open');
+    panel.style.display = 'block';
+    panel.setAttribute('aria-hidden', 'false');
+    toggle.setAttribute('aria-expanded', 'true');
+    forageShortcut.setAttribute('aria-expanded', 'true');
+    panel.scrollTop = 0;
+    setView(initial);
+    refreshGuide();
     updateRoute();
+    onOpen?.();
+    viewButtons[initial].focus({ preventScroll: true });
   };
   toggle.addEventListener('click', (event) => {
     event.preventDefault(); event.stopPropagation(); toggleMap();
   });
-  close.addEventListener('click', (event) => {
-    event.preventDefault(); event.stopPropagation(); toggleMap();
-  });
+  forageShortcut.addEventListener('click', () => toggleMap('forage'));
+  close.addEventListener('click', () => hide(true));
   document.addEventListener('keydown', (event) => {
-    if (event.code !== 'KeyG' || event.repeat || !S.started || S.paused) return;
+    if (event.code !== 'KeyG' || event.repeat || event.altKey || event.ctrlKey ||
+        event.metaKey || !S.started || S.paused) return;
     event.preventDefault();
     toggleMap();
   });
   window.addEventListener('resize', () => { if (open) draw(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
-  window.addEventListener('pagehide', hide);
+  window.addEventListener('pagehide', () => hide());
 }
-function hide() {
-  open = false;
-  if (panel) { panel.style.display = 'none'; panel.setAttribute('aria-hidden','true'); }
-  toggle?.setAttribute('aria-expanded','false');
+function bindDestination(button, entry) {
+  destinationButtons.set(button, entry);
+  button.setAttribute('aria-pressed', 'false');
+  button.addEventListener('click', () => {
+    selectDestination(selected === entry ? null : entry);
+    hide(true);
+  });
+}
+function selectDestination(entry) {
+  selected = entry;
+  for (const [button, target] of destinationButtons)
+    button.setAttribute('aria-pressed', String(target === selected));
   updateRoute();
 }
-export function closeParkMap() {
+function hide(asPlayer = false) {
+  if (!open) return;
+  open = false;
+  document.body.classList.remove('atlas-open');
+  if (panel) { panel.style.display = 'none'; panel.setAttribute('aria-hidden','true'); }
+  toggle?.setAttribute('aria-expanded','false');
+  forageShortcut?.setAttribute('aria-expanded', 'false');
+  updateRoute();
+  if (asPlayer) {
+    toggle.focus({ preventScroll: true });
+    onReturn?.();
+  }
+}
+export const isParkMapOpen = () => open;
+export function closeParkMap(asPlayer = false) {
   if (!open) return false;
-  hide();
+  hide(asPlayer);
   return true;
 }
 export function updateParkMap(dt) {
@@ -145,7 +192,7 @@ export function updateParkMap(dt) {
   if (elapsed < 0.2) return;
   elapsed = 0;
   if (open) {
-    if (guideOpen) {
+    if (view === 'notes') {
       const progress=discoveryProgress();
       guideToggle.textContent='FIELD NOTES '+progress.count+'/'+progress.total;
       for(const item of guide.children){
@@ -156,7 +203,7 @@ export function updateParkMap(dt) {
             FIELD_NOTES.find(x=>x.id===item.dataset.noteId).label;
         }
       }
-    } else draw();
+    } else if (view === 'overview') draw();
   }
   updateRoute();
 }
@@ -174,7 +221,7 @@ function updateRoute() {
   route.setAttribute('aria-label','Clear waypoint to '+selected.label);
 }
 function draw() {
-  if (!canvas || !open || guideOpen || !S.player.pos) return;
+  if (!canvas || !open || view !== 'overview' || !S.player.pos) return;
   const w = Math.max(240, Math.round(canvas.clientWidth || 460));
   const h = Math.max(220, Math.round(w * 0.62));
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -287,6 +334,8 @@ function draw() {
     pin(station.surfaceX,station.surfaceZ,'T',
       selected?.id==='station-'+station.id?'#fff8b2':'#d6cbe9');
   }
+  if (selected && !selected.number)
+    pin(selected.x, selected.z, 'F', '#fff8b2');
   // Squirrel marker: camera forward is (-sin(yaw), -cos(yaw)).
   const q=p(S.player.pos.x,S.player.pos.z), dir=mapHeading(S.player.yaw);
   const side={x:-dir.z,z:dir.x}, r=8;

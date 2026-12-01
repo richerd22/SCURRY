@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 const src = readFileSync(new URL('../js/systems/winter-pantry.js', import.meta.url), 'utf8');
-const { WINTER_PANTRY_GOAL, pantryProgress, crossedPantryMilestone, pantryMilestoneMessage } =
+const { WINTER_PANTRY_GOAL, pantryProgress, crossedPantryMilestone, pantryMilestoneMessage, pantryFoodValue } =
   await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
 
 test('winter pantry is a 60-snack soft goal with stable progress', () => {
@@ -19,6 +19,10 @@ test('only newly crossed pantry milestones celebrate, including premium food jum
   assert.equal(crossedPantryMilestone(59, 62), 60);
   assert.equal(crossedPantryMilestone(60, 63), null);
   assert.match(pantryMilestoneMessage(60), /READY/);
+});
+test('prepared food rewards the extra effort while nuts keep their original value', () => {
+  assert.deepEqual(['acorn', 'peanut', 'pretzel', 'sandwich', 'popcorn', 'croissant'].map(pantryFoodValue),
+    [1, 1, 2, 2, 2, 3]);
 });
 
 test('HUD and food bury path expose the same existing pantry goal', () => {

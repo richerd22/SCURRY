@@ -4,13 +4,14 @@
 import { S } from '../state.js';
 import { clockString, phaseName } from '../systems/daycycle.js';
 import { loadSave, observeSave } from '../systems/save.js';
-import { pantryProgress } from '../systems/winter-pantry.js';
+import { pantryFoodValue, pantryProgress } from '../systems/winter-pantry.js';
 
 const el = {};
 const write = (node, value) => { if (node.textContent !== value) node.textContent = value; };
 export function initHUD() {
   for (const id of ['hud-stash', 'hud-carried', 'hud-clock', 'hud-act', 'hud-bury', 'hud-warn',
-    'hud-toast', 'hud-gossip', 'hud-bar', 'pantry-meter', 'pantry-count', 'pantry-label', 'btn-act', 'btn-bury']) {
+    'hud-toast', 'hud-gossip', 'hud-bar', 'pantry-meter', 'pantry-count', 'pantry-label',
+    'pantry-award', 'pantry-forage', 'btn-act', 'btn-bury']) {
     el[id] = document.getElementById(id);
   }
   // Save persistence (systems/save.js): load at boot - applies the saved
@@ -19,7 +20,8 @@ export function initHUD() {
   // Title screen: one dry line for returning squirrels, nothing if no save.
   if (save && save.exists) {
     const line = document.getElementById('hud-save-line');
-    line.textContent = 'Previous stash: ' + save.stash + (save.caps > 0 ? ' · Caps: ' + save.caps : '');
+    line.textContent = (save.pantryEarned ? 'Winter badge earned · ' : '')
+      + 'Previous stash: ' + save.stash + (save.caps > 0 ? ' · Caps: ' + save.caps : '');
   }
 }
 
@@ -41,14 +43,18 @@ export function updateHUD(act, bury, warnText) {
   if (!el['hud-stash']) return;
   const pantry = pantryProgress(S.stash);
   el['hud-bar'].classList.toggle('complete', pantry.complete);
-  write(el['pantry-label'], pantry.complete ? 'Pantry ready' : 'Winter pantry');
+  write(el['pantry-label'], pantry.complete ? 'Pantry full' : 'Winter pantry');
   write(el['pantry-count'], pantry.stored + ' / ' + pantry.goal);
   const meter = el['pantry-meter'];
   const filled = Math.min(pantry.stored, pantry.goal);
   if (meter.max !== pantry.goal) meter.max = pantry.goal;
   if (meter.value !== filled) meter.value = filled;
   write(el['hud-stash'], S.caps > 0 ? 'Caps ' + S.caps : '');
-  write(el['hud-carried'], S.carried ? (FOOD_NAMES[S.carried] || S.carried) : 'Paws empty');
+  write(el['hud-carried'], S.carried
+    ? (FOOD_NAMES[S.carried] || S.carried) + ' · +' + pantryFoodValue(S.carried)
+    : 'Paws empty');
+  el['pantry-award'].hidden = !S.pantryEarned;
+  el['pantry-forage'].hidden = !S.firstForageDone;
   el['hud-carried'].classList.toggle('carrying', !!S.carried);
   write(el['hud-clock'], clockString(S.timeHours) + ' · ' + phaseName(S.timeHours));
   updatePrompt('act', act);

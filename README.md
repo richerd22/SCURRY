@@ -22,7 +22,7 @@ from CDN via the import map in `index.html` (pinned: three@0.160.0).
 - [CI](.github/workflows/ci.yml): syntax checks, pure Node physics/input regressions, and static no-build/mobile invariants on every push/PR.
 - [Headless WebGL smoke](.github/workflows/browser-smoke.yml): Chromium/SwiftShader runtime boot, still screenshots, real desktop PLAY/WALK/JUMP/PORTAL round trips, simulated mobile dual-touch controls, optional map/notes checks, and screenshots/console artifacts on pushes to main.
 
-**Current version: v0.8.0.** Follow the gold marker to your first acorn, then bury it on grass. The optional first-forage guide disappears after your first burial and stays dismissed on return. Fill the **60-snack winter pantry**, then keep exploring Boston. The new title, pantry meter and pause menu work with desktop and touch controls. Physical iPhone Safari FPS/thermals remain unverified.
+**Current version: v0.8.1.** Follow the gold marker to your first acorn and bury it on grass. Then open **Forage routes** in the atlas to track an acorn patch, a picnic or the pretzel cart. Nuts are worth one pantry snack, prepared food is worth two, and the Rat Exchange’s croissant is worth three. Fill the **60-snack winter pantry** to earn a permanent winter badge, then keep exploring Boston. Physical iPhone Safari FPS/thermals remain unverified.
 
 ## Controls
 
@@ -35,10 +35,10 @@ Desktop:
 | Space | big squirrel jump (strong air control - tail-steer) |
 | Push into a trunk | climb it; canopy tops are walkable; leap tree to tree |
 | E | beg / take food / snatch picnic food / raid trash / slip through knot-holes and burrow mouths |
-| F | bury carried food on grass (stash +1) |
+| F | bury carried food on grass (adds its shown pantry value) |
 | Left click | BITE - a comic boop; escapes dogs and the ranger |
 | M | mute |
-| P / Esc | pause (Esc closes an open atlas in mouse-drag mode) |
+| P / Esc | pause (Esc closes an open atlas first) |
 | H | hide the optional first-forage guide |
 | G / MAP | toggle the hand-drawn park atlas (landmarks, paths, direction) |
 | FIELD NOTES inside MAP | view the 14 optional discoveries you've visited (saved locally) |

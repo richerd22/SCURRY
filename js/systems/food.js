@@ -9,7 +9,7 @@ import { gardenBridgeDeck,gardenBridgeHeight } from '../world/garden-lagoon-layo
 import { sfx } from './audio.js';
 import { toast, setGossip } from '../ui/hud.js';
 import { setCarriedVisual } from './player.js';
-import { crossedPantryMilestone, pantryMilestoneMessage } from './winter-pantry.js';
+import { ACORN_PATCH, WINTER_PANTRY_GOAL, crossedPantryMilestone, pantryFoodValue, pantryMilestoneMessage } from './winter-pantry.js';
 
 const FOOD_STYLE = {
   acorn:    { color: 0x7a4a22, s: 0.055 },
@@ -19,9 +19,6 @@ const FOOD_STYLE = {
   popcorn:  { color: 0xf5edd6, s: 0.05 },   // arena spill (TD Garden destination)
   croissant:{ color: 0xd9a860, s: 0.075 },  // rat-market premium; buries for 3 (BURY_VALUES)
 };
-// stash value per food type when buried; everything is 1 except the
-// rat market's croissant - three caps of shinies buys three stash.
-const BURY_VALUES = { croissant: 3 };
 // A shared sphere and one material per type: repeated food pickups and
 // respawns shouldn't compile hundreds of identical GPU materials on iPhones.
 const geoCache = new THREE.SphereGeometry(1, 8, 6);
@@ -78,9 +75,14 @@ const AMBIENT = [
   ['pretzel', -20, -50], ['acorn', 190, -56], ['peanut', 8, -84], ['acorn', -150, -60],
 ];
 let respawnTimer = 8;
+const acornPatch = [];
 
 export function initFood() {
   for (const [type, x, z] of AMBIENT) spawnFood(type, x, z, { source: 'ambient' });
+  for (const [x, z] of ACORN_PATCH.spots) {
+    if (!isGrass(x, z) || S.solids.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 0.6)) continue;
+    acornPatch.push({ x, z, item: spawnFood('acorn', x, z, { source: 'acorn-patch' }), wait: 65 });
+  }
   // blanket food: stealable
   for (const b of S.blankets) {
     spawnFood('sandwich', b.x + 0.4, b.z - 0.3, { steal: true, blanket: b, y: b.gy + 0.06 });
@@ -123,6 +125,15 @@ export function dropCarried() {
 }
 
 export function updateFood(dt) {
+  for (const spot of acornPatch) {
+    if (S.foods.includes(spot.item)) continue;
+    spot.wait -= dt;
+    const p = S.player.pos;
+    if (spot.wait <= 0 && Math.hypot(p.x - spot.x, p.z - spot.z) > 9) {
+      spot.item = spawnFood('acorn', spot.x, spot.z, { source: 'acorn-patch' });
+      spot.wait = 65;
+    }
+  }
   // toss arcs
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
@@ -273,17 +284,20 @@ export function buryAction() {
       // teleport / jump. Reject stale actions instead of minting free stash.
       if (!canBuryHere()) return;
       const type = S.carried;
-      const value = BURY_VALUES[type] || 1;
+      const value = pantryFoodValue(type);
       const previousStash = S.stash;
       S.carried = null;
       setCarriedVisual(null);
       S.stash += value;
       sfx.dig();
       const milestone = crossedPantryMilestone(previousStash, S.stash);
-      toast(milestone ? pantryMilestoneMessage(milestone) : value > 1
-        ? 'buried. stash: ' + S.stash + ' (+' + value + ' - the good stuff). future you is eating well.'
-        : 'buried. stash: ' + S.stash + '. future you says thanks.', milestone ? 4.2 : 2.4);
+      toast(milestone ? pantryMilestoneMessage(milestone)
+        : '+' + value + ' to the winter pantry · ' + S.stash + ' stored.', milestone ? 4.2 : 2.4);
       if (S.onStashChange) S.onStashChange();
+      if (milestone === WINTER_PANTRY_GOAL && !S.pantryEarned) {
+        S.pantryEarned = true;
+        S.onPantryEarned?.();
+      }
     },
   };
 }
