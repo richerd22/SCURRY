@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { claimSeat, createSeatRegistry, releaseSeat, seatedOrigin, seatedOriginY, seatPoint, seatSegment } from '../js/systems/seating-rules.js';
+import { claimSeat, createSeatRegistry, releaseSeat, seatedOrigin, seatedOriginY, seatPoint, seatSupport } from '../js/systems/seating-rules.js';
 import { createSurfaceIndex, walkSurface } from '../js/systems/collision.js';
 
 test('registry assigns stable slots and only their owner can release them', () => {
@@ -21,7 +21,7 @@ test('registry assigns stable slots and only their owner can release them', () =
 test('rotated bench supports match seat depth and expose a distinct narrow backrest top', () => {
   const seat = { x: 1, y: .545, z: 2, rotY: Math.PI / 4 };
   const rail = { ...seat, ...seatPoint(seat, -.427), y: 1.18 };
-  const segments = [seatSegment(seat, 2.42, .60), seatSegment(rail, 2.46, .08)];
+  const segments = [seatSupport(seat, 2.42, .60), seatSupport(rail, 2.46, .08)];
   const lookup = createSurfaceIndex([], [], segments);
   function surface(point, fromY) {
     return walkSurface(point.x, point.z, fromY, .08, 0, [], [], segments, lookup);
@@ -30,6 +30,19 @@ test('rotated bench supports match seat depth and expose a distinct narrow backr
   assert.equal(surface(seatPoint(seat, .32, .75), seat.y), 0);
   assert.equal(surface(seatPoint(rail, .03, .75), rail.y), rail.y);
   assert.equal(surface(seatPoint(rail, .06, .75), rail.y), 0);
+});
+
+test('all four rotated bench corners support a landing without extending beyond the seat', () => {
+  const seat = { x: 52, z: -22, rotY: .4, y: .545 };
+  const segments = [seatSupport(seat, 2.42, .60)];
+  for (const index of [null, createSurfaceIndex([], [], segments)]) {
+    for (const end of [-1, 1]) for (const edge of [-1, 1]) {
+      for (const [side, depth, expected] of [[1.20, .29, seat.y], [1.21, .30, seat.y], [1.22, .29, 0], [1.20, .31, 0]]) {
+        const { x, z } = seatPoint(seat, edge * depth, end * side);
+        assert.equal(walkSurface(x, z, seat.y, .08, 0, [], [], segments, index), expected);
+      }
+    }
+  }
 });
 
 test('sitting pose hips meet each surface, including ground-level blankets', () => {

@@ -44,3 +44,8 @@ export function seatSegment(slot, width, depth) {
   const a = seatPoint(slot, 0, -inset), b = seatPoint(slot, 0, inset);
   return { x0: a.x, z0: a.z, x1: b.x, z1: b.z, r: depth / 2, y: slot.y };
 }
+
+export function seatSupport(slot, width, depth) {
+  const a = seatPoint(slot, 0, -width / 2), b = seatPoint(slot, 0, width / 2);
+  return { x0: a.x, z0: a.z, x1: b.x, z1: b.z, r: depth / 2, y: slot.y, squareEnds: true };
+}

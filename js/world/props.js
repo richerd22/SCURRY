@@ -8,7 +8,7 @@ import { groundHeight, visibleGroundHeight } from './world.js';
 import { plankTex, glowTex } from './textures.js';
 import { loadModel, fitHeight } from '../systems/models.js';
 import { registerSeat } from '../systems/seating.js';
-import { seatPoint, seatSegment } from '../systems/seating-rules.js';
+import { seatPoint, seatSegment, seatSupport } from '../systems/seating-rules.js';
 
 const iron = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.6, metalness: 0.5 });
 const slat = new THREE.MeshStandardMaterial({ map: plankTex(), roughness: 1 });
@@ -87,9 +87,8 @@ function swapBenches() {
 }
 
 function addFurnitureSurface(slot, width, depth, bottom) {
-  const surface = seatSegment(slot, width, depth);
-  S.platformSegments.push(surface);
-  S.walls.push({ ...surface, minY: bottom, maxY: slot.y });
+  S.platformSegments.push(seatSupport(slot, width, depth));
+  S.walls.push({ ...seatSegment(slot, width, depth), minY: bottom, maxY: slot.y });
 }
 
 function buildChairs(scene) {
