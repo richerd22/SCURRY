@@ -7,6 +7,7 @@ import { groundHeight, terrainDisc } from './world.js';
 import { ETHER, etherColliders } from './ether-layout.js';
 import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE } from './boston-landmark-layout.js';
 import { toast } from '../ui/hud.js';
+import { registerSeat } from '../systems/seating.js';
 import { SWAN_SEATS } from './swan-passengers.js';
 import { GARDEN_ART } from './garden-art-facts.js';
 import { DUCKLING_COUNT, DUCKLING_YAW, MOTHER_RADIUS, DUCKLING_RADIUS, ducklingPose } from './ducklings-layout.js';
@@ -94,6 +95,10 @@ function buildStateHouse(scene) {
     const top = 1.6 - i * 0.4, zf = 9.5 + i * 0.9;
     box(15, top, 0.9, granite, 0, top / 2, zf + 0.45, g);
     S.platformBoxes.push({ minX: x - 7.5, maxX: x + 7.5, minZ: z + zf, maxZ: z + zf + 0.9, y: gy + top });
+    if (i === 3) for (const side of [-4.2, 4.2]) {
+      registerSeat({ x: x + side, z: z + zf + .64, y: gy + top, rotY: 0,
+        kind: 'step', venue: 'state-house-steps', width: .6, depth: .52 });
+    }
   }
   box(58, 1.6, 18, white, 0, 13.6, 0, g);                     // cornice
   for (const px of [-27.6, 27.6]) box(0.9, 11, 0.3, white, px, 7.2, 8.08, g, false); // corner pilasters
@@ -169,6 +174,13 @@ function buildMonument(scene) {
   const g = new THREE.Group();
   const x = 60, z = -45, gy = groundHeight(x, z);
   box(11, 1.2, 11, granite, 0, 0.6, 0, g);
+  box(8, .55, .90, granite, 0, .275, 5.95, g);
+  S.platformBoxes.push({ minX: x - 4, maxX: x + 4, minZ: z + 5.5, maxZ: z + 6.4, y: gy + .55 });
+  solidBox(x, z + 5.95, 4, .45, gy + .55, gy);
+  for (const side of [-2.6, 2.6]) {
+    registerSeat({ x: x + side, z: z + 6.13, y: gy + .55, rotY: 0,
+      kind: 'step', venue: 'soldiers-and-sailors-steps', width: .6, depth: .52 });
+  }
   box(8.5, 1.2, 8.5, stone, 0, 1.8, 0, g);
   box(6, 2.2, 6, granite, 0, 3.5, 0, g);
   // bronze relief panels on the pedestal faces
@@ -327,6 +339,23 @@ function buildBrewerFountain(scene) {
   const g = new THREE.Group();
   const { x,z } = BREWER_FOUNTAIN, gy = groundHeight(x,z);
   cyl(4.6, 5, 0.8, granite, 0, 0.4, 0, g, 20);
+  const rim = new THREE.Mesh(new THREE.LatheGeometry([
+    new THREE.Vector2(4.24, .78), new THREE.Vector2(4.24, .91),
+    new THREE.Vector2(4.29, .96), new THREE.Vector2(4.63, .96),
+    new THREE.Vector2(4.68, .90), new THREE.Vector2(4.68, .78),
+  ], 40), granite);
+  rim.castShadow = true;
+  rim.receiveShadow = true;
+  g.add(rim);
+  const rimPoint = (a) => ({ x: x + 4.46 * Math.sin(a), z: z + 4.46 * Math.cos(a) });
+  for (let i = 0; i < 40; i++) {
+    const a = rimPoint(i * Math.PI / 20), b = rimPoint((i + 1) * Math.PI / 20);
+    S.platformSegments.push({ x0: a.x, z0: a.z, x1: b.x, z1: b.z, r: .18, y: gy + .96 });
+  }
+  for (const rotY of [-.71, .78, -2.39, 2.36]) {
+    registerSeat({ ...rimPoint(rotY), y: gy + .96, rotY, kind: 'rim', venue: 'brewer-fountain',
+      front: .77, width: .7, depth: .34 });
+  }
   const basinWater = new THREE.Mesh(new THREE.CircleGeometry(4.2, 20), fountainWaterMat);
   basinWater.rotation.x = -Math.PI / 2; basinWater.position.y = 0.75; g.add(basinWater);
   // lathe-turned central pedestal
@@ -401,7 +430,8 @@ function buildBrewerFountain(scene) {
   fh.position.set(0, 4.48, 0); fh.castShadow = true; g.add(fh);
   g.position.set(x, gy, z);
   scene.add(g);
-  S.solids.push({ x, z, r: 5.1, minY: gy, maxY: gy + 3.5 });
+  S.solids.push({ x, z, r: 4.8, minY: gy, maxY: gy + .96 });
+  S.solids.push({ x, z, r: 4.11, minY: gy + .96, maxY: gy + 3.5 });
   // The geometry, collision and historical E prompt all use the SAME anchor.
   S.interactables.push({
     x,z,y:gy,r:6.8,

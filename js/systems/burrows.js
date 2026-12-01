@@ -593,6 +593,7 @@ export function initBurrows() {
     // down: surface side
     S.interactables.push({
       x: ent.sx, z: ent.sz, y: groundHeight(ent.sx, ent.sz), r: 1.5,
+      burrowEntrance: def.drain ? 'drain' : 'mound',
       label: () => S.player.inBurrow ? null : 'E - dive into the burrow',
       action: () => enterBurrow(ent),
     });

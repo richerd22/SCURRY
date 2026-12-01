@@ -97,7 +97,7 @@ export function initParkMap({ onOpen: opened, onReturn: returned }) {
     bindDestination(item, entry);
     legend.appendChild(item);
   }
-  const vendor = S.benchSitters.find(sitter => sitter.vendor);
+  const vendor = S.vendor;
   const destinations = [{
     label: 'Acorn patch', kind: 'Gather · Up to +' + NUT_CARRY_LIMIT,
     hint: 'Fill your cheeks, then bury the haul. Leave the patch so acorns can regrow.',
