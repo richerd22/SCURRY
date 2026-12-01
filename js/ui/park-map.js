@@ -118,7 +118,7 @@ export function initParkMap({ onOpen: opened, onReturn: returned }) {
     },
   });
   if (vendor) destinations.push({
-    label: 'Pretzel cart', kind: 'Beg · +2 each',
+    label: 'Pretzel cart', kind: 'Beg · +2 each', arrivalDistance: vendor.reach,
     hint: 'Ask the vendor for a pretzel, then wait for it to land.',
     availability: () => {
       if (!parkShift(S.timeHours).vendor) return { status: closedUntil(VENDOR_HOURS) };
@@ -256,7 +256,7 @@ function updateRoute() {
   const { target, status } = resolveDestination(selected);
   if (target) {
     const nav=waypointBearing(p.pos.x,p.pos.z,p.yaw,target.x,target.z);
-    const nearby=nav.distance<(selected.availability ? 1 : 4);
+    const nearby=nav.distance<(selected.arrivalDistance ?? (selected.availability ? 1 : 4));
     route.textContent=(nearby?'✓':nav.arrow)+'  '+selected.label+'  ·  '+
       (nearby?'ARRIVED':Math.ceil(nav.distance)+'m')+'  ×';
   } else route.textContent=selected.label+'  ·  '+status+'  ×';

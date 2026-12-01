@@ -204,9 +204,9 @@ export function buildHumans(scene) {
     v.position.set(cp.x - 0.4, cp.y, cp.z - 1.3);
     v.rotation.y = 2.6;
     scene.add(v);
-    const vendor = { mesh: v, x: cp.x - 0.4, z: cp.z - 1.3, cooldown: 0, phase: 0, vendor: true };
+    const vendor = { mesh: v, x: cp.x - 0.4, z: cp.z - 1.3, reach: 2.6, cooldown: 0, phase: 0, vendor: true };
     S.interactables.push({
-      x: vendor.x, z: vendor.z, y: cp.y, r: 2.6,
+      x: vendor.x, z: vendor.z, y: cp.y, r: vendor.reach,
       label: () => !vendor.mesh.visible || vendor.cooldown > 0 ? null : 'E - beg (vendor)',
       action: () => startBeg(vendor),
     });

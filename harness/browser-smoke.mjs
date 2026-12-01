@@ -933,14 +933,14 @@ async function checkPantryEnding() {
     await page.locator('#map-close').click();
     await page.evaluate(() => {
       window.__scurryQA.setTime(12);
-      window.__scurryQA.placeOnTerrain(127.1,54.7,0);
+      window.__scurryQA.placeOnTerrain(127.6,57.05,0);
     });
     await openForage();
     assert.equal(await picnic.isEnabled(),true);
     assert.match(await cart.innerText(),/Vendor ready/);
     await cart.click();
-    await page.waitForFunction(() => /Pretzel cart.*ARRIVED/.test(document.getElementById('map-route').textContent));
     await page.waitForFunction(() => /beg \(vendor\)/.test(window.__scurryQA.state().prompt || ''));
+    await page.waitForFunction(() => /Pretzel cart.*ARRIVED/.test(document.getElementById('map-route').textContent));
     await openForage();
     await page.getByRole('button',{name:'Track Acorn patch'}).click();
     assert.match(await page.locator('#map-route').innerText(),/Acorn patch/);
