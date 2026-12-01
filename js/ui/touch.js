@@ -11,6 +11,7 @@ export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
   if (!ui) return () => {};
   ui.style.display = 'block';
   document.body.classList.add('touch');
+  const blocked = () => !S.started || S.paused || S.relocating;
 
   // ---- movement stick ----
   const base = document.getElementById('stick-base');
@@ -26,7 +27,7 @@ export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
     S.touch.y = ny / R;
   }
   base.addEventListener('pointerdown', (e) => {
-    if (stickId !== null) return; // the first thumb owns this stick
+    if (blocked() || stickId !== null) return; // the first thumb owns this stick
     stickId = e.pointerId;
     const r = base.getBoundingClientRect();
     stickCx = r.left + r.width / 2; stickCy = r.top + r.height / 2;
@@ -57,7 +58,7 @@ export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
   const look = document.getElementById('lookzone');
   let lookId = null, lx = 0, ly = 0;
   look.addEventListener('pointerdown', (e) => {
-    if (lookId !== null) return; // a second finger cannot steal camera aim
+    if (blocked() || lookId !== null) return; // a second finger cannot steal camera aim
     lookId = e.pointerId; lx = e.clientX; ly = e.clientY;
     e.preventDefault();
   });
@@ -84,7 +85,7 @@ export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
     let activePointer = null;
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
-      if (activePointer !== null) return;
+      if (blocked() || activePointer !== null) return;
       activePointer = e.pointerId;
       // iOS Safari supports pointer capture; keep a jump held even when a
       // thumb slides a little outside the button during a big leap.

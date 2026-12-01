@@ -194,7 +194,7 @@ export function updateDogs(dt) {
         P.vel.set((P.pos.x - d.pos.x) * 2.2, 4.2, (P.pos.z - d.pos.z) * 2.2);
         P.grounded = false;
         sfx.squeak();
-        if (S.carried) { dropCarried(); toast('the dog got your food. devastating.', 2.6); }
+        if (S.carried) { dropCarried(); toast('The dog knocked your food loose. Pick it up after the dog moves on.', 3.8); }
         else toast('dog boop! undignified. you are fine.', 2.4);
       }
     } else {

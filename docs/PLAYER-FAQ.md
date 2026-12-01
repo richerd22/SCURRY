@@ -40,8 +40,14 @@ He patrols the paths with a net and a deep personal commitment to the
 rules. He chases squirrels he catches on the ground near him, or any
 squirrel he's seen stealing. Bite his ankle to end a chase. If he nets
 you, you wake up on the bandstand roof and he takes 25% of your stash as
-a fine. Relocated, never harmed. Nobody dies in this game. The geese are
-coming in a later update, and they will be worse.
+a fine. The catch recap tells you how much you lost. Your winter badge
+is permanent. Nobody dies in this game.
+
+**The hawk and geese?**
+Get under cover when the hawk calls. She can knock loose what you're
+carrying and drop you in a tree, but won't touch your pantry. If geese
+block the bridge, offer a snack, wait, or take another route. Getting
+caught puts you back on shore with your pantry intact.
 
 **What's the Hollow?**
 There's a great tree by the Frog Pond with a knot-hole at squirrel
