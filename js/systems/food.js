@@ -77,6 +77,28 @@ const AMBIENT = [
 let respawnTimer = 8;
 const acornPatch = [];
 
+export function acornPatchForage() {
+  const acorns = S.foods.filter(food => food.source === 'acorn-patch');
+  return { count: acorns.length, target: nearestForageFood(acorns) };
+}
+
+export function stockedPicnic() {
+  return nearestForageFood(S.foods.filter(food => food.blanket));
+}
+
+function nearestForageFood(foods) {
+  const pos = S.player.pos;
+  let nearest = null, distance = Infinity;
+  for (const food of foods) {
+    const d = Math.hypot(pos.x - food.x, pos.z - food.z);
+    if (d < distance) {
+      nearest = food;
+      distance = d;
+    }
+  }
+  return nearest;
+}
+
 export function initFood() {
   for (const [type, x, z] of AMBIENT) spawnFood(type, x, z, { source: 'ambient' });
   for (const [x, z] of ACORN_PATCH.spots) {

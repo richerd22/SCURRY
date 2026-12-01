@@ -8,13 +8,18 @@ import { mapPoint, mapHeading, mapRealm, waypointBearing } from './map-math.js';
 import { LANDMARKS, FIELD_NOTES } from '../systems/discovery-rules.js';
 import { MBTA_STATIONS } from '../systems/mbta-rules.js';
 import { discoveryProgress } from '../systems/discoveries.js';
-import { ACORN_PATCH, NUT_CARRY_LIMIT } from '../systems/winter-pantry.js';
+import { NUT_CARRY_LIMIT } from '../systems/winter-pantry.js';
+import { acornPatchForage, stockedPicnic } from '../systems/food.js';
+import { parkShift, PICNIC_HOURS, VENDOR_HOURS } from '../systems/park-shifts.js';
 
 let panel, canvas, note, legend, route, toggle, guide, guideToggle, forage, forageShortcut,
   onOpen, onReturn, selected = null, view = 'overview', open = false, elapsed = 0;
 const destinationButtons = new Map();
+const forageCards = [];
 const MARKERS = LANDMARKS; // shared source of truth for atlas and Field Notes
 const PADD = 12;
+const hourLabel = hour => (hour % 12 || 12) + (hour >= 12 ? ' PM' : ' AM');
+const closedUntil = hours => 'Closed · opens ' + hourLabel(hours.opens);
 
 export function initParkMap({ onOpen: opened, onReturn: returned }) {
   onOpen = opened;
@@ -62,6 +67,7 @@ export function initParkMap({ onOpen: opened, onReturn: returned }) {
     forage.hidden = view !== 'forage';
     if (view === 'notes') refreshGuide();
     if (view === 'overview') draw();
+    if (view === 'forage') refreshForage();
   };
   for (const [name, button] of Object.entries(viewButtons))
     button.addEventListener('click', () => setView(name));
@@ -91,16 +97,34 @@ export function initParkMap({ onOpen: opened, onReturn: returned }) {
     bindDestination(item, entry);
     legend.appendChild(item);
   }
-  const patch = { ...ACORN_PATCH, label: 'Acorn patch', kind: 'Gather · Up to +' + NUT_CARRY_LIMIT,
-    hint: 'Fill your cheeks with fallen acorns, then bury them together. Check back later for more.' };
-  const picnic = S.blankets[0];
-  const cart = S.pretzelCart;
-  const destinations = [patch,
-    ...(picnic ? [{ x: picnic.x, z: picnic.z, label: 'Picnic lawn', kind: 'Snatch · +2 each',
-      hint: 'Check the blankets before dark. Wait until the owners look away.' }] : []),
-    ...(cart ? [{ x: cart.x, z: cart.z, label: 'Pretzel cart', kind: 'Beg · +2 each',
-      hint: 'Ask the vendor for a pretzel before dark. Wait for it to land.' }] : []),
-  ];
+  const vendor = S.benchSitters.find(sitter => sitter.vendor);
+  const destinations = [{
+    label: 'Acorn patch', kind: 'Gather · Up to +' + NUT_CARRY_LIMIT,
+    hint: 'Fill your cheeks, then bury the haul. Leave the patch so acorns can regrow.',
+    availability: () => {
+      const { count, target } = acornPatchForage();
+      return count
+        ? { target, status: count + (count === 1 ? ' acorn ready' : ' acorns ready') }
+        : { status: 'Regrowing · check back later' };
+    },
+  }];
+  if (S.blankets.length) destinations.push({
+    label: 'Picnic lawn', kind: 'Snatch · +2 each',
+    hint: 'Follow the arrow to the nearest stocked blanket. Wait until the owners look away.',
+    availability: () => {
+      if (!parkShift(S.timeHours).picnics) return { status: closedUntil(PICNIC_HOURS) };
+      const target = stockedPicnic();
+      return target ? { target, status: 'Food on the blanket' } : { status: 'No food on the blankets' };
+    },
+  });
+  if (vendor) destinations.push({
+    label: 'Pretzel cart', kind: 'Beg · +2 each', arrivalDistance: vendor.reach,
+    hint: 'Ask the vendor for a pretzel, then wait for it to land.',
+    availability: () => {
+      if (!parkShift(S.timeHours).vendor) return { status: closedUntil(VENDOR_HOURS) };
+      return { target: vendor, status: vendor.cooldown > 0 ? 'Making another pretzel' : 'Vendor ready' };
+    },
+  });
   for (const entry of destinations) {
     const item = document.createElement('button');
     item.type = 'button';
@@ -110,11 +134,16 @@ export function initParkMap({ onOpen: opened, onReturn: returned }) {
     kind.textContent = entry.kind;
     const title = document.createElement('strong');
     title.textContent = entry.label;
+    const status = document.createElement('span');
+    status.className = 'forage-status';
     const hint = document.createElement('span');
     hint.textContent = entry.hint;
-    item.append(kind, title, hint);
+    item.append(kind, title, status, hint);
     item.setAttribute('aria-label', 'Track ' + entry.label);
+    status.id = 'forage-status-' + forageCards.length;
+    item.setAttribute('aria-describedby', status.id);
     bindDestination(item, entry);
+    forageCards.push({ item, status, entry });
     document.getElementById('forage-destinations').appendChild(item);
   }
   route.addEventListener('click', () => {
@@ -157,10 +186,20 @@ function bindDestination(button, entry) {
   destinationButtons.set(button, entry);
   button.setAttribute('aria-pressed', 'false');
   button.addEventListener('click', () => {
+    if (selected !== entry && entry.availability && !entry.availability().target) return;
     selectDestination(selected === entry ? null : entry);
     hide(true);
   });
 }
+function refreshForage() {
+  for (const { item, status, entry } of forageCards) {
+    const availability = entry.availability();
+    status.textContent = availability.status;
+    status.dataset.ready = String(!!availability.target);
+    item.disabled = !availability.target && selected !== entry;
+  }
+}
+const resolveDestination = entry => entry.availability ? entry.availability() : { target: entry };
 function selectDestination(entry) {
   selected = entry;
   for (const [button, target] of destinationButtons)
@@ -214,10 +253,13 @@ function updateRoute() {
   route.style.display=eligible?'block':'none';
   route.setAttribute('aria-hidden',String(!eligible));
   if (!eligible) return;
-  const nav=waypointBearing(p.pos.x,p.pos.z,p.yaw,selected.x,selected.z);
-  const nearby=nav.distance<4;
-  route.textContent=(nearby?'✓':nav.arrow)+'  '+selected.label+'  ·  '+
-    (nearby?'ARRIVED':Math.ceil(nav.distance)+'m')+'  ×';
+  const { target, status } = resolveDestination(selected);
+  if (target) {
+    const nav=waypointBearing(p.pos.x,p.pos.z,p.yaw,target.x,target.z);
+    const nearby=nav.distance<(selected.arrivalDistance ?? (selected.availability ? 1 : 4));
+    route.textContent=(nearby?'✓':nav.arrow)+'  '+selected.label+'  ·  '+
+      (nearby?'ARRIVED':Math.ceil(nav.distance)+'m')+'  ×';
+  } else route.textContent=selected.label+'  ·  '+status+'  ×';
   route.setAttribute('aria-label','Clear waypoint to '+selected.label);
 }
 function draw() {
@@ -334,8 +376,8 @@ function draw() {
     pin(station.surfaceX,station.surfaceZ,'T',
       selected?.id==='station-'+station.id?'#fff8b2':'#d6cbe9');
   }
-  if (selected && !selected.number)
-    pin(selected.x, selected.z, 'F', '#fff8b2');
+  const forageTarget = selected && !selected.number && resolveDestination(selected).target;
+  if (forageTarget) pin(forageTarget.x, forageTarget.z, 'F', '#fff8b2');
   // Squirrel marker: camera forward is (-sin(yaw), -cos(yaw)).
   const q=p(S.player.pos.x,S.player.pos.z), dir=mapHeading(S.player.yaw);
   const side={x:-dir.z,z:dir.x}, r=8;

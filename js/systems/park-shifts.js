@@ -1,5 +1,9 @@
 // Stylized game ecology, not real attendance data. One deterministic shift
 // policy drives every existing character instead of random nightlife spawns.
+export const PICNIC_HOURS = Object.freeze({ opens: 10, closes: 19 });
+export const VENDOR_HOURS = Object.freeze({ opens: 9, closes: 20 });
+const during = (hour, { opens, closes }) => hour >= opens && hour < closes;
+
 export function parkShift(hour) {
  const h=((hour%24)+24)%24;
  const overnight=h>=23.5||h<5;
@@ -8,7 +12,7 @@ export function parkShift(hour) {
  return {
   walkers:overnight?0:dawn?.2:rush?.7:day?1:evening?.65:late?.22:0,
   sitters:overnight?0:dawn?0:rush?.4:day?1:evening?.55:late?.1:0,
-  picnics:h>=10&&h<19,vendor:h>=9&&h<20,
+  picnics:during(h,PICNIC_HOURS),vendor:during(h,VENDOR_HOURS),
   dogs:overnight?0:dawn?.5:day||rush?1:evening?.75:late?.35:0,
   nightWorker:overnight,
   squirrels:h>=5.5&&h<20,
