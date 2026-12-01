@@ -107,6 +107,7 @@ function indexedSurfaceCandidate(entry, x, z, refY, ceiling, best) {
 }
 
 function segmentSurfaceCandidate(s, x, z, refY, ceiling, best) {
+  if (s.disabled) return best;
   const dx = s.x1 - s.x0, dz = s.z1 - s.z0;
   const projection = ((x - s.x0) * dx + (z - s.z0) * dz) / (dx * dx + dz * dz || 1);
   if (s.squareEnds && (projection < -1e-9 || projection > 1 + 1e-9)) return best;

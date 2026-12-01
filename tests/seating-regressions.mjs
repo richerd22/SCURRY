@@ -79,6 +79,21 @@ test('all four rotated bench corners support a landing without extending beyond 
   }
 });
 
+test('picnic cloth supports a grounded step on and off its rotated edge only while visible', () => {
+  const lawn = 0.11;
+  const cloth = { x: 36, z: 30, y: lawn + .04, rotY: .7 };
+  const support = seatSupport(cloth, 2.6, 2.6);
+  const index = createSurfaceIndex([], [], [support]);
+  const floor = (forward, side, feetY) => {
+    const { x, z } = seatPoint(cloth, forward, side);
+    return walkSurface(x, z, feetY, .08, lawn, [], [], [support], index);
+  };
+  assert.equal(floor(1.29, 1.29, lawn), cloth.y);
+  assert.equal(floor(1.31, 1.29, cloth.y), lawn);
+  support.disabled = true;
+  assert.equal(floor(1.29, 1.29, cloth.y), lawn);
+});
+
 test('sitting pose hips meet each surface, including ground-level blankets', () => {
   for (const [kind, y, modelHip, fallbackHip] of [
     ['blanket', .04, .44, .49],

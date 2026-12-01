@@ -374,6 +374,7 @@ export function updateHumans(dt) {
   // Picnics close overnight as a whole, including their food prompts.
   for (const b of S.blankets) {
     if(b.mesh)b.mesh.visible=shift.picnics;
+    b.support.disabled = !shift.picnics;
     for (const [i, slot] of b.seats.entries()) {
       const owner = b['owner' + i];
       owner.mesh.visible = shift.picnics;

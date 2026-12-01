@@ -232,6 +232,10 @@ function buildBlankets(scene) {
     cloth.rotation.x = -Math.PI / 2; cloth.rotation.z = i * 0.7;
     cloth.position.y = 0.04; cloth.receiveShadow = true;
     g.add(cloth);
+    const clothY = gy + cloth.position.y;
+    const { width, height } = cloth.geometry.parameters;
+    const support = seatSupport({ x, z, y: clothY, rotY: cloth.rotation.z }, width, height);
+    S.platformSegments.push(support);
     // a little picnic basket
     const basket = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.4),
       new THREE.MeshStandardMaterial({ color: 0xa8843c, roughness: 1 }));
@@ -241,11 +245,11 @@ function buildBlankets(scene) {
     scene.add(g);
     const seats = [-1, 1].map(side => {
       const dx = side * 1.1, dz = side < 0 ? -.7 : .6;
-      return registerSeat({ x: x + dx, y: gy + cloth.position.y, z: z + dz,
+      return registerSeat({ x: x + dx, y: clothY, z: z + dz,
         rotY: Math.atan2(-dx, -dz), kind: 'blanket', width: .55, depth: .55 });
     });
     S.blankets.push({
-      x, z, gy, index: i, mesh:g, seats,
+      x, z, gy, index: i, mesh:g, seats, support,
       lookingAway: false, gazeTimer: 2 + Math.random() * 4,
       foodTaken: false,
     });
