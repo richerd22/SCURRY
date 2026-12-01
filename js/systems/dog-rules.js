@@ -12,6 +12,18 @@ export function dogMayChase(profile,{grounded,onSwanBoat,remote,sprinting}) {
     (!profile.curious||sprinting);
 }
 
+export const DOG_STATE_SECONDS=Object.freeze({notice:.65,disengage:2,sniff:1.6});
+
+export function nextDogState(profile,state,timer,sniffIn,player,distance) {
+  if((state==='flee'||state==='proud'||state==='disengage'||state==='sniff')&&timer>0)return state;
+  if(profile.leashed)return state!=='sniff'&&sniffIn<=0?'sniff':'patrol';
+  const limit=profile.alert+(state==='chase'?2:0);
+  const eligible=distance<limit&&dogMayChase(profile,player);
+  if(state==='chase')return eligible?'chase':'disengage';
+  if(state==='notice')return !eligible?'disengage':timer>0?'notice':'chase';
+  return eligible?'notice':'patrol';
+}
+
 
 // All patrol legs have been sampled against the actually authored lagoon
 // and Frog Pond footprints. Garden walker stays on the lagoon perimeter,

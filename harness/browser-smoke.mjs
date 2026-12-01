@@ -614,6 +614,34 @@ async function checkGameplay() {
       .test(window.__scurryQA.state().prompt||''),
       null,{timeout:30000,polling:200});
     await page.keyboard.press('e');
+    await page.waitForFunction(id=>window.__scurryQA.wildlife().some(a=>a.id===id&&a.friendly>0),
+      critter.id,{timeout:15000});
+
+    // A passerby stops and faces the player for the actual keyboard beg.
+    const passerby=await page.evaluate(()=>{
+      const qa=window.__scurryQA;
+      for(const w of qa.passersby()){
+        if(!w.visible||w.cooldown>0)continue;
+        qa.place(w.x+.75,w.y,w.z);
+        if(/beg from passerby/i.test(qa.state().prompt))return w;
+      }
+      return null;
+    });
+    assert.ok(passerby,'a moving passerby must have a reachable E prompt');
+    await page.keyboard.press('e');
+    await page.waitForFunction(id=>{
+      const w=window.__scurryQA.passersby().find(a=>a.id===id);
+      return w.begging&&w.role==='idle';
+    },passerby.id,{timeout:15000,polling:100});
+    const stoppedBeg=await page.evaluate(id=>window.__scurryQA.passersby().find(a=>a.id===id),passerby.id);
+    await page.waitForFunction(({id,x,yaw,z})=>{
+      const qa=window.__scurryQA,w=qa.passersby().find(a=>a.id===id);
+      const p=qa.state().pos,dx=p.x-w.x,dz=p.z-w.z;
+      return w.begging&&w.cooldown<25.8&&Math.hypot(w.x-x,w.z-z)<.01&&
+        Math.cos(w.yaw-Math.atan2(dx,dz))>.99&&Math.cos(w.yaw-yaw)>.99;
+    },stoppedBeg,{timeout:15000,polling:100});
+    await page.waitForFunction(id=>!window.__scurryQA.passersby().find(a=>a.id===id).begging,
+      passerby.id,{timeout:20000,polling:100});
 
     // Independent *rendered* sidewalk wedge parity, not merely shared
     // formula agreement between the layout and platform collision.

@@ -7,13 +7,15 @@ import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight, visibleGroundHeight, PATHS } from '../world/world.js';
 import { BENCH_SPOTS } from '../world/props.js';
-import { spawnFood, tossFood } from './food.js';
+import { tossFood } from './food.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { loadModel, cloneModel, findClip, fitHeight, shadowify } from './models.js';
 import { parkShift, actorVisible } from './park-shifts.js';
 import { civilianWildlifeReaction, civilianReactionSeconds } from './civilian-wildlife-rules.js';
 import { CIVILIAN_PATH_INDICES } from './civilian-patrol-rules.js';
+import { BEG_SECONDS, canBegFrom, attentionYaw, picnicOwnerYaw } from './civilian-interaction-rules.js';
+import { residentBlocksStep } from './resident-yield-rules.js';
 
 const SKIN = [0xe8b98f, 0xc98a5e, 0x8a5a34, 0xf0cba8, 0x6e4525];
 const SHIRT = [0xb84a4a, 0x4a6eb8, 0x4a9a5e, 0xd9c84a, 0x7a4a9a, 0xe8e4da, 0x3a8a9a, 0xd97f3b];
@@ -45,7 +47,7 @@ function applyActorClip(a) {
   if (!a.mixer) return;
   if (a.role === 'walk') playActorClip(a, 'Walk');
   else if (a.role === 'sit' || a.role === 'groundsit') playActorClip(a, 'Sitting');
-  else if (a.role === 'ranger') playActorClip(a, S.ranger && S.ranger.state === 'chase' ? 'Run' : 'Walk');
+  else if (a.role === 'ranger') playActorClip(a,!S.ranger?.moving?'Idle':S.ranger.state==='chase'?'Run':'Walk');
   else playActorClip(a, 'Idle');
 }
 // Load the Man template once, then swap every registered actor's body.
@@ -121,11 +123,17 @@ function seatOnBench(h, spot) {
 }
 
 const wanderers = [];
-const pendingTosses = [];
+let pendingToss=null;
 let nightWorker=null;
 const humanActors=[];
 
-function registerHumanActor(mesh, x, z, r=.34) {
+export function passerbyDebugState() {
+  return wanderers.map((w,id)=>({id,x:w.x,y:w.groundY,z:w.z,yaw:w.mesh.rotation.y,
+    visible:w.mesh.visible,cooldown:w.cooldown,begging:pendingToss?.actor===w,
+    role:w.mesh.userData.actor?.role}));
+}
+
+export function registerHumanActor(mesh, x, z, r=.34) {
   const actor={mesh,x,z,r};
   humanActors.push(actor);
   return actor;
@@ -142,12 +150,13 @@ export function buildHumans(scene) {
     seatOnBench(h, spot);
     setActorRole(h, 'sit');
     scene.add(h);
-    const sitter = { mesh: h, x: spot.x, z: spot.z, cooldown: 0, phase: Math.random() * 9 };
+    const sitter = { mesh: h, x: spot.x, z: spot.z, groundY:spot.gy,reach:2.4,
+      cooldown: 0, phase: Math.random() * 9 };
     S.benchSitters.push(sitter);
     sitter.presence=registerHumanActor(h,spot.x,spot.z,.31);
     S.interactables.push({
-      x: spot.x, z: spot.z, y: spot.gy, r: 2.4,
-      label: () => !sitter.mesh.visible || sitter.cooldown > 0 ? null : 'E - beg',
+      x: spot.x, z: spot.z, y: spot.gy, r: sitter.reach,
+      label: () => canOfferBeg(sitter) ? 'E - beg' : null,
       action: () => startBeg(sitter),
     });
   }
@@ -161,20 +170,16 @@ export function buildHumans(scene) {
     const w={
       mesh:h,path,seg:i%Math.max(1,path.length-1),t:(i*.217)%1,dir:1,
       speed:.05+(i%4)*.009,phase:i*1.53, cooldown:0, pause:0,
-      pauseCooldown:0,x:path[0][0],z:path[0][1],interactable:null,
+      pauseCooldown:0,lookYaw:0,x:path[0][0],z:path[0][1],
+      groundY:groundHeight(path[0][0],path[0][1]),reach:1.9,interactable:null,
     };
     wanderers.push(w);
     w.presence=registerHumanActor(h,w.x,w.z,.34);
     const it={
-      x:w.x,z:w.z,y:groundHeight(w.x,w.z),r:1.9,
-      label:()=>!w.mesh.visible||w.cooldown>0||S.player.onSwanBoat||S.player.inBurrow||
-        S.player.inHollow||S.player.inFenway||S.player.inGarden||
-        S.player.inCityHall||S.player.inEsplanade?null:'E - beg from passerby',
+      x:w.x,z:w.z,y:w.groundY,r:w.reach,
+      label:()=>canOfferBeg(w)?'E - beg from passerby':null,
       action:()=>{
-        if(!w.mesh.visible||w.cooldown>0||S.player.begging>0||S.player.onSwanBoat||
-           Math.hypot(S.player.pos.x-w.x,S.player.pos.z-w.z)>2)return;
-        startBeg(w);
-        toast('the passerby stops to see what a squirrel wants.',1.8);
+        if(startBeg(w))toast('the passerby stops to see what a squirrel wants.',1.8);
       }
     };
     w.interactable=it;S.interactables.push(it);
@@ -187,7 +192,8 @@ export function buildHumans(scene) {
       setActorRole(h, 'groundsit');
       const ox = b.x + (k ? 1 : -1) * 1.1, oz = b.z + (k ? 0.6 : -0.7);
       h.position.set(ox, b.gy - 0.42, oz);
-      h.rotation.y = Math.atan2(b.x - ox, b.z - oz);
+      h.userData.picnicYaw=Math.atan2(b.x-ox,b.z-oz);
+      h.rotation.y=h.userData.picnicYaw;
       const p = h.userData.parts;
       p.legL.rotation.x = -1.4; p.legR.rotation.x = -1.4;
       p.legL.position.set(-0.11, 0.45, 0.25); p.legR.position.set(0.11, 0.45, 0.25);
@@ -204,10 +210,11 @@ export function buildHumans(scene) {
     v.position.set(cp.x - 0.4, cp.y, cp.z - 1.3);
     v.rotation.y = 2.6;
     scene.add(v);
-    const vendor = { mesh: v, x: cp.x - 0.4, z: cp.z - 1.3, reach: 2.6, cooldown: 0, phase: 0, vendor: true };
+    const vendor = { mesh: v, x: cp.x - 0.4, z: cp.z - 1.3, groundY:cp.y,reach:2.6,
+      cooldown: 0, phase: 0, vendor: true };
     S.interactables.push({
       x: vendor.x, z: vendor.z, y: cp.y, r: vendor.reach,
-      label: () => !vendor.mesh.visible || vendor.cooldown > 0 ? null : 'E - beg (vendor)',
+      label: () => canOfferBeg(vendor) ? 'E - beg (vendor)' : null,
       action: () => startBeg(vendor),
     });
     S.benchSitters.push(vendor);
@@ -226,13 +233,28 @@ export function buildHumans(scene) {
   });
 }
 
-function startBeg(sitter) {
+function canOfferBeg(actor) {
+  return !pendingToss&&S.player.begging<=0&&actor.cooldown<=0&&canBegFrom(actor,S.player);
+}
+
+function startBeg(actor) {
   const P = S.player;
-  if (sitter.cooldown > 0 || P.begging > 0 || !sitter.mesh.visible) return;
-  P.begging = 1.25;
-  sitter.cooldown = 26;
+  if (!canOfferBeg(actor)) return false;
+  P.begging = BEG_SECONDS;
+  actor.cooldown = 26;
+  pendingToss={actor,timer:BEG_SECONDS};
   sfx.squeak();
-  pendingTosses.push({ timer: 1.25, from: new THREE.Vector3(sitter.x, 1.2, sitter.z), type: sitter.vendor ? 'pretzel' : null });
+  return true;
+}
+
+function walkerYields(x,z,tx,tz) {
+  for(const dog of S.dogPositions||[]){
+    if(residentBlocksStep(x,z,tx,tz,dog,.58+.22*dog.profile.scale))return true;
+  }
+  for(const animal of S.wildlifeActors||[]){
+    if(residentBlocksStep(x,z,tx,tz,animal,.58+animal.radius))return true;
+  }
+  return false;
 }
 
 export function updateHumans(dt) {
@@ -266,11 +288,16 @@ export function updateHumans(dt) {
     w.cooldown=Math.max(0,w.cooldown-dt);
     w.pauseCooldown=Math.max(0,w.pauseCooldown-dt);
     w.pause=Math.max(0,w.pause-dt);
+    const begging=pendingToss?.actor===w;
     const line = w.path;
     let a = line[w.seg], b = line[(w.seg + 1) % line.length];
     if (!a || !b) continue;
     const segLen = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    if(w.pause<=0)w.t += w.dir * w.speed * dt * 10 / segLen;
+    const px=a[0]+(b[0]-a[0])*w.t,pz=a[1]+(b[1]-a[1])*w.t;
+    const ahead=w.dir*.48/segLen;
+    const yielding=!begging&&w.mesh.visible&&w.pause<=0&&walkerYields(px,pz,
+      px+(b[0]-a[0])*ahead,pz+(b[1]-a[1])*ahead);
+    if(!begging&&w.pause<=0&&!yielding)w.t += w.dir * w.speed * dt * 10 / segLen;
     if (w.t > 1) {
       if (w.seg >= line.length - 2 && line === PATHS[0]) { w.seg = 0; w.t = 0; } // perimeter wraps
       else if (w.seg >= line.length - 2) { w.dir = -1; w.t = 1; }
@@ -283,15 +310,14 @@ export function updateHumans(dt) {
     a=line[w.seg];b=line[(w.seg+1)%line.length];
     const x = a[0] + (b[0] - a[0]) * w.t, z = a[1] + (b[1] - a[1]) * w.t;
     const gy = visibleGroundHeight(x, z); // walkers tread the rendered path/lawn, v0.7.14
-    w.x=x;w.z=z;
+    w.x=x;w.z=z;w.groundY=gy;
     w.presence.x=x;w.presence.z=z;
     w.interactable.x=x;w.interactable.z=z;w.interactable.y=gy;
-    w.mesh.position.set(x, gy + Math.abs(Math.sin(now * 7 + w.phase)) * 0.04, z);
-    w.mesh.rotation.y = Math.atan2((b[0] - a[0]) * w.dir, (b[1] - a[1]) * w.dir);
+    const pathYaw=Math.atan2((b[0]-a[0])*w.dir,(b[1]-a[1])*w.dir);
     // Everyone now notices actual nearby animals: quiet curiosity at
     // squirrels, longer stillness for cottontails and a slight path turn
     // away from a close rat. No crowd teleport or extra actor spawning.
-    if(w.mesh.visible&&w.pauseCooldown<=0&&w.pause<=0&&S.wildlifeActors){
+    if(!begging&&w.mesh.visible&&w.pauseCooldown<=0&&w.pause<=0&&S.wildlifeActors){
       let nearby=null,best=Infinity,reaction=null;
       for(const v of S.wildlifeActors){
         if(v.underground||!v.mesh.visible)continue;
@@ -302,15 +328,19 @@ export function updateHumans(dt) {
       if(nearby){
         w.pause=civilianReactionSeconds(reaction,nearby.kind);
         w.pauseCooldown=17+(wi%3)*2;
-        w.mesh.rotation.y=Math.atan2(nearby.x-x,nearby.z-z);
+        w.lookYaw=Math.atan2(nearby.x-x,nearby.z-z);
         if(reaction==='avoid')w.dir*=-1;
-        setActorRole(w.mesh,'idle');
       }
     }
-    if(w.pause<=0&&w.mesh.userData.actor?.role==='idle')setActorRole(w.mesh,'walk');
+    const stopped=begging||w.pause>0||yielding;
+    w.mesh.position.set(x,gy+(stopped?0:Math.abs(Math.sin(now*7+w.phase))*.04),z);
+    w.mesh.rotation.y=begging?Math.atan2(S.player.pos.x-x,S.player.pos.z-z):
+      attentionYaw(pathYaw,w.pause,w.lookYaw);
+    const role=stopped?'idle':'walk';
+    if(w.mesh.userData.actor?.role!==role)setActorRole(w.mesh,role);
     if (!w.mesh.userData.actor || !w.mesh.userData.actor.model) {
       const p = w.mesh.userData.parts;
-      const sw = w.pause>0?0:Math.sin(now * 7 + w.phase) * 0.5;
+      const sw = stopped?0:Math.sin(now * 7 + w.phase) * 0.5;
       p.legL.rotation.x = sw; p.legR.rotation.x = -sw;
       p.armL.rotation.x = -sw * 0.7; p.armR.rotation.x = sw * 0.7;
     }
@@ -322,23 +352,25 @@ export function updateHumans(dt) {
     if(b.owner1)b.owner1.visible=shift.picnics;
     b.gazeTimer -= dt;
     if (b.gazeTimer <= 0) {
-      b.lookingAway = !b.lookingAway && Math.random() < 0.75 ? true : (Math.random() < 0.5);
       b.lookingAway = Math.random() < 0.55;
       b.gazeTimer = 2.5 + Math.random() * 4.5;
-      const lookRot = b.lookingAway ? 1.9 : 0;
-      if (b.owner0) b.owner0.rotation.y += lookRot * 0.4;
-      if (b.owner1) b.owner1.rotation.y -= lookRot * 0.4;
+      if(b.owner0)b.owner0.rotation.y=picnicOwnerYaw(b.owner0.userData.picnicYaw,b.lookingAway,1);
+      if(b.owner1)b.owner1.rotation.y=picnicOwnerYaw(b.owner1.userData.picnicYaw,b.lookingAway,-1);
     }
   }
   // resolve beg tosses
-  for (let i = pendingTosses.length - 1; i >= 0; i--) {
-    const t = pendingTosses[i];
-    t.timer -= dt;
-    if (t.timer <= 0) {
-      pendingTosses.splice(i, 1);
-      const P = S.player.pos;
-      const type = t.type || ['acorn', 'peanut', 'sandwich', 'pretzel'][(Math.random() * 4) | 0];
-      tossFood(type, t.from, new THREE.Vector3(P.x + (Math.random() - 0.5), 0, P.z + (Math.random() - 0.5)));
+  if(pendingToss){
+    const {actor}=pendingToss;
+    pendingToss.timer-=dt;
+    if(S.relocating)pendingToss=null;
+    else if(pendingToss.timer<=0){
+      pendingToss=null;
+      if(!canBegFrom(actor,S.player))return;
+      const P=S.player.pos;
+      const type=actor.vendor?'pretzel':['acorn','peanut','sandwich','pretzel'][(Math.random()*4)|0];
+      const from=actor.mesh.position.clone();
+      from.y+=1.2;
+      tossFood(type,from,new THREE.Vector3(P.x+(Math.random()-.5),0,P.z+(Math.random()-.5)));
       sfx.toss();
       if (Math.random() < 0.4) toast('a human finds you adorable. food acquired.', 2.2);
     }
