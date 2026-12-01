@@ -354,6 +354,7 @@ export function updatePlayer(dt, camera) {
   if (S.touch) { fwd += -S.touch.y; str += S.touch.x; }
   fwd = Math.max(-1, Math.min(1, fwd));
   str = Math.max(-1, Math.min(1, str));
+  if (P.grounded || fwd < 0.25) P.climbDismount = null;
   const sprint = keys.ShiftLeft || keys.ShiftRight;
   P.sprinting = !!sprint && fwd > 0.3;
   const water = inWater(P.pos.x, P.pos.z) && P.pos.y < 0.3;
@@ -428,6 +429,7 @@ function updateClimb(dt, fwd, str, wantsJump) {
   if (wantsJump) {
     const heading = climbJumpHeading(P.climbAngle, P.yaw);
     P.climbing = null;
+    P.climbDismount = t;
     P.climbRegrab = 0.38; // intentional dismount, no instant re-attachment
     P.vel.set(Math.sin(heading) * 4.5, 5.2, Math.cos(heading) * 4.5);
     P.grounded = false;

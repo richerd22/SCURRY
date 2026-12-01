@@ -709,9 +709,12 @@ async function checkGameplay() {
     const barkDistance = p => Math.hypot(p.x-hollow.x,p.z-hollow.z);
     await page.keyboard.down('w');
     try {
-      await page.waitForFunction(() => window.__scurryQA.state().climbing);
+      await page.waitForFunction(() => window.__scurryQA.state().climbing,null,{timeout:15000});
       assert.ok(Math.abs(barkDistance((await get()).pos)-hollow.contact)<.01);
-      await page.waitForFunction(() => window.__scurryQA.state().pos.y > 1.0);
+      await page.waitForFunction(() => {
+        const {pos,floor}=window.__scurryQA.state();
+        return pos.y > floor+.35;
+      },null,{timeout:15000});
     } finally { await page.keyboard.up('w'); }
     assert.match(await page.locator('#hud-climb').innerText(), /Space leap/);
     const beforeLook = await get();
@@ -719,11 +722,11 @@ async function checkGameplay() {
     await page.mouse.down();
     await page.mouse.move(640,275,{steps:5});
     await page.mouse.up();
-    await page.waitForFunction(yaw => Math.abs(window.__scurryQA.state().yaw-yaw)>.4,beforeLook.yaw);
+    await page.waitForFunction(yaw => Math.abs(window.__scurryQA.state().yaw-yaw)>.4,beforeLook.yaw,{timeout:15000});
     const looked = await get();
     await page.keyboard.down('d');
     try {
-      await page.waitForFunction(x => Math.abs(window.__scurryQA.state().pos.x-x)>.25,looked.pos.x);
+      await page.waitForFunction(x => Math.abs(window.__scurryQA.state().pos.x-x)>.25,looked.pos.x,{timeout:15000});
     } finally { await page.keyboard.up('d'); }
     const orbit = await get();
     const offset = s => s.yaw - Math.atan2(s.pos.x-hollow.x,s.pos.z-hollow.z);
@@ -732,7 +735,7 @@ async function checkGameplay() {
     // Looking away does not change the direction of the climb controls.
     await page.keyboard.down('w');
     try {
-      await page.waitForFunction(y => window.__scurryQA.state().pos.y > y+.5,orbit.pos.y);
+      await page.waitForFunction(y => window.__scurryQA.state().pos.y > y+.5,orbit.pos.y,{timeout:15000});
     } finally { await page.keyboard.up('w'); }
     const beforeJumpFromBark = await get();
     await page.keyboard.down('Space');
@@ -740,17 +743,31 @@ async function checkGameplay() {
       await page.waitForFunction(y => {
         const p=window.__scurryQA.state();
         return !p.climbing && !p.grounded && p.pos.y>y+.15;
-      },beforeJumpFromBark.pos.y);
+      },beforeJumpFromBark.pos.y,{timeout:15000});
     } finally { await page.keyboard.up('Space'); }
     assert.ok(barkDistance((await get()).pos)>hollow.contact+.08,'leap must clear the trunk');
     await page.evaluate(t => window.__scurryQA.placeOnTerrain(t.x,t.z-t.contact-.45,Math.PI),hollow);
     await page.keyboard.down('w');
     try {
-      await page.waitForFunction(y => {
-        const p=window.__scurryQA.state();
-        return !p.climbing && p.grounded && p.pos.y>=y-.6;
-      },hollow.canopyY,{timeout:30000});
+      const approach = await page.evaluate(() => window.__scurryQA.traceTerrainWalk(40));
+      assert.ok(approach.climbs > 0);
+      await page.keyboard.down('Space');
+      try {
+        const leap = await page.evaluate(() => window.__scurryQA.traceTerrainWalk(48));
+        assert.equal(leap.climbs,0,'holding forward must not re-grab during the leap');
+        assert.equal(leap.nonGround,leap.steps,'the takeoff trunk must not absorb the leap');
+      } finally { await page.keyboard.up('Space'); }
     } finally { await page.keyboard.up('w'); }
+    await page.evaluate(t => window.__scurryQA.placeOnTerrain(t.x,t.z-t.contact-.45,Math.PI),hollow);
+    await page.keyboard.down('w');
+    try {
+      const ascent = await page.evaluate(() => window.__scurryQA.traceTerrainWalk(370));
+      const top = await get();
+      assert.ok(ascent.climbs>250 && !top.climbing && top.grounded);
+      assert.ok(top.pos.y>=hollow.canopyY-.6,'canopy exit must end on elevated support');
+      assert.ok(ascent.maxStepY<.05,'canopy exit must not pop vertically');
+    } finally { await page.keyboard.up('w'); }
+    await page.locator('#hud-climb').waitFor({state:'hidden',timeout:15000});
     assert.equal(await page.locator('#hud-climb').isHidden(),true);
     console.log('TREE CLIMB PASS: Hollow grab, look, orbit, jump and canopy exit');
     // Actual shared fade code, not just relocation.js pure state tests.
@@ -911,8 +928,8 @@ async function checkTouchGameplay() {
     try {
       await page.waitForFunction(() => {
         const p=window.__scurryQA.state();
-        return p.climbing && p.pos.y>1;
-      });
+        return p.climbing && p.pos.y>p.floor+.35;
+      },null,{timeout:15000});
     } finally {
       await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup',{
         bubbles:true,pointerType:'touch',pointerId:44
@@ -929,7 +946,7 @@ async function checkTouchGameplay() {
       await page.waitForFunction(() => {
         const p=window.__scurryQA.state();
         return !p.climbing && !p.grounded && p.velY>0;
-      });
+      },null,{timeout:15000});
     } finally {
       await page.evaluate(() => document.getElementById('btn-jump').dispatchEvent(
         new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',pointerId:45})

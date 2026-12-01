@@ -31,6 +31,7 @@ export const S = {
     climbing: null,     // tree object being climbed, or null
     climbAngle: 0,
     climbRegrab: 0,     // seconds before a jump can latch onto another trunk
+    climbDismount: null, // takeoff trunk; ignore until landing or forward is released
     begging: 0,         // seconds remaining in beg pose
     biteCooldown: 0,
     biteAnim: 0,

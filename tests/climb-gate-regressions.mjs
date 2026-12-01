@@ -38,6 +38,16 @@ test('grip matches bark contact on small trees and the wide Hollow trunk',()=>{
   p.pos.z=.84;assert.equal(findTrunkGrip(p,[elm],0,-1,.22),elm);
 });
 
+test('holding forward after a leap cannot grab the takeoff trunk after cooldown',()=>{
+  const origin={...tree,x:3,z:0,trunkRadius:.62};
+  const neighbor={...origin};
+  const p={...player(),pos:{x:3,y:2,z:.84},grounded:false,climbDismount:origin};
+  assert.equal(findTrunkGrip(p,[origin],0,-1,.22),null);
+  assert.equal(findTrunkGrip(p,[origin,neighbor],0,-1,.22),neighbor);
+  p.climbDismount=null;
+  assert.equal(findTrunkGrip(p,[origin],0,-1,.22),origin);
+});
+
 test('jump follows an outward view but safely clears the trunk when aimed into it',()=>{
   assert.equal(climbJumpHeading(0,0),0);
   assert.equal(climbJumpHeading(0,Math.PI/2),0);

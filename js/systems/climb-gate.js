@@ -25,6 +25,7 @@ export function findTrunkGrip(player, trees, wx, wz, bodyRadius) {
   if (speed < 0.25 || player.climbing || player.climbRegrab > 0) return null;
   let nearest = null, gap = 0.08;
   for (const tree of trees) {
+    if (tree === player.climbDismount) continue;
     const dx = tree.x - player.pos.x, dz = tree.z - player.pos.z;
     const distance = Math.hypot(dx, dz);
     const clearance = Math.abs(distance - trunkContactRadius(tree, bodyRadius));
