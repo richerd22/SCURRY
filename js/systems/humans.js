@@ -9,6 +9,7 @@ import { groundHeight, visibleGroundHeight, PATHS } from '../world/world.js';
 import { buildSeating, updateSeating } from './seating.js';
 import { claimSeat, releaseSeat, seatedOriginY } from './seating-rules.js';
 import { spawnFood, tossFood } from './food.js';
+import { surfaceAt } from './player.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { loadModel, cloneModel, findClip, fitHeight, shadowify } from './models.js';
@@ -282,7 +283,7 @@ function startBeg(sitter) {
   sfx.squeak();
   const y = sitter.slot ? sitter.slot.y + .45 : 1.2;
   const type = sitter.vendor ? 'pretzel' : sitter.slot ? 'peanut' : null;
-  pendingTosses.push({ timer: 1.25, from: new THREE.Vector3(sitter.x, y, sitter.z), type });
+  pendingTosses.push({ timer: 1.25, from: new THREE.Vector3(sitter.x, y, sitter.z), type, fromSeat: !!sitter.slot });
 }
 
 export function updateHumans(dt) {
@@ -397,7 +398,18 @@ export function updateHumans(dt) {
       pendingTosses.splice(i, 1);
       const P = S.player.pos;
       const type = t.type || ['acorn', 'peanut', 'sandwich', 'pretzel'][(Math.random() * 4) | 0];
-      tossFood(type, t.from, new THREE.Vector3(P.x + (Math.random() - 0.5), 0, P.z + (Math.random() - 0.5)));
+      const target = new THREE.Vector3(P.x + (Math.random() - 0.5), 0, P.z + (Math.random() - 0.5));
+      let floorY;
+      if (t.fromSeat) {
+        const playerFloor = surfaceAt(P.x, P.z, P.y, .08);
+        floorY = surfaceAt(target.x, target.z, P.y, .08);
+        if (floorY < playerFloor - .08) {
+          target.x = P.x;
+          target.z = P.z;
+          floorY = playerFloor;
+        }
+      }
+      tossFood(type, t.from, target, floorY);
       sfx.toss();
       if (Math.random() < 0.4) toast('a human finds you adorable. food acquired.', 2.2);
     }

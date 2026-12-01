@@ -56,15 +56,12 @@ export function spawnFood(type, x, z, opts = {}) {
 }
 
 const projectiles = [];
-export function tossFood(type, from, to) {
+export function tossFood(type, from, to, floorY = groundHeight(to.x, to.z)) {
   const mesh = makeFoodMesh(type);
   mesh.position.copy(from);
   S.scene.add(mesh);
-  // All toss endpoints settle onto the home terrain. Precompute a real
-  // end height rather than mixing target.y=0 with another ground correction
-  // in each frame (that used to dip below ground near touchdown).
-  const target = new THREE.Vector3(to.x, groundHeight(to.x, to.z) + 0.05, to.z);
-  projectiles.push({ mesh, type, from: from.clone(), to: target, t: 0, dur: 0.55 });
+  const target = new THREE.Vector3(to.x, floorY + 0.05, to.z);
+  projectiles.push({ mesh, type, from: from.clone(), to: target, floorY, t: 0, dur: 0.55 });
 }
 
 // ambient spawns near benches, carts, trash cans
@@ -167,7 +164,7 @@ export function updateFood(dt) {
     if (p.t >= 1) {
       projectiles.splice(i, 1);
       S.scene.remove(p.mesh);
-      spawnFood(p.type, p.to.x, p.to.z);
+      spawnFood(p.type, p.to.x, p.to.z, { y: p.floorY });
     } else {
       p.mesh.position.lerpVectors(p.from, p.to, p.t);
       p.mesh.position.y += Math.sin(p.t * Math.PI) * 1.1;

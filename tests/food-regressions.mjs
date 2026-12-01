@@ -72,6 +72,19 @@ test('explicit raised floor survives updateFood while home food stays on ground'
   assert.ok(Math.abs(ground.mesh.position.y-.05)<.009,'Common acorn should stay on lawn');
   assert.equal(raised.floorY,5.2);
 });
+
+test('a tossed reward lands on the supplied raised surface and stays there', async () => {
+  const h = await harness();
+  const floorY = .55;
+  h.tossFood('peanut', new Vector3(3, 1, 5), new Vector3(3, floorY, 6), floorY);
+  h.updateFood(.54);
+  const [projectile] = h.S.scene.meshes;
+  assert.ok(projectile.position.y >= floorY, 'reward approaches the step from above');
+  h.updateFood(.02);
+  const [landed] = h.S.foods;
+  assert.equal(landed.floorY, floorY);
+  assert.ok(Math.abs(landed.mesh.position.y - (floorY + .05)) < .009);
+});
 test('picnic routes skip exhausted blankets and do not count dropped snacks', async () => {
   const h = await harness();
   const near = h.spawnFood('sandwich', 2, 2, { blanket: {} });

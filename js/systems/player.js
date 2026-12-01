@@ -268,7 +268,7 @@ export function playerGroundHeight(x, z) {
   return visibleGroundHeight(x, z);
 }
 
-function surfaceAt(x, z, refY, stepTol = 0.55) {
+export function surfaceAt(x, z, refY, stepTol = 0.55) {
   return walkSurface(x, z, refY, stepTol, playerGroundHeight(x, z),
     S.platforms, S.platformBoxes, S.platformSegments, surfaceIndex);
 }
