@@ -365,6 +365,8 @@ async function checkGameplay() {
     assert.equal(await page.locator('#map-toggle').getAttribute('aria-expanded'),'true');
     await page.locator('#map-close').click();
     assert.equal(await page.locator('#map-toggle').getAttribute('aria-expanded'),'false');
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'CANVAS',
+      'closing the atlas in mouse-drag mode restores keyboard focus to play');
     assert.ok((await get()).biteCooldown < .01,'UI clicks must not fire bite');
     // On a low-FPS software renderer a press-and-release in one browser
     // event task could be over before the next physics frame sees Space.
@@ -372,6 +374,8 @@ async function checkGameplay() {
     await page.waitForFunction(initialY => window.__scurryQA.state().pos.y>initialY+.04,
       afterWalk.pos.y,{timeout:10000,polling:100});
     await page.keyboard.up('Space');
+    assert.equal(await page.locator('#map-toggle').getAttribute('aria-expanded'),'false',
+      'Space jumps without reopening the atlas');
 
     // A held movement key must be discarded on pause/resume even when its
     // physical keyup was never delivered to the game.

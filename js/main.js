@@ -246,10 +246,8 @@ initParkMap({
   onReturn: () => {
     clearPlayerInput();
     resetTouchInput();
-    if (reengageLookAfterAtlas) {
-      renderer.domElement.focus({ preventScroll: true });
-      requestMouseLook();
-    }
+    if (!S.isTouch) renderer.domElement.focus({ preventScroll: true });
+    if (reengageLookAfterAtlas) requestMouseLook();
     reengageLookAfterAtlas = false;
   },
 });
