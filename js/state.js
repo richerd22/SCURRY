@@ -14,7 +14,7 @@ export const S = {
   platformSegments: [], // narrow fence/bridge rails
   platforms: [],     // {x, z, r, y} walkable discs (canopies, bandstand roof)
   platformBoxes: [], // {minX, maxX, minZ, maxZ, y} walkable box tops (bridge deck, monument steps)
-  trees: [],         // {x, z, r, trunkTop, canopyY, canopyR, hollow?}
+  trees: [],         // {x, z, gy, trunkRadius, trunkTop, canopyY, canopyR, hollow?}
   lamps: [],         // {sprite, bulbMat, x, z} for dusk glow
   foods: [],         // live food items (systems/food.js manages)
   interactables: [], // {x, y, z, r, label: fn()->string|null, action: fn()}

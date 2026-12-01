@@ -141,10 +141,10 @@ export function buildTrees(scene) {
     tree.add(crown);
     tree.position.set(x, gy, z);
     scene.add(tree);
-    const rec = { x, z, r: 0.55, gy, trunkTop: gy + h, canopyY, canopyR };
+    const rec = { x, z, r: 0.55, trunkRadius: 0.62, gy, trunkTop: gy + h, canopyY, canopyR };
     S.trees.push(rec);
     S.platforms.push({ x, z, r: canopyR * 0.92, y: canopyY - 0.55 });
-    S.solids.push({ x, z, r: 0.62, minY: gy - 0.2, maxY: gy + h });
+    S.solids.push({ x, z, r: rec.trunkRadius, minY: gy - 0.2, maxY: gy + h });
     elmVisuals.push({ group: tree, rec });
   }
 
@@ -180,8 +180,9 @@ function buildGardenIslandTree(scene){
   c.position.set(x+dx,canopyY,z+dz);c.castShadow=true;
   scene.add(c);
  }
- S.trees.push({x,z,r:.44,gy,trunkTop:gy+h,canopyY,canopyR});
- S.solids.push({x,z,r:.48,minY:gy-.12,maxY:gy+h});
+ const trunkRadius=.48;
+ S.trees.push({x,z,r:.44,trunkRadius,gy,trunkTop:gy+h,canopyY,canopyR});
+ S.solids.push({x,z,r:trunkRadius,minY:gy-.12,maxY:gy+h});
  S.platforms.push({x,z,r:canopyR*.92,y:canopyY-.55});
  const rockMat=new THREE.MeshStandardMaterial({color:0x87847b,roughness:.98});
  for(const [rx,rz,sx,sz] of [
@@ -244,10 +245,10 @@ function buildMallWaypoint(scene) {
   tree.add(crown);
   tree.position.set(x, gy, z);
   scene.add(tree);
-  const rec = { x, z, r: 0.55, gy, trunkTop: gy + h, canopyY, canopyR };
+  const rec = { x, z, r: 0.55, trunkRadius: 0.62, gy, trunkTop: gy + h, canopyY, canopyR };
   S.trees.push(rec);
   S.platforms.push({ x, z, r: canopyR * 0.92, y: canopyY - 0.55 });
-  S.solids.push({ x, z, r: 0.62, minY: gy - 0.2, maxY: gy + h });
+  S.solids.push({ x, z, r: rec.trunkRadius, minY: gy - 0.2, maxY: gy + h });
 }
 
 // Bushes + grass tufts: the squirrel-height detail layer. At 25cm eye height
@@ -346,10 +347,10 @@ function buildHollowTree(scene) {
   tree.position.set(x, gy, z);
   scene.add(tree);
 
-  const t = { x, z, r: 1.15, gy, trunkTop: gy + h, canopyY: gy + h + 0.8, canopyR: 4.6, hollow: true };
+  const t = { x, z, r: 1.15, trunkRadius: 1.3, gy, trunkTop: gy + h, canopyY: gy + h + 0.8, canopyR: 4.6, hollow: true };
   S.trees.push(t);
   S.platforms.push({ x, z, r: 4.2, y: t.canopyY - 0.55 });
-  S.solids.push({ x, z, r: 1.3, minY: gy - 0.2, maxY: t.trunkTop });
+  S.solids.push({ x, z, r: t.trunkRadius, minY: gy - 0.2, maxY: t.trunkTop });
   S.hollowTreePos = new THREE.Vector3(x, gy, z);
   S.hollowEntrance = new THREE.Vector3(x, gy + 0.3, z + 1.6);
   hollowVisual = { trunk, leaves, hole, rim, rec: t };

@@ -33,7 +33,7 @@ Desktop:
 | WASD + mouse | scurry / look (pointer lock) |
 | Shift | sprint |
 | Space | big squirrel jump (strong air control - tail-steer) |
-| Push into a trunk | climb it; canopy tops are walkable; leap tree to tree |
+| Move forward into a trunk | grip; move up/down to climb and left/right to circle; look freely and jump away |
 | E | beg / take food / snatch picnic food / raid trash / slip through knot-holes and burrow mouths |
 | F | bury all carried food on grass |
 | Left click | BITE - a comic boop; escapes dogs and the ranger |
