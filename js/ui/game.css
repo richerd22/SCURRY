@@ -229,7 +229,10 @@ body:not(.playing) :is(.hud, .park-tools, #touchui) { display: none !important; 
 }
 .forage-destination strong { color: var(--cream); font-size: 14px; }
 .forage-method { color: var(--gold); font-weight: 700; text-transform: uppercase; }
-.forage-destination:hover, .forage-destination[aria-pressed="true"] { border-color: var(--gold); }
+.forage-status { color: var(--cream); font-weight: 700; }
+.forage-status[data-ready="true"] { color: #bfe7a2; }
+.forage-destination:disabled { cursor: default; background: #18261f; }
+.forage-destination:enabled:hover, .forage-destination[aria-pressed="true"] { border-color: var(--gold); }
 #winter-finish {
   background: radial-gradient(ellipse at 50% 36%, #38422a91, #0b130df0 74%);
   text-align: center;

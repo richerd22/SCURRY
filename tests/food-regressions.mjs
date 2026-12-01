@@ -72,6 +72,17 @@ test('explicit raised floor survives updateFood while home food stays on ground'
   assert.ok(Math.abs(ground.mesh.position.y-.05)<.009,'Common acorn should stay on lawn');
   assert.equal(raised.floorY,5.2);
 });
+test('picnic routes skip exhausted blankets and do not count dropped snacks', async () => {
+  const h = await harness();
+  const near = h.spawnFood('sandwich', 2, 2, { blanket: {} });
+  const far = h.spawnFood('pretzel', 20, 20, { blanket: {} });
+  h.spawnFood('pretzel', 1, 1);
+  assert.equal(h.stockedPicnic(), near);
+  h.removeFoodItem(near);
+  assert.equal(h.stockedPicnic(), far);
+  h.removeFoodItem(far);
+  assert.equal(h.stockedPicnic(), null);
+});
 test('double-activating a food pickup cannot delete another food', async () => {
   const h=await harness();
   const target=h.spawnFood('acorn',1,1);
@@ -206,21 +217,22 @@ test('a higher-value snack can finish the pantry, but finishing only happens onc
   assert.equal(h.S.stash, 61);
   assert.deepEqual(earned, [61]);
 });
-test('the acorn patch does not stack food or refill while the player waits in it', async () => {
+test('the patch route tracks live acorns, and the patch refills only after the player leaves', async () => {
   const h = await harness();
   h.initFood();
   const getPatch = () => h.S.foods.filter(f => f.source === 'acorn-patch');
   const initial = getPatch();
   assert.equal(initial.length, pantry.ACORN_PATCH.spots.length);
   const [first] = initial;
-  h.removeFoodItem(first);
   h.S.player.pos.set(first.x, 0, first.z);
+  assert.deepEqual(h.acornPatchForage(), { count: initial.length, target: first });
+  initial.forEach(h.removeFoodItem);
   h.updateFood(80);
-  assert.equal(getPatch().length, initial.length - 1);
+  assert.deepEqual(h.acornPatchForage(), { count: 0, target: null });
   h.S.player.pos.set(1, 0, 1);
   h.updateFood(1);
   h.updateFood(80);
-  assert.equal(getPatch().length, initial.length);
+  assert.equal(h.acornPatchForage().count, initial.length);
   assert.ok(getPatch().some(f => f !== first && f.x === first.x && f.z === first.z));
 });
 

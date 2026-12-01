@@ -915,10 +915,33 @@ async function checkPantryEnding() {
     await page.reload({ waitUntil:'domcontentloaded', timeout:60000 });
     await page.locator('#play-game').click({ timeout:120000 });
     await page.waitForFunction(() => document.getElementById('pantry-meter').value === 56);
-    await page.keyboard.press('g');
-    await page.waitForFunction(() => !document.pointerLockElement);
-    await page.locator('#map-forage-toggle').click();
+    const openForage = async () => {
+      await page.keyboard.press('g');
+      await page.waitForFunction(() => !document.pointerLockElement);
+      await page.locator('#map-forage-toggle').click();
+    };
+    const picnic = page.getByRole('button',{name:'Track Picnic lawn'});
+    const cart = page.getByRole('button',{name:'Track Pretzel cart'});
+    await page.evaluate(() => window.__scurryQA.setTime(3));
+    await openForage();
     assert.equal(await page.locator('#forage-destinations button').count(),3);
+    assert.equal(await picnic.isDisabled(),true);
+    assert.match(await picnic.innerText(),/Closed · opens 10 AM/);
+    assert.equal(await cart.isDisabled(),true);
+    assert.match(await cart.innerText(),/Closed · opens 9 AM/);
+    assert.match(await page.getByRole('button',{name:'Track Acorn patch'}).innerText(),/acorns ready/);
+    await page.locator('#map-close').click();
+    await page.evaluate(() => {
+      window.__scurryQA.setTime(12);
+      window.__scurryQA.placeOnTerrain(127.1,54.7,0);
+    });
+    await openForage();
+    assert.equal(await picnic.isEnabled(),true);
+    assert.match(await cart.innerText(),/Vendor ready/);
+    await cart.click();
+    await page.waitForFunction(() => /Pretzel cart.*ARRIVED/.test(document.getElementById('map-route').textContent));
+    await page.waitForFunction(() => /beg \(vendor\)/.test(window.__scurryQA.state().prompt || ''));
+    await openForage();
     await page.getByRole('button',{name:'Track Acorn patch'}).click();
     assert.match(await page.locator('#map-route').innerText(),/Acorn patch/);
     assert.equal(await page.evaluate(() => window.__scurryQA.state().paused),false,
@@ -935,10 +958,18 @@ async function checkPantryEnding() {
     await page.keyboard.press('f');
     await page.waitForFunction(() => document.getElementById('pantry-meter').value === 59);
     assert.equal(await page.locator('#hud-carried').innerText(),'Paws empty');
-    await page.evaluate(() => window.__scurryQA.placeOnTerrain(22.4,55.7,0));
+    await page.evaluate(() => window.__scurryQA.placeOnTerrain(21.5,56.5,0));
+    await openForage();
+    await picnic.click();
+    await page.waitForFunction(() => /Picnic lawn.*ARRIVED/.test(document.getElementById('map-route').textContent));
     await page.waitForFunction(() => /snatch it/i.test(window.__scurryQA.state().prompt || ''));
     await page.keyboard.press('e');
+    await page.waitForFunction(() => window.__scurryQA.state().bury?.includes('pretzel'));
+    await page.evaluate(() => window.__scurryQA.placeOnTerrain(22.4,55.7,0));
+    await page.waitForFunction(() => /swap for sandwich/i.test(window.__scurryQA.state().prompt || ''));
+    await page.keyboard.press('e');
     await page.waitForFunction(() => window.__scurryQA.state().bury?.includes('sandwich'));
+    await page.waitForFunction(() => /Picnic lawn.*[2-9]\d+m/.test(document.getElementById('map-route').textContent));
     assert.match(await page.locator('#hud-carried').innerText(), /Sandwich scrap · \+2/);
     await page.keyboard.press('f');
     const finish = page.getByRole('dialog', { name: 'Ready for winter.' });
@@ -956,7 +987,7 @@ async function checkPantryEnding() {
     assert.equal(await finish.isHidden(),true,'the finish should not reopen on reload');
     assert.equal(await page.locator('#pantry-count').innerText(),'61 / 60');
     results.push({title,status:'PASS'});
-    console.log(title+': PASS three-acorn haul, picnic, finish, resume and saved badge');
+    console.log(title+': PASS route availability, three-acorn haul, picnic, finish, resume and saved badge');
   } catch (e) {
     faults.push(title+': '+(e.stack||e));
     results.push({title,status:'FAIL'});

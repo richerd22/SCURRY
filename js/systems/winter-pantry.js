@@ -7,7 +7,6 @@ export const WINTER_PANTRY_MILESTONES = Object.freeze([15, 30, 45, WINTER_PANTRY
 export const NUT_CARRY_LIMIT = 3;
 
 export const ACORN_PATCH = {
-  x: 32, z: 37,
   spots: [[30, 35], [32, 38], [29, 40], [33, 34], [35, 38]],
 };
 
