@@ -429,9 +429,10 @@ export function buildEsplanade(scene) {
     g.add(t);
     const wx = ESP.x + lx, wz = ESP.z + lz;
     const canopyY = gy + h + 0.6;
-    S.trees.push({ x: wx, z: wz, r: 0.5, gy, trunkTop: gy + h, canopyY, canopyR });
+    const trunkRadius = 0.62;
+    S.trees.push({ x: wx, z: wz, r: 0.5, trunkRadius, gy, trunkTop: gy + h, canopyY, canopyR });
     S.platforms.push({ x: wx, z: wz, r: canopyR * 0.92, y: canopyY - 0.55 });
-    S.solids.push({ x: wx, z: wz, r: 0.62, minY: gy - 0.2, maxY: gy + h });
+    S.solids.push({ x: wx, z: wz, r: trunkRadius, minY: gy - 0.2, maxY: gy + h });
     TREE_SPOTS.push({ lx, lz, gy, canopyY });
   }
   for (const x of [-120, -84, -48, 48, 84, 120]) elm(x, -28, 5.6 + trnd() * 1.2, 4.4);

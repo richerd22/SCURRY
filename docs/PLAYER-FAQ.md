@@ -56,9 +56,10 @@ everything that happens in the park and will tell you, and your vault -
 the pile physically grows with your stash.
 
 **Can I climb trees?**
-Yes - push into any trunk and keep pushing. Canopy tops are walkable.
-Leap tree to tree. There is no fall damage. Squirrels do not take fall
-damage; this is science.
+Move forward into a trunk to grip it. Move up or down to climb, and
+left or right to circle the trunk. You can look around without letting
+go. Keep climbing to step onto the canopy, or look toward open space
+and jump. There is no fall damage.
 
 **Does the time of day change?**
 A full day runs about 13 minutes: morning, midday, a long golden hour,

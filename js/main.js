@@ -8,7 +8,7 @@ import { buildTrees } from './world/trees.js';
 import { buildLandmarks } from './world/landmarks.js';
 import { buildProps } from './world/props.js';
 import { initDaycycle, updateDaycycle, setSunShadows, setShadowSize } from './systems/daycycle.js';
-import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput } from './systems/player.js';
+import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput, playerTrunkContact } from './systems/player.js';
 import { buildHumans, updateHumans } from './systems/humans.js';
 import { initFood, updateFood, nearestFoodAction, buryAction } from './systems/food.js';
 import { buildDogs, updateDogs, biteDogs, nearestDogThreatDist } from './systems/dogs.js';
@@ -481,6 +481,10 @@ if (qaLocal) {
       p.pos.set(x,visibleGroundHeight(x,z),z);p.vel.set(0,0,0);
       p.grounded=true;p.climbing=null;p.climbRegrab=0;
       p.yaw=yaw;p.pitch=0;syncPlayerCamera(camera);
+    },
+    hollowClimbTarget: () => {
+      const tree = S.trees.find(t => t.hollow);
+      return { x: tree.x, z: tree.z, canopyY: tree.canopyY, contact: playerTrunkContact(tree) };
     },
     traceTerrainWalk: (steps = 540) => {
       if (!S.started||S.paused||S.relocating) throw new Error('not playing');
@@ -1002,9 +1006,9 @@ if (qaLocal) {
         grounded:p.grounded,yaw:p.yaw,pitch:p.pitch,climbAngle:p.climbAngle,
         climbRegrab:p.climbRegrab,moving:p.moving,sprinting:p.sprinting};
       clearPlayerInput();
-      const tree={x:3000,z:3000,r:.4,gy:0,canopyY:8,trunkTop:8.3};
+      const tree={x:3000,z:3000,trunkRadius:.4,gy:0,canopyY:8,trunkTop:8.3};
       try {
-        p.pos.set(tree.x,7.4,tree.z+.7);
+        p.pos.set(tree.x,7.4,tree.z+.62);
         p.vel.set(0,0,0);
         p.climbing=tree;p.climbAngle=0;p.grounded=false;
         updatePlayer(1/90,camera);
