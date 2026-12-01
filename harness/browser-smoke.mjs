@@ -794,8 +794,8 @@ async function checkGameplay() {
     });
     await page.keyboard.up('w');
     assert.ok(movement < .03,'a movement press during the fade must not move the squirrel after landing');
-    results.push({title,status:'PASS',routes:'walk/jump/pause + four destinations + five lawn paths + three elevated supports + relocation'});
-    await page.screenshot({path:out+'/'+title+'.png'});
+    await page.screenshot({path:out+'/'+title+'.png',animations:'disabled',timeout:60000});
+    results.push({title,status:'PASS',routes:'walk/jump/pause + destinations + terrain + Hollow climb + relocation'});
     console.log(title+': PASS walk, jump, pause, burrow and destination return routes');
   } catch(e) {
     faults.push(title+': '+(e.stack||e));
