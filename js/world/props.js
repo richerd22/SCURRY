@@ -4,15 +4,15 @@
 
 import * as THREE from 'three';
 import { S } from '../state.js';
-import { groundHeight } from './world.js';
+import { groundHeight, visibleGroundHeight } from './world.js';
 import { plankTex, glowTex } from './textures.js';
 import { loadModel, fitHeight } from '../systems/models.js';
+import { registerSeat } from '../systems/seating.js';
+import { seatPoint, seatSegment } from '../systems/seating-rules.js';
 
 const iron = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.6, metalness: 0.5 });
 const slat = new THREE.MeshStandardMaterial({ map: plankTex(), roughness: 1 });
 const canMat = new THREE.MeshStandardMaterial({ color: 0x2c4632, roughness: 0.7, metalness: 0.3 });
-
-export const BENCH_SPOTS = [];   // {x, z, rotY, gy} for humans.js to seat people
 
 const BENCHES = [
   // [x, z, rotY] - facing paths / views
@@ -26,6 +26,7 @@ const BENCHES = [
 
 export function buildProps(scene) {
   buildBenches(scene);
+  buildChairs(scene);
   buildLamps(scene);
   buildTrashCans(scene);
   buildBlankets(scene);
@@ -34,15 +35,16 @@ export function buildProps(scene) {
 
 const benchGroups = [];
 function buildBenches(scene) {
-  const seatGeo = new THREE.BoxGeometry(2.1, 0.09, 0.5);
-  const backGeo = new THREE.BoxGeometry(2.1, 0.5, 0.08);
+  const seatGeo = new THREE.BoxGeometry(2.42, 0.09, 0.60);
+  const backGeo = new THREE.BoxGeometry(2.46, 0.635, 0.08);
   const legGeo = new THREE.BoxGeometry(0.12, 0.5, 0.55);
-  for (const [x, z, rotY] of BENCHES) {
+  const venues = new Set([0, 4, 6, 15, 19]);
+  for (const [i, [x, z, rotY]] of BENCHES.entries()) {
     const gy = groundHeight(x, z);
     const g = new THREE.Group();
     const parts = [];
-    const seat = new THREE.Mesh(seatGeo, slat); seat.position.y = 0.5; seat.castShadow = true; g.add(seat); parts.push(seat);
-    const back = new THREE.Mesh(backGeo, slat); back.position.set(0, 0.85, -0.26); back.rotation.x = -0.15; g.add(back); parts.push(back);
+    const seat = new THREE.Mesh(seatGeo, slat); seat.position.set(0, 0.5, 0.017); seat.castShadow = true; g.add(seat); parts.push(seat);
+    const back = new THREE.Mesh(backGeo, slat); back.position.set(0, 0.8625, -0.41); g.add(back); parts.push(back);
     for (const sx of [-0.9, 0.9]) {
       const leg = new THREE.Mesh(legGeo, iron); leg.position.set(sx, 0.25, 0); g.add(leg); parts.push(leg);
     }
@@ -50,16 +52,12 @@ function buildBenches(scene) {
     g.rotation.y = rotY;
     scene.add(g);
     benchGroups.push({ g, parts });
-    BENCH_SPOTS.push({ x, z, rotY, gy });
-    S.solids.push({ x, z, r: 0.8, minY: gy - 0.1, maxY: gy + 0.545 });
-    // The CC0 seat is 2.49m long: three overlapping support discs cover
-    // its actual orientation instead of only the centre of the bench.
-    for (const along of [-0.69, 0, 0.69]) {
-      S.platforms.push({
-        x: x + Math.cos(rotY) * along, z: z - Math.sin(rotY) * along,
-        r: 0.52, y: gy + 0.545,
-      });
-    }
+    const center = { x, z, rotY };
+    const slot = registerSeat({ ...seatPoint(center, .017), y: gy + .545, rotY, kind: 'bench',
+      venue: venues.has(i) ? 'bench-' + i : null });
+    addFurnitureSurface(slot, 2.42, .60, gy + .455);
+    const rail = registerSeat({ ...seatPoint(center, -.41), y: gy + 1.18, rotY, kind: 'backrest' });
+    addFurnitureSurface(rail, 2.46, .08, gy + .545);
   }
   swapBenches();
 }
@@ -67,12 +65,12 @@ function buildBenches(scene) {
 // CC0 Bench (Quaternius) replaces the procedural slat benches where it loads
 // cleanly. The shipped Bench.glb is baked Y-up in metres, origin at ground
 // centre, seat slats topping out at 0.1444/0.1468 local. A uniform scale of
-// 0.545/0.1456 lands the seat plane on gy+0.545 - the height humans.js
-// seatOnBench is built around - at the cost of footprint: 2.49 m long,
+// 0.545/0.1456 lands the seat plane on its registered height, gy+0.545,
+// at the cost of footprint: 2.49 m long,
 // 1.18 m tall, 0.91 m deep vs the procedural 2.1/1.10/~0.58 (a long park
 // bench, not a distortion; proportions stay the model's own). The model's
 // backrest stands on its local +Z while ours is on -Z, so the visual turns
-// PI inside the group; group transforms, BENCH_SPOTS and solids are untouched.
+// PI inside the group; group transforms and seat supports are untouched.
 const BENCH_MODEL_SCALE = 0.545 / 0.1456;
 function swapBenches() {
   loadModel('assets/models/Bench.glb').then((tpl) => {
@@ -86,6 +84,53 @@ function swapBenches() {
       g.add(m);
     }
   }).catch(() => { /* procedural benches stay */ });
+}
+
+function addFurnitureSurface(slot, width, depth, bottom) {
+  const surface = seatSegment(slot, width, depth);
+  S.platformSegments.push(surface);
+  S.walls.push({ ...surface, minY: bottom, maxY: slot.y });
+}
+
+function buildChairs(scene) {
+  const clusters = [
+    { venue: 'frog-pond', x: 83, z: -4.2, rotY: .47 },
+    { venue: 'garden-chairs', x: -84, z: 38, rotY: -1.25 },
+  ];
+  const poses = clusters.flatMap(({ venue, x, z, rotY }) =>
+    [-1.45, 0, 1.45].map((side, i) => {
+      const point = seatPoint({ x, z, rotY }, i === 1 ? .28 : 0, side);
+      return { ...point, rotY: rotY + (1 - i) * .23, venue, gy: visibleGroundHeight(point.x, point.z) };
+    }));
+  const green = new THREE.MeshStandardMaterial({ color: 0x477555, roughness: .67, metalness: .28 });
+  const dummy = new THREE.Object3D();
+  for (const [w, h, d, positions] of [
+    [.53, .055, .49, [[0, .4475, 0]]],
+    [.035, .52, .035, [[-.22, .22, .20], [.22, .22, .20], [-.22, .22, -.22], [.22, .22, -.22]]],
+    [.035, .46, .045, [[-.22, .69, -.22], [.22, .69, -.22]]],
+    [.48, .09, .045, [[0, .70, -.22], [0, .835, -.22]]],
+  ]) {
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(w, h, d), green, poses.length * positions.length);
+    let i = 0;
+    for (const chair of poses) for (const [side, y, forward] of positions) {
+      const { x, z } = seatPoint(chair, forward, side);
+      dummy.position.set(x, chair.gy + y, z);
+      dummy.rotation.y = chair.rotY;
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i++, dummy.matrix);
+    }
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+  for (const { x, z, rotY, gy, venue } of poses) {
+    const slot = registerSeat({ x, z, rotY, y: gy + .475, kind: 'chair', venue });
+    addFurnitureSurface(slot, .53, .49, gy + .42);
+    const rail = registerSeat({ ...seatPoint(slot, -.22), rotY, y: gy + .88, kind: 'backrest' });
+    addFurnitureSurface(rail, .48, .045, gy + .475);
+    for (const side of [-.22, .22]) for (const front of [-.22, .20]) {
+      S.solids.push({ ...seatPoint(slot, front, side), r: .025, minY: gy, maxY: slot.y });
+    }
+  }
 }
 
 function buildLamps(scene) {
@@ -192,8 +237,13 @@ function buildBlankets(scene) {
     g.add(basket);
     g.position.set(x, gy, z);
     scene.add(g);
+    const seats = [-1, 1].map(side => {
+      const dx = side * 1.1, dz = side < 0 ? -.7 : .6;
+      return registerSeat({ x: x + dx, y: gy + cloth.position.y, z: z + dz,
+        rotY: Math.atan2(-dx, -dz), kind: 'blanket' });
+    });
     S.blankets.push({
-      x, z, gy, index: i, mesh:g,
+      x, z, gy, index: i, mesh:g, seats,
       lookingAway: false, gazeTimer: 2 + Math.random() * 4,
       foodTaken: false,
     });

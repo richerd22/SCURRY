@@ -6,7 +6,8 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight, visibleGroundHeight, PATHS } from '../world/world.js';
-import { BENCH_SPOTS } from '../world/props.js';
+import { buildSeating, updateSeating } from './seating.js';
+import { claimSeat, releaseSeat, seatedOriginY } from './seating-rules.js';
 import { spawnFood, tossFood } from './food.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
@@ -33,20 +34,52 @@ function registerActor(group) {
   actors.push(a);
   return a;
 }
-function playActorClip(a, name) {
+function playActorClip(a, name, start = 0, once = false) {
   if (!a.actions) return;
   const next = a.actions[name];
   if (!next || a.currentAction === next) return;
   if (a.currentAction) a.currentAction.fadeOut(0.25);
-  next.reset().fadeIn(0.25).play();
+  next.reset();
+  if (once) {
+    next.setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = true;
+  }
+  next.time = start;
+  next.fadeIn(0.25).play();
   a.currentAction = next;
 }
 function applyActorClip(a) {
   if (!a.mixer) return;
   if (a.role === 'walk') playActorClip(a, 'Walk');
-  else if (a.role === 'sit' || a.role === 'groundsit') playActorClip(a, 'Sitting');
+  else if (a.role === 'seating' || a.role === 'sit') playActorClip(a, 'Sitting', a.role === 'sit' ? .60 : 0, true);
+  else if (a.role === 'rising') playActorClip(a, 'Standing', 0, true);
   else if (a.role === 'ranger') playActorClip(a, S.ranger && S.ranger.state === 'chase' ? 'Run' : 'Walk');
   else playActorClip(a, 'Idle');
+}
+
+function poseBlanketOwner(a, model) {
+  const action = a.actions.Sitting;
+  if (action) {
+    action.play();
+    action.time = .7;
+    a.mixer.update(0);
+    action.paused = true;
+    const up = new THREE.Vector3(0, 1, 0);
+    const parent = new THREE.Quaternion(), world = new THREE.Quaternion();
+    const thigh = new THREE.Vector3(), shin = new THREE.Vector3();
+    for (const side of ['L', 'R']) {
+      const leg = model.getObjectByName('LowerLeg' + side) || model.getObjectByName('LowerLeg.' + side);
+      if (!leg) continue;
+      leg.parent.getWorldQuaternion(parent);
+      leg.getWorldQuaternion(world);
+      thigh.copy(up).applyQuaternion(parent).setY(0).normalize();
+      shin.copy(up).applyQuaternion(world);
+      world.premultiply(new THREE.Quaternion().setFromUnitVectors(shin, thigh));
+      leg.quaternion.copy(parent.invert().multiply(world));
+    }
+  }
+  const g = a.group;
+  g.position.y = seatedOriginY(g.userData.blanketSeat, g.scale.y, true);
 }
 // Load the Man template once, then swap every registered actor's body.
 let manStarted = false;
@@ -68,15 +101,13 @@ function ensureManLoading() {
       a.group.add(m);
       a.mixer = new THREE.AnimationMixer(m);
       a.actions = {};
-      for (const name of ['Walk', 'Run', 'Idle', 'Sitting']) {
+      for (const name of ['Walk', 'Run', 'Idle', 'Sitting', 'Standing']) {
         const clip = findClip(tpl.animations, name);
         if (clip) a.actions[name] = a.mixer.clipAction(clip);
       }
       a.model = true;
-      if (a.role === 'groundsit' && a.group.userData.groundY !== undefined) {
-        a.group.position.y = a.group.userData.groundY - 0.04;
-      }
-      applyActorClip(a);
+      if (a.group.userData.blanketSeat) poseBlanketOwner(a, m);
+      else applyActorClip(a);
     }
   }).catch(() => { /* procedural humans stay */ });
 }
@@ -101,23 +132,29 @@ export function makeHuman(scale = 1) {
   hair.position.y = 1.69;
   g.add(legL, legR, torso, armL, armR, head, hair);
   g.scale.setScalar(scale);
-  g.userData.parts = { legL, legR, armL, armR, torso, head };
+  g.userData.parts = { legL, legR, armL, armR, torso, head, hair };
   registerActor(g);
   ensureManLoading();
   return g;
 }
 
-function seatOnBench(h, spot) {
+function setSeatPose(h, role, stride = 0) {
+  const a = h.userData.actor;
+  if (a.role !== role) setActorRole(h, role);
+  if (a.model) return;
   const p = h.userData.parts;
-  // sit: thighs forward, shins down - approximate with rotated legs + lowered body
-  h.position.set(spot.x, spot.gy + 0.06, spot.z);
-  h.rotation.y = spot.rotY;
-  p.legL.rotation.x = -1.5; p.legR.rotation.x = -1.5;
-  p.legL.position.set(-0.11, 0.52, 0.3); p.legR.position.set(0.11, 0.52, 0.3);
-  p.torso.position.y = 0.78;
-  p.armL.position.y = 0.8; p.armR.position.y = 0.8;
-  p.head.position.y = 1.3;
-  h.userData.seated = true;
+  const sitting = role === 'sit' || role === 'seating';
+  const swing = Math.sin(stride) * .5;
+  p.legL.rotation.x = sitting ? -1.5 : swing;
+  p.legR.rotation.x = sitting ? -1.5 : -swing;
+  p.armL.rotation.x = -swing * .7;
+  p.armR.rotation.x = swing * .7;
+  p.legL.position.set(-0.11, sitting ? .52 : .4, sitting ? .3 : 0);
+  p.legR.position.set(0.11, sitting ? .52 : .4, sitting ? .3 : 0);
+  p.torso.position.y = sitting ? .78 : 1.12;
+  p.armL.position.y = p.armR.position.y = sitting ? .8 : 1.12;
+  p.head.position.y = sitting ? 1.3 : 1.66;
+  p.hair.position.y = sitting ? 1.33 : 1.69;
 }
 
 const wanderers = [];
@@ -133,24 +170,7 @@ function registerHumanActor(mesh, x, z, r=.34) {
 
 export function buildHumans(scene) {
   S.humanActors=humanActors;
-  // bench sitters - the beg targets
-  const sitterBenches = [0, 2, 4, 6, 9, 12, 15, 17, 19, 21];
-  for (const bi of sitterBenches) {
-    const spot = BENCH_SPOTS[bi];
-    if (!spot) continue;
-    const h = makeHuman(0.95 + Math.random() * 0.12);
-    seatOnBench(h, spot);
-    setActorRole(h, 'sit');
-    scene.add(h);
-    const sitter = { mesh: h, x: spot.x, z: spot.z, cooldown: 0, phase: Math.random() * 9 };
-    S.benchSitters.push(sitter);
-    sitter.presence=registerHumanActor(h,spot.x,spot.z,.31);
-    S.interactables.push({
-      x: spot.x, z: spot.z, y: spot.gy, r: 2.4,
-      label: () => !sitter.mesh.visible || sitter.cooldown > 0 ? null : 'E - beg',
-      action: () => startBeg(sitter),
-    });
-  }
+  buildSeating(scene, { makeHuman, setPose: setSeatPose, registerHumanActor, startBeg });
   // wanderers on the path network
   const loopIdx = CIVILIAN_PATH_INDICES; // proven dry at every 35cm; never cross Frog Pond
   for (let i = 0; i < 9; i++) {
@@ -181,19 +201,16 @@ export function buildHumans(scene) {
   }
   // blanket owners
   for (const b of S.blankets) {
-    for (let k = 0; k < 2; k++) {
+    for (const [k, slot] of b.seats.entries()) {
       const h = makeHuman(0.95);
-      h.userData.groundY = b.gy;
-      setActorRole(h, 'groundsit');
-      const ox = b.x + (k ? 1 : -1) * 1.1, oz = b.z + (k ? 0.6 : -0.7);
-      h.position.set(ox, b.gy - 0.42, oz);
-      h.rotation.y = Math.atan2(b.x - ox, b.z - oz);
-      const p = h.userData.parts;
-      p.legL.rotation.x = -1.4; p.legR.rotation.x = -1.4;
-      p.legL.position.set(-0.11, 0.45, 0.25); p.legR.position.set(0.11, 0.45, 0.25);
+      h.userData.blanketSeat = slot;
+      h.position.set(slot.x, seatedOriginY(slot, h.scale.y, false), slot.z);
+      h.rotation.y = slot.rotY;
+      setSeatPose(h, 'sit');
       scene.add(h);
-      registerHumanActor(h,ox,oz,.34);
-      b['owner' + k] = h;
+      const owner = registerHumanActor(h, slot.x, slot.z, .34);
+      owner.stage = 'sitting';
+      b['owner' + k] = owner;
     }
   }
   // pretzel vendor
@@ -210,7 +227,7 @@ export function buildHumans(scene) {
       label: () => !vendor.mesh.visible || vendor.cooldown > 0 ? null : 'E - beg (vendor)',
       action: () => startBeg(vendor),
     });
-    S.benchSitters.push(vendor);
+    S.vendor = vendor;
     vendor.presence=registerHumanActor(v,vendor.x,vendor.z,.34);
   }
   // One late-shift park worker, not nine tourists picnicking at 3 AM.
@@ -232,7 +249,9 @@ function startBeg(sitter) {
   P.begging = 1.25;
   sitter.cooldown = 26;
   sfx.squeak();
-  pendingTosses.push({ timer: 1.25, from: new THREE.Vector3(sitter.x, 1.2, sitter.z), type: sitter.vendor ? 'pretzel' : null });
+  const y = sitter.slot ? sitter.slot.y + .45 : 1.2;
+  const type = sitter.vendor ? 'pretzel' : sitter.slot ? 'peanut' : null;
+  pendingTosses.push({ timer: 1.25, from: new THREE.Vector3(sitter.x, y, sitter.z), type });
 }
 
 export function updateHumans(dt) {
@@ -250,15 +269,16 @@ export function updateHumans(dt) {
   }
   // sourced-model actors: advance mixers, keep the ranger's clip honest
   for (const a of actors) {
-    if (!a.mixer) continue;
+    if (!a.mixer || a.group.userData.blanketSeat) continue;
     if (a.role === 'ranger') applyActorClip(a);
     a.mixer.update(dt);
   }
-  for (let j=0;j<S.benchSitters.length;j++) {
-    const s=S.benchSitters[j];
-    s.mesh.visible=s.vendor?shift.vendor:actorVisible(j,10,shift.sitters);
-    if (s.cooldown > 0) s.cooldown -= dt;
-    s.mesh.rotation.z = Math.sin(now * 0.8 + s.phase) * 0.02;
+  updateSeating(dt, shift.sitters);
+  if (S.vendor) {
+    const v = S.vendor;
+    v.mesh.visible = shift.vendor;
+    if (v.cooldown > 0) v.cooldown -= dt;
+    v.mesh.rotation.z = Math.sin(now * 0.8 + v.phase) * 0.02;
   }
   for (let wi=0;wi<wanderers.length;wi++) {
     const w=wanderers[wi];
@@ -318,16 +338,20 @@ export function updateHumans(dt) {
   // Picnics close overnight as a whole, including their food prompts.
   for (const b of S.blankets) {
     if(b.mesh)b.mesh.visible=shift.picnics;
-    if(b.owner0)b.owner0.visible=shift.picnics;
-    if(b.owner1)b.owner1.visible=shift.picnics;
+    for (const [i, slot] of b.seats.entries()) {
+      const owner = b['owner' + i];
+      owner.mesh.visible = shift.picnics;
+      if (shift.picnics && !slot.occupant) claimSeat(slot, owner);
+      else if (!shift.picnics && slot.occupant) releaseSeat(slot, owner);
+    }
     b.gazeTimer -= dt;
     if (b.gazeTimer <= 0) {
       b.lookingAway = !b.lookingAway && Math.random() < 0.75 ? true : (Math.random() < 0.5);
       b.lookingAway = Math.random() < 0.55;
       b.gazeTimer = 2.5 + Math.random() * 4.5;
       const lookRot = b.lookingAway ? 1.9 : 0;
-      if (b.owner0) b.owner0.rotation.y += lookRot * 0.4;
-      if (b.owner1) b.owner1.rotation.y -= lookRot * 0.4;
+      b.owner0.mesh.rotation.y = b.seats[0].rotY + lookRot * .4;
+      b.owner1.mesh.rotation.y = b.seats[1].rotY - lookRot * .4;
     }
   }
   // resolve beg tosses
