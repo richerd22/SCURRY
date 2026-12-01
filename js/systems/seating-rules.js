@@ -22,6 +22,12 @@ export function releaseSeat(slot, occupant) {
   return true;
 }
 
+export function seatVenueRank(venue) {
+  let hash = 2166136261;
+  for (let i = 0; i < venue.length; i++) hash = Math.imul(hash ^ venue.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
+
 export function seatedOriginY(slot, scale, rigged) {
   const hips = slot.kind === 'blanket' ? (rigged ? .44 : .49) : (rigged ? .40 : .485);
   return slot.y - scale * hips;

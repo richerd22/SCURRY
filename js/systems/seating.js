@@ -2,7 +2,7 @@ import { S } from '../state.js';
 import { visibleGroundHeight } from '../world/world.js';
 import { toast } from '../ui/hud.js';
 import { actorVisible } from './park-shifts.js';
-import { claimSeat, createSeatRegistry, releaseSeat, seatedOrigin, seatedOriginY, seatPoint } from './seating-rules.js';
+import { claimSeat, createSeatRegistry, releaseSeat, seatedOrigin, seatedOriginY, seatPoint, seatVenueRank } from './seating-rules.js';
 
 const registry = createSeatRegistry();
 export const seatSlots = registry.slots;
@@ -70,6 +70,8 @@ export function buildSeating(scene, { makeHuman, setPose, setLook, registerHuman
     visitors.push({ choices, mesh, presence, setPose, setLook, slot: null, stage: 'away',
       timer: i % 3 * .2, next: 0, cooldown: 0, look: 0, i });
   }
+  visitors.slice().sort((a, b) => seatVenueRank(a.choices[0].venue) - seatVenueRank(b.choices[0].venue))
+    .forEach((visitor, rank) => { visitor.attendanceRank = rank; });
 }
 
 function place(a, point, y, facing) {
@@ -123,7 +125,7 @@ export function updateSeating(dt, density) {
   const p = S.player;
   const playerNearSeats = atPark(p);
   for (const a of visitors) {
-    const active = actorVisible(a.i, visitors.length, density);
+    const active = actorVisible(a.attendanceRank, visitors.length, density);
     const tableau = S.debugShot && active;
     a.cooldown = Math.max(0, a.cooldown - dt);
     if (!active && a.slot?.occupant === a) {

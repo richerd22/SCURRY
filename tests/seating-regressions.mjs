@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { claimSeat, createSeatRegistry, releaseSeat, seatedOrigin, seatedOriginY, seatPoint, seatSupport } from '../js/systems/seating-rules.js';
+import { claimSeat, createSeatRegistry, releaseSeat, seatedOrigin, seatedOriginY, seatPoint, seatSupport, seatVenueRank } from '../js/systems/seating-rules.js';
 import { createSurfaceIndex, walkSurface } from '../js/systems/collision.js';
+import { actorVisible, parkShift } from '../js/systems/park-shifts.js';
+
+test('the dusk shift keeps some late-registered venues without growing the crowd', () => {
+  const venues = ['state-house-steps', 'soldiers-and-sailors-steps', 'brewer-fountain',
+    'bench-0', 'bench-4', 'bench-6', 'bench-15', 'bench-19', 'frog-pond', 'garden-chairs'];
+  const activeAtDusk = order => [...order].sort((a, b) => seatVenueRank(a) - seatVenueRank(b))
+    .filter((_, rank) => actorVisible(rank, order.length, parkShift(18.5).sitters));
+  const active = activeAtDusk(venues);
+  assert.equal(active.length, 6);
+  assert.ok(active.includes('garden-chairs'));
+  assert.deepEqual(activeAtDusk(venues.reverse()), active);
+});
 
 test('registry assigns stable slots and only their owner can release them', () => {
   const { slots, add } = createSeatRegistry();
