@@ -513,6 +513,21 @@ async function checkGameplay() {
       'daytime must restore real park actors: '+JSON.stringify(noon));
     assert.equal(noon.nightWorker,false);
 
+    const blanketFloorsMatch = await page.evaluate(async () => {
+      const { S } = await import('/js/state.js');
+      const { playerGroundHeight, surfaceAt } = await import('/js/systems/player.js');
+      const { Vector3 } = await import('three');
+      return S.blankets.every(b => {
+        const cloth = b.mesh.children[0];
+        const { width, height } = cloth.geometry.parameters;
+        return [-1, 1].every(i => [-1, 1].every(j => {
+          const p = cloth.localToWorld(new Vector3(i * (width / 2 - .01), j * (height / 2 - .01), 0));
+          return Math.abs(surfaceAt(p.x, p.z, playerGroundHeight(p.x, p.z), .08) - p.y) < 1e-6;
+        }));
+      });
+    });
+    assert.equal(blanketFloorsMatch, true, 'walking support must reach every visible picnic cloth corner');
+
     const seated = await page.evaluate(() => window.__scurryQA.seats().filter(s => s.stage === 'sitting'));
     for (const kind of ['bench', 'chair', 'rim', 'step'])
       assert.ok(seated.some(s => s.kind === kind), 'visitors must use ' + kind + ' seats');

@@ -221,7 +221,7 @@ function buildTrashCans(scene) {
 const BLANKETS = [
   // [x, z, color] on the open lawns
   [22, 56, 0xb84a4a], [36, 30, 0x4a6eb8], [-2, 66, 0xd9c84a],
-  [168, 8, 0x7ab84a], [188, -52, 0xb87ab8], [-108, 66, 0xd97f3b],
+  [168, 8, 0x7ab84a], [188, -47, 0xb87ab8], [-108, 66, 0xd97f3b],
 ];
 function buildBlankets(scene) {
   BLANKETS.forEach(([x, z, color], i) => {
