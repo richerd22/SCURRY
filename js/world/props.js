@@ -187,9 +187,9 @@ function buildLamps(scene) {
     sprite.scale.set(3.2, 3.2, 1);
     sprite.position.y = LANTERN_Y;
     g.add(sprite);
-    // Only every fourth post also lights nearby objects with a real PointLight.
+    // The baked pools light every path; a few real lights pick out nearby objects.
     let light = null;
-    if (lampIndex++ % 4 === 0) {
+    if (lampIndex++ % 8 === 0) {
       light = new THREE.PointLight(0xffb45e, 0, 17, 1.6);
       light.position.y = LANTERN_Y;
       g.add(light);
