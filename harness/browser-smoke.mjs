@@ -24,7 +24,8 @@ const browser = await chromium.launch({
 });
 async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false) {
   const context = await browser.newContext({
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1024, height: 720 },
+    viewport: mobile ? { width: 390, height: 844 } :
+      pose === 'seat-chairs' ? { width: 800, height: 560 } : { width: 1024, height: 720 },
     deviceScaleFactor: 1,
     isMobile: mobile,
     hasTouch: mobile,
@@ -185,6 +186,14 @@ async function checkGameplay() {
     assert.equal(response?.status(),200);
     await page.waitForFunction(() => !!window.__scurryQA && !!window.__scurryQA.state().pos,
       null,{timeout:120000});
+    const seatConflicts = await page.evaluate(async () => {
+      const { S } = await import('/js/state.js');
+      const { seatSlots } = await import('/js/systems/seating.js');
+      const { seatPlacementConflicts } = await import('/js/systems/seat-placement.js');
+      return seatPlacementConflicts(seatSlots, { circles: S.solids, boxes: S.solidBoxes, walls: S.walls,
+        burrows: S.interactables.filter(item => item.burrowEntrance) });
+    });
+    assert.deepEqual(seatConflicts, [], 'registered seat footprints must stay clear of park obstacles');
     assert.equal((await get()).started,false,'title should not auto-play');
     assert.equal(largeHoodRequests.length,0,
       'Common-only entry eagerly downloaded Fenway neighborhood before portal');
@@ -418,7 +427,11 @@ async function checkGameplay() {
       await page.keyboard.press('e');
       await page.waitForFunction(() => window.__scurryQA.state().inBurrow,null,{timeout:10000});
       assert.match(await choose(entry), /run/i);
-      await page.keyboard.press('e');
+      const asset = flag==='inFenway' ? 'fenway-neighborhood.glb' :
+        flag==='inGarden' ? 'garden.glb' : null;
+      const arrivalAsset = asset && page.waitForRequest('**/assets/models/'+asset,{timeout:30000});
+      if (arrivalAsset) await Promise.all([arrivalAsset,page.keyboard.press('e')]);
+      else await page.keyboard.press('e');
       await page.waitForFunction(flag => window.__scurryQA.state()[flag],flag,{timeout:10000});
       if(flag==='inFenway'){
         assert.equal(largeHoodRequests.length,1,
@@ -486,14 +499,90 @@ async function checkGameplay() {
     assert.equal(night.dogs,0,'3 AM off-leash dog pack should be sleeping');
     assert.equal(night.nightWorker,true,'night-shift staff should be nearby');
     await page.evaluate(()=>window.__scurryQA.setTime(12));
+    await page.waitForFunction(()=>window.__scurryQA.seats().some(s=>s.stage==='approach'),
+      null,{timeout:12000,polling:50});
     await page.waitForFunction(()=>{
       const p=window.__scurryQA.population();
-      return p.picnics>=4&&p.bench>=9&&p.dogs>=4&&!p.nightWorker;
-    },null,{timeout:30000,polling:100});
+      const seats=window.__scurryQA.seats().filter(s=>s.stage==='sitting');
+      return p.picnics>=4&&p.bench>=9&&p.dogs>=4&&!p.nightWorker &&
+        ['garden-chairs','brewer-fountain','state-house-steps','soldiers-and-sailors-steps']
+          .every(venue=>seats.some(s=>s.venue===venue));
+    },null,{timeout:90000,polling:100});
     const noon=await page.evaluate(()=>window.__scurryQA.population());
     assert.ok(noon.picnics>=4 && noon.bench>=9 && noon.dogs>=4,
       'daytime must restore real park actors: '+JSON.stringify(noon));
     assert.equal(noon.nightWorker,false);
+
+    const blanketFloorsMatch = await page.evaluate(async () => {
+      const { S } = await import('/js/state.js');
+      const { playerGroundHeight, surfaceAt } = await import('/js/systems/player.js');
+      const { Vector3 } = await import('three');
+      return S.blankets.every(b => {
+        const cloth = b.mesh.children[0];
+        const { width, height } = cloth.geometry.parameters;
+        return [-1, 1].every(i => [-1, 1].every(j => {
+          const p = cloth.localToWorld(new Vector3(i * (width / 2 - .01), j * (height / 2 - .01), 0));
+          return Math.abs(surfaceAt(p.x, p.z, playerGroundHeight(p.x, p.z), .08) - p.y) < 1e-6;
+        }));
+      });
+    });
+    assert.equal(blanketFloorsMatch, true, 'walking support must reach every visible picnic cloth corner');
+
+    const seated = await page.evaluate(() => window.__scurryQA.seats().filter(s => s.stage === 'sitting'));
+    for (const kind of ['bench', 'chair', 'rim', 'step'])
+      assert.ok(seated.some(s => s.kind === kind), 'visitors must use ' + kind + ' seats');
+    const hips = await page.evaluate(async () => {
+      const { seatSlots } = await import('/js/systems/seating.js');
+      const { Vector3 } = await import('three');
+      return seatSlots.filter(s => seatedVisitor(s)).map(s => {
+        const mesh = s.occupant.mesh;
+        const joint = name => (mesh.getObjectByName(name + 'L') || mesh.getObjectByName(name + '.L'))
+          .getWorldPosition(new Vector3());
+        const hip = joint('UpperLeg');
+        const knee = joint('LowerLeg');
+        const right = mesh.getObjectByName('UpperLegR') || mesh.getObjectByName('UpperLeg.R');
+        hip.lerp(right.getWorldPosition(new Vector3()), .5);
+        const forwardX = Math.sin(s.rotY), forwardZ = Math.cos(s.rotY);
+        const dx = hip.x - s.x, dz = hip.z - s.z;
+        return { kind: s.kind, side: dx * forwardZ - dz * forwardX, depth: dx * forwardX + dz * forwardZ,
+          heading: Math.cos(mesh.rotation.y - s.rotY),
+          kneeForward: (knee.x - hip.x) * forwardX + (knee.z - hip.z) * forwardZ };
+      });
+      function seatedVisitor(s) {
+        return s.kind !== 'blanket' && s.occupant?.stage === 'sitting' && s.occupant.mesh.userData.actor.model;
+      }
+    });
+    for (const [kind, halfDepth] of [['bench', .30], ['chair', .245], ['rim', .17], ['step', .26]]) {
+      const poses = hips.filter(h => h.kind === kind);
+      assert.ok(poses.length, 'missing rigged ' + kind + ' sitter');
+      for (const h of poses) {
+        assert.ok(Math.abs(h.side) < .25 && Math.abs(h.depth) < halfDepth, JSON.stringify(h));
+        assert.ok(h.heading > .999 && h.kneeForward > .20, JSON.stringify(h));
+        if (kind === 'chair') assert.ok(Math.abs(h.depth) < .06, JSON.stringify(h));
+      }
+    }
+    const sitter = seated.find(s=>s.venue==='garden-chairs');
+    await page.evaluate(s => window.__scurryQA.placeOnTerrain(
+      s.x + Math.sin(s.rotY) * .85, s.z + Math.cos(s.rotY) * .85, s.rotY), sitter);
+    await page.waitForFunction(()=>/beg from sitter/.test(window.__scurryQA.state().prompt || ''));
+    await page.keyboard.press('e');
+    await page.waitForFunction(()=>window.__scurryQA.state().begging > 0);
+    await page.waitForFunction(()=>window.__scurryQA.state().begging <= 0,null,{timeout:90000});
+    await page.evaluate(s=>window.__scurryQA.place(s.x,s.y,s.z), sitter);
+    await page.waitForFunction(id=>!window.__scurryQA.seats()[id].stage, sitter.id,{timeout:60000});
+
+    const backrest = await page.evaluate(()=>window.__scurryQA.seats().find(s=>s.kind==='backrest' && s.x > 69 && s.x < 71));
+    await page.evaluate(s=>window.__scurryQA.place(s.x,s.y,s.z), backrest);
+    await page.waitForFunction(()=>/perch on backrest/.test(window.__scurryQA.state().prompt || ''));
+    await page.keyboard.press('e');
+    await page.waitForFunction(s=>window.__scurryQA.state().perch===s.id, backrest);
+    await page.keyboard.down('Space');
+    try {
+      await page.waitForFunction(s=>window.__scurryQA.state().pos.y>s.y+.2 &&
+        window.__scurryQA.state().perch===null, backrest);
+    } finally { await page.keyboard.up('Space'); }
+    await page.waitForFunction(s=>window.__scurryQA.state().grounded &&
+      Math.abs(window.__scurryQA.state().pos.y-s.y)<.03, backrest,{timeout:60000});
 
     // Real-keyboard MBTA flow: enter Park Street from the Common, inspect
     // separate subway realm, hide under bench and meet a harmless staff
@@ -884,6 +973,18 @@ async function checkTouchGameplay() {
     await page.locator('#btn-bury').tap();
     await page.waitForFunction(() => document.getElementById('pantry-meter').value === 1 &&
       document.getElementById('first-forage').hidden);
+    const beforeChair = await get();
+    const chair = await page.evaluate(()=>{
+      const s=window.__scurryQA.seats().find(s=>s.kind==='chair'&&!s.stage);
+      window.__scurryQA.place(s.x,s.y,s.z);
+      return s;
+    });
+    await page.waitForFunction(()=>/perch on seat/.test(window.__scurryQA.state().prompt || ''));
+    await page.locator('#btn-act').tap();
+    await page.waitForFunction(id=>window.__scurryQA.state().perch===id,chair.id);
+    await page.locator('#btn-act').tap();
+    await page.waitForFunction(()=>window.__scurryQA.state().perch===null);
+    await page.evaluate(({pos,yaw}) => window.__scurryQA.place(pos.x,pos.y,pos.z,yaw),beforeChair);
     await page.locator('#pause-game').tap();
     assert.equal((await get()).paused,true,'touch has an explicit pause control');
     await page.locator('#resume-game').tap();
@@ -1181,6 +1282,8 @@ try {
   if (suite==='all'||suite==='visuals') {
     await checkScene('spawn');
     await checkScene('garden');
+    await checkScene('bench',false,1.7);
+    await checkScene('seat-chairs',false,1.7);
     await checkScene('tdgarden');
     await checkScene('tdgarden',false,.25,true);
     await checkScene('fenwayhood');

@@ -10,6 +10,7 @@ import { advanceJumpIntent, resetJumpIntent } from './jump.js';
 import { targetFov, stepFov } from './camera-feel.js';
 import { climbJumpHeading, findTrunkGrip, mayTransferToCanopy, trunkContactRadius } from './climb-gate.js';
 import { sfx } from './audio.js';
+import { leavePerch, stayingPerched } from './seating.js';
 
 const EYE = 0.25;
 const RADIUS = 0.22;
@@ -269,7 +270,7 @@ export function playerGroundHeight(x, z) {
   return visibleGroundHeight(x, z);
 }
 
-function surfaceAt(x, z, refY, stepTol = 0.55) {
+export function surfaceAt(x, z, refY, stepTol = 0.55) {
   return walkSurface(x, z, refY, stepTol, playerGroundHeight(x, z),
     S.platforms, S.platformBoxes, S.platformSegments, surfaceIndex);
 }
@@ -340,6 +341,7 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
 
 export function updatePlayer(dt, camera) {
   const P = S.player;
+  if (P.perch) stayingPerched(P);
   if (P.onSwanBoat) { syncPlayerCamera(camera); animatePaws(dt,camera); return; }
   if (P.biteCooldown > 0) P.biteCooldown -= dt;
   if (P.biteAnim > 0) P.biteAnim -= dt;
@@ -355,6 +357,9 @@ export function updatePlayer(dt, camera) {
   fwd = Math.max(-1, Math.min(1, fwd));
   str = Math.max(-1, Math.min(1, str));
   if (P.grounded || fwd < 0.25) P.climbDismount = null;
+  if (P.perch && (wantsJump || Math.hypot(fwd, str) > .12)) leavePerch(P);
+  const target = P.perch ? .065 : 0;
+  P.perchDip += (target - P.perchDip) * Math.min(1, dt * 10);
   const sprint = keys.ShiftLeft || keys.ShiftRight;
   P.sprinting = !!sprint && fwd > 0.3;
   const water = inWater(P.pos.x, P.pos.z) && P.pos.y < 0.3;
@@ -414,7 +419,7 @@ export function syncPlayerCamera(camera) {
   }
   const bob = P.grounded && P.moving ? Math.sin(runPhase * 2) * 0.02 : 0;
   const eye = S.debugShot && Number.isFinite(S.debugEye) ? S.debugEye : EYE;
-  camera.position.set(P.pos.x, P.pos.y + eye + bob, P.pos.z);
+  camera.position.set(P.pos.x, P.pos.y + eye + bob - P.perchDip, P.pos.z);
   // A human-height *inspection camera* should not display squirrel paws
   // suspended at 1.7m. Normal gameplay and squirrel-height shots are unchanged.
   paws.visible = !(S.debugShot && eye >= 1);

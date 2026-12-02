@@ -10,6 +10,7 @@ import { buildProps } from './world/props.js';
 import { initDaycycle, updateDaycycle, setSunShadows, setShadowSize } from './systems/daycycle.js';
 import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput, playerTrunkContact } from './systems/player.js';
 import { buildHumans, updateHumans, passerbyDebugState } from './systems/humans.js';
+import { leavePerch, seatSlots } from './systems/seating.js';
 import { initFood, updateFood, nearestFoodAction, buryAction } from './systems/food.js';
 import { buildDogs, updateDogs, biteDogs, nearestDogThreatDist } from './systems/dogs.js';
 import { buildRanger, updateRanger, biteRanger } from './systems/ranger.js';
@@ -361,6 +362,9 @@ if (Q.has('shot')) {
     case 'bandstand': pose(127, 29, 140, 42); break;
     case 'monument': pose(47, -32, 60, -45); break;
     case 'bench': pose(48.6, -18.6, 52, -22); break;
+    case 'seat-chairs': pose(-88, 40.9, -84, 38, -.10); break;
+    case 'seat-fountain': pose(142.2, -65.6, 145.1, -66.6, -.09); break;
+    case 'seat-picnic': pose(34, 33.8, 36, 30, -.24); break;
     case 'cart': pose(122.5, 50.5, 128, 56); break;
     case 'lamps': pose(58, -8, 150, 44); break;
     case 'canopy': {
@@ -465,6 +469,7 @@ if (qaLocal) {
         inHollow: p.inHollow, inBurrow: p.inBurrow, inFenway: p.inFenway,
         inGarden: p.inGarden, inCityHall: p.inCityHall, inEsplanade: p.inEsplanade, inMBTA:p.inMBTA,
         prompt: currentE?.label || null, bury: currentF?.label || null,
+        perch: p.perch?.id ?? null, begging: p.begging,
         touch: { ...S.touch }, audioPaused: isGameAudioPaused(),
       };
     },
@@ -478,6 +483,7 @@ if (qaLocal) {
       if (p.inHollow||p.inBurrow||p.inFenway||p.inGarden||p.inCityHall||p.inEsplanade)
         throw new Error('terrain walk must start in home park');
       clearPlayerInput();
+      leavePerch(p);
       p.pos.set(x,visibleGroundHeight(x,z),z);p.vel.set(0,0,0);
       p.grounded=true;p.climbing=null;p.climbRegrab=0;
       p.yaw=yaw;p.pitch=0;syncPlayerCamera(camera);
@@ -1040,12 +1046,15 @@ if (qaLocal) {
     },
     population: () => ({
       hour: S.timeHours,
-      bench: S.benchSitters.filter(x=>x.mesh?.visible).length,
+      bench: seatSlots.filter(s=>s.kind!=='blanket'&&s.occupant?.stage==='sitting').length,
       picnics: S.blankets.filter(x=>x.mesh?.visible).length,
       dogs: (S.dogPositions||[]).filter(x=>x.mesh?.visible).length,
       nightWorker: !!S.nightWorker?.visible,
       burrowResidents:(S.wildlifeActors||[]).filter(x=>x.underground&&x.mesh.visible).length,
     }),
+    seats: () => seatSlots.map(({ id, x, y, z, rotY, kind, venue, occupant }) => ({
+      id, x, y, z, rotY, kind, venue, stage: occupant === S.player ? 'perched' : occupant?.stage ?? null,
+    })),
     interactions: () => S.interactables.map(it => ({
       x: it.x, y: it.y, z: it.z, r: it.r, label: it.label(),
     })).filter(it => typeof it.label === 'string'),
@@ -1055,6 +1064,7 @@ if (qaLocal) {
         throw new TypeError('finite feet coordinates required');
       const p = S.player;
       clearPlayerInput();
+      leavePerch(p);
       p.pos.set(x,y,z); p.vel.set(0,0,0);
       if (yaw !== undefined) p.yaw=yaw;
       p.climbing = null; p.grounded = true; p.climbRegrab = 0;
