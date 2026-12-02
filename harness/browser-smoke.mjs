@@ -549,7 +549,7 @@ async function checkGameplay() {
         });
         const slot = seatSlots.find(slot => slot.kind === 'bench' &&
           Math.hypot(slot.x - group.position.x, slot.z - group.position.z) < .02);
-        const rail = seatSlots.find(slot => slot.parentSeatId === slot?.id);
+        const rail = seatSlots.find(candidate => candidate.kind === 'backrest' && candidate.parentSeatId === slot?.id);
         return { contacts: footLevels.length, grade: Math.max(...footLevels) - Math.min(...footLevels),
           seat: slot?.y - group.position.y, rail: rail?.y - group.position.y };
       });
