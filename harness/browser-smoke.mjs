@@ -87,6 +87,34 @@ async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false
     assert.ok(info.hud && info.map && info.version, title + ': HUD/map or version missing');
     assert.equal(info.touch, mobile, title + ': touch controls do not match device');
     if(pose==='spawn'){
+      const grassPixels = await page.evaluate(async () => {
+        const { S } = await import('/js/state.js');
+        const { image } = S.grassTufts[0].material.map;
+        const { data } = image.getContext('2d').getImageData(0, 0, image.width, image.height);
+        let opaque = 0, green = 0, transparent = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] === 0) transparent++;
+          if (data[i + 3] !== 255) continue;
+          opaque++;
+          if (data[i + 1] > data[i] && data[i + 1] > data[i + 2]) green++;
+        }
+        return { opaque, green, transparent };
+      });
+      assert.ok(grassPixels.opaque > 0 && grassPixels.green === grassPixels.opaque,
+        'opaque blades on the instanced grass cards must have a green albedo');
+      assert.ok(grassPixels.transparent > 0, 'grass cards must retain transparent cutouts');
+      const mallHits = await page.evaluate(async () => {
+        const { S } = await import('/js/state.js');
+        const { Raycaster, Vector3 } = await import('three');
+        const ribbons = S.scene.children.filter(mesh => mesh.geometry?.type === 'BufferGeometry' &&
+          mesh.material?.customProgramCacheKey?.() === 'gravel-detail');
+        return [-18, -12.95].map(z => {
+          const ray = new Raycaster(new Vector3(2.4, 20, z), new Vector3(0, -1, 0));
+          return ray.intersectObjects(ribbons, false)[0]?.face.normal.y ?? 0;
+        });
+      });
+      assert.ok(mallHits[0] > 0, 'the Mall gravel apron must face up and render from above');
+      assert.ok(mallHits[1] > 0, 'the Mall gravel shoulder must face up and render from above');
       assert.equal(largeHoodRequests.length,0,
         'cold Common boot downloaded the 2.60 MiB unreachable Fenway backdrop');
       assert.equal(arenaRequests.length,0,

@@ -20,22 +20,37 @@ function rng(seed) {
   return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
 }
 
-// --- tiling micro-detail for the ground (blended by world pos in world.js) ---
+// --- ground micro-detail: lawn in red, gravel in green ---
 export function groundDetailTex() {
-  const [cv, g] = canvas(256, 256);
+  const size = 256;
+  const [cv, grass] = canvas(size, size);
+  const [, gravel] = canvas(size, size);
   const R = rng(4242);
-  g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 9000; i++) {
-    const v = 96 + (R() * 64) | 0;
-    g.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
-    g.fillRect(R() * 256, R() * 256, 1.6, 1.6 + R() * 2.4);
+  for (const g of [grass, gravel]) {
+    g.fillStyle = '#808080';
+    g.fillRect(0, 0, size, size);
   }
-  for (let i = 0; i < 260; i++) { // blade strokes
-    const v = 120 + (R() * 70) | 0;
-    g.strokeStyle = 'rgba(' + v + ',' + v + ',' + v + ',0.7)';
-    const x = R() * 256, y = R() * 256;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + (R() - 0.5) * 3, y - 3 - R() * 4); g.stroke();
+  for (let i = 0; i < 2400; i++) {
+    const x = R() * size, y = R() * size;
+    const v = Math.round(42 + R() * 173);
+    grass.strokeStyle = `rgb(${v} ${v} ${v} / 80%)`;
+    grass.lineWidth = 0.9 + R() * 1.1;
+    grass.beginPath();
+    grass.moveTo(x, y);
+    grass.lineTo(x + (R() - 0.5) * 6, y - 2 - R() * 6);
+    grass.stroke();
   }
+  for (let i = 0; i < 3400; i++) {
+    const v = Math.round(50 + R() * 165), r = 0.6 + R() * 2;
+    gravel.fillStyle = `rgb(${v} ${v} ${v})`;
+    gravel.beginPath();
+    gravel.ellipse(R() * size, R() * size, r, r * 0.68, R() * Math.PI, 0, Math.PI * 2);
+    gravel.fill();
+  }
+  const pixels = grass.getImageData(0, 0, size, size);
+  const stones = gravel.getImageData(0, 0, size, size);
+  for (let i = 0; i < pixels.data.length; i += 4) pixels.data[i + 1] = stones.data[i];
+  grass.putImageData(pixels, 0, 0);
   const t = toTex(cv, false);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
@@ -162,7 +177,7 @@ export function stateHouseFacade() {
 }
 
 // --- generic city facade + lit-windows emissive pair ---
-export function cityFacade(seed, base) {
+export function cityFacade(seed, base, cladding) {
   const W = 256, H = 512;
   const [cv, g] = canvas(W, H);
   const [ev, e] = canvas(W, H);
@@ -172,11 +187,24 @@ export function cityFacade(seed, base) {
     g.fillStyle = 'rgba(0,0,0,' + R() * 0.14 + ')';
     g.fillRect(R() * W, R() * H, 4, 4);
   }
+  if (cladding === 'brick') {
+    g.fillStyle = 'rgba(237,193,160,0.22)';
+    for (let y = 0; y < H; y += 8) {
+      g.fillRect(0, y, W, 1);
+      for (let x = (y % 16); x < W; x += 16) g.fillRect(x, y, 1, 8);
+    }
+  } else {
+    g.fillStyle = cladding === 'limestone' ? 'rgba(253,235,214,0.45)' : 'rgba(78,57,45,0.24)';
+    for (let y = 10; y < H; y += 30) g.fillRect(0, y, W, 2);
+  }
   e.fillStyle = '#000'; e.fillRect(0, 0, W, H);
   const cols = 7, rows = 16;
   for (let cx = 0; cx < cols; cx++) {
     for (let ry = 0; ry < rows; ry++) {
       const x = 14 + cx * 34, y = 16 + ry * 30;
+      g.fillStyle = cladding === 'brick' ? '#c1967f' : '#b9a791';
+      g.fillRect(x - 2, y - 2, 22, 2);
+      g.fillRect(x - 2, y + 20, 22, 2);
       g.fillStyle = '#20242c'; g.fillRect(x, y, 18, 20);
       g.fillStyle = 'rgba(170,200,225,0.28)'; g.fillRect(x + 2, y + 2, 7, 8);
       if (R() < 0.34) {
@@ -293,7 +321,7 @@ export function glassFacade(seed) {
   const [ev, e] = canvas(W, H);
   const R = rng(seed);
   const grad = g.createLinearGradient(0, 0, W, H);
-  grad.addColorStop(0, '#54687c'); grad.addColorStop(0.5, '#3d4f63'); grad.addColorStop(1, '#4a5e73');
+  grad.addColorStop(0, '#90b6d0'); grad.addColorStop(0.48, '#6286a6'); grad.addColorStop(1, '#3a5977');
   g.fillStyle = grad; g.fillRect(0, 0, W, H);
   e.fillStyle = '#000'; e.fillRect(0, 0, W, H);
   const cols = 9, rows = 26;
@@ -513,8 +541,8 @@ export function grassBladeTex() {
   g.clearRect(0, 0, 128, 128);
   for (let i = 0; i < 30; i++) {
     const x = 8 + R() * 112, bend = (R() - 0.5) * 26, h = 74 + R() * 52;
-    const grn = 96 + (R() * 70) | 0;
-    g.fillStyle = 'rgb(' + (grn * 0.55) | 0 + ',' + grn + ',' + (grn * 0.4) | 0 + ')';
+    const grn = Math.floor(96 + R() * 70);
+    g.fillStyle = `rgb(${Math.floor(grn * 0.55)}, ${grn}, ${Math.floor(grn * 0.4)})`;
     g.beginPath();
     g.moveTo(x - 3.2, 128);
     g.quadraticCurveTo(x - 1 + bend * 0.4, 128 - h * 0.6, x + bend, 128 - h);
