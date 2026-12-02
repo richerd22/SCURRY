@@ -20,6 +20,42 @@ function rng(seed) {
   return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
 }
 
+export function wickerTex() {
+  const [cv, ctx] = canvas(256, 128);
+  const random = rng(73);
+  ctx.fillStyle = '#61401f';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const light = 43 + random() * 11;
+    const horizontal = (x + y) % 2 === 0;
+    ctx.fillStyle = `hsl(34, 55%, ${light}%)`;
+    ctx.fillRect(x * 16, y * 8, horizontal ? 15 : 14, 7);
+    ctx.fillStyle = `hsl(39, 62%, ${light + 15}%)`;
+    for (let fibre = 1; fibre < (horizontal ? 7 : 14); fibre += 3) {
+      ctx.fillRect(x * 16 + (horizontal ? 1 : fibre), y * 8 + (horizontal ? fibre : 1),
+        horizontal ? 13 : 1, horizontal ? 1 : 5);
+    }
+  }
+  return toTex(cv);
+}
+
+export function picnicClothTex() {
+  const [cv, ctx] = canvas(192, 192);
+  ctx.fillStyle = '#faf5e8';
+  ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = 'rgba(95,70,61,.35)';
+  for (let i = 0; i < cv.width; i += 24) {
+    ctx.fillRect(i, 0, 12, cv.height);
+    ctx.fillRect(0, i, cv.width, 12);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,.14)';
+  for (let i = 0; i < cv.width; i += 3) {
+    ctx.fillRect(i, 0, 1, cv.height);
+    ctx.fillRect(0, i, cv.width, 1);
+  }
+  return toTex(cv);
+}
+
 // --- tiling micro-detail for the ground (blended by world pos in world.js) ---
 export function groundDetailTex() {
   const [cv, g] = canvas(256, 256);
