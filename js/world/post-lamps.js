@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MAP } from '../state.js';
 
 export const postLampLevel = { value: 0 };
-const warmLight = new THREE.Color(0xffcf9e);
+const warmLight = new THREE.Color(0xffd6aa);
 const width = MAP.maxX - MAP.minX;
 const depth = MAP.maxZ - MAP.minZ;
 const poolMap = { value: null };
@@ -20,8 +20,8 @@ export function buildPostLampPools(lampSpots) {
   for (const [x, z] of lampSpots) {
     const falloff = ctx.createRadialGradient(x, z, 0, x, z, radius);
     falloff.addColorStop(0, 'rgba(255,255,255,0.86)');
-    falloff.addColorStop(0.35, 'rgba(255,255,255,0.55)');
-    falloff.addColorStop(0.7, 'rgba(255,255,255,0.13)');
+    falloff.addColorStop(0.42, 'rgba(255,255,255,0.55)');
+    falloff.addColorStop(0.75, 'rgba(255,255,255,0.13)');
     falloff.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = falloff;
     ctx.fillRect(x - radius, z - radius, 2 * radius, 2 * radius);

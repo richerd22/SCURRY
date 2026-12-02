@@ -113,17 +113,30 @@ async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false
       const lighting = await page.evaluate(async () => {
         const { S } = await import('/js/state.js');
         const { postLampLevel } = await import('/js/world/post-lamps.js');
+        const { updateDaycycle } = await import('/js/systems/daycycle.js');
         const pond = S.frogPondMat;
-        return {
+        const hemi = S.scene.children.find(light => light.isHemisphereLight);
+        const fill = () => hemi.intensity * (0.2126 * hemi.color.r + 0.7152 * hemi.color.g + 0.0722 * hemi.color.b);
+        const hour = S.timeHours;
+        const midnight = {
+          fill: fill(),
           poolLevel: postLampLevel.value,
           separatePond: pond !== S.waterMat && S.waterMeshes.some(mesh => mesh.material === pond),
           coolPond: pond.emissive.b > pond.emissive.r,
           subduedPond: pond.emissiveIntensity < S.waterMat.emissiveIntensity,
         };
+        S.timeHours = 19.55;
+        updateDaycycle(0);
+        const duskFill = fill();
+        S.timeHours = hour;
+        updateDaycycle(0);
+        return { ...midnight, duskFill };
       });
       assert.ok(lighting.separatePond && lighting.coolPond && lighting.subduedPond,
         'Frog Pond must use a separate, subdued cool grade at midnight');
       assert.ok(lighting.poolLevel > 0, 'post-lamp ground pools must be lit at midnight');
+      assert.ok(lighting.fill < lighting.duskFill * 0.65,
+        'midnight hemisphere fill must leave the ground noticeably darker than dusk');
     }
     // SwiftShader screenshots occasionally need >30s when other WebGL
     // CI workers share a saturated runner. Keep the actual screenshot

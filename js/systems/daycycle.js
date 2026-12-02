@@ -53,8 +53,8 @@ let waterTintEl = null;
 const grassBounce = new THREE.Color(0x66744c);
 const envGrass = new THREE.Color(0x4d7c3a);
 const lampWarm = new THREE.Color(0xff9a4d);
-const nightSkyFill = new THREE.Color(0x8f9fb9);
-const nightGroundFill = new THREE.Color(0x696c68);
+const nightSkyFill = new THREE.Color(0x8194ba);
+const nightGroundFill = new THREE.Color(0x4e605e);
 const pondNightSheen = new THREE.Color(0x587385);
 
 export function initDaycycle(scene) {
@@ -190,10 +190,10 @@ export function updateDaycycle(dt) {
   const lamp = lerpKeyNum(a, b, t, 8);
   S.lampFactor = lamp; // shared so far-flung places (Fenway) can burn their own lamps
   const nightFill = THREE.MathUtils.smoothstep(lamp, 0.55, 1);
-  hemi.color.lerp(nightSkyFill, nightFill * 0.74);
+  hemi.color.lerp(nightSkyFill, nightFill * 0.48);
   hemi.groundColor.lerp(nightGroundFill, nightFill);
-  hemi.intensity += (0.78 - hemi.intensity) * nightFill;
-  postLampLevel.value = lamp * 1.05;
+  hemi.intensity += 0.06 * nightFill;
+  postLampLevel.value = lamp * 1.15;
   // water grade: a faint emissive sheen keyed to the horizon colour, warmed
   // toward lamp-orange as the lamps come up. The PMREM reflection does the
   // sky; this guarantees the pond/lagoon never reads as a black mirror at
