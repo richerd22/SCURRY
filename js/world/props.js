@@ -4,15 +4,16 @@
 
 import * as THREE from 'three';
 import { S } from '../state.js';
-import { groundHeight } from './world.js';
+import { groundHeight, visibleGroundHeight } from './world.js';
 import { plankTex, glowTex } from './textures.js';
-import { loadModel, fitHeight } from '../systems/models.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { loadModel } from '../systems/models.js';
+import { registerSeat } from '../systems/seating.js';
+import { seatPoint, seatSegment, seatSupport } from '../systems/seating-rules.js';
 
 const iron = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.6, metalness: 0.5 });
 const slat = new THREE.MeshStandardMaterial({ map: plankTex(), roughness: 1 });
 const canMat = new THREE.MeshStandardMaterial({ color: 0x2c4632, roughness: 0.7, metalness: 0.3 });
-
-export const BENCH_SPOTS = [];   // {x, z, rotY, gy} for humans.js to seat people
 
 const BENCHES = [
   // [x, z, rotY] - facing paths / views
@@ -20,12 +21,13 @@ const BENCHES = [
   [30, 46, 0.9], [150, 30, -1.4], [176, -24, 1.8], [10, -50, 0.3], [-14, -44, -0.8],
   [196, 20, -1.57], [40, 88, 0.1], [150, 88, -0.2], [86, -50, 2.9],
   // Garden benches face the lagoon
-  [-96, -20, 1.9], [-96, 22, 1.4], [-168, -22, -1.8], [-168, 20, -1.2],
+  [-96, -22, 1.9], [-96, 22, 1.4], [-168, -22, -1.8], [-168, 20, -1.2],
   [-120, -62, 3.1], [-146, 59, 0.2], [-86, -52, 2.6], [-180, 44, -0.9],
 ];
 
 export function buildProps(scene) {
   buildBenches(scene);
+  buildChairs(scene);
   buildLamps(scene);
   buildTrashCans(scene);
   buildBlankets(scene);
@@ -34,15 +36,16 @@ export function buildProps(scene) {
 
 const benchGroups = [];
 function buildBenches(scene) {
-  const seatGeo = new THREE.BoxGeometry(2.1, 0.09, 0.5);
-  const backGeo = new THREE.BoxGeometry(2.1, 0.5, 0.08);
+  const seatGeo = new THREE.BoxGeometry(2.42, 0.09, 0.60);
+  const backGeo = new THREE.BoxGeometry(2.46, 0.635, 0.08);
   const legGeo = new THREE.BoxGeometry(0.12, 0.5, 0.55);
-  for (const [x, z, rotY] of BENCHES) {
+  const venues = new Set([0, 4, 6, 15, 19]);
+  for (const [i, [x, z, rotY]] of BENCHES.entries()) {
     const gy = groundHeight(x, z);
     const g = new THREE.Group();
     const parts = [];
-    const seat = new THREE.Mesh(seatGeo, slat); seat.position.y = 0.5; seat.castShadow = true; g.add(seat); parts.push(seat);
-    const back = new THREE.Mesh(backGeo, slat); back.position.set(0, 0.85, -0.26); back.rotation.x = -0.15; g.add(back); parts.push(back);
+    const seat = new THREE.Mesh(seatGeo, slat); seat.position.set(0, 0.5, 0.017); seat.castShadow = true; g.add(seat); parts.push(seat);
+    const back = new THREE.Mesh(backGeo, slat); back.position.set(0, 0.8625, -0.41); g.add(back); parts.push(back);
     for (const sx of [-0.9, 0.9]) {
       const leg = new THREE.Mesh(legGeo, iron); leg.position.set(sx, 0.25, 0); g.add(leg); parts.push(leg);
     }
@@ -50,16 +53,13 @@ function buildBenches(scene) {
     g.rotation.y = rotY;
     scene.add(g);
     benchGroups.push({ g, parts });
-    BENCH_SPOTS.push({ x, z, rotY, gy });
-    S.solids.push({ x, z, r: 0.8, minY: gy - 0.1, maxY: gy + 0.545 });
-    // The CC0 seat is 2.49m long: three overlapping support discs cover
-    // its actual orientation instead of only the centre of the bench.
-    for (const along of [-0.69, 0, 0.69]) {
-      S.platforms.push({
-        x: x + Math.cos(rotY) * along, z: z - Math.sin(rotY) * along,
-        r: 0.52, y: gy + 0.545,
-      });
-    }
+    const center = { x, z, rotY };
+    const slot = registerSeat({ ...seatPoint(center, .017), y: gy + .545, rotY, kind: 'bench', width: 2.42, depth: .60,
+      venue: venues.has(i) ? 'bench-' + i : null });
+    addFurnitureSurface(slot, gy + .455);
+    const rail = registerSeat({ ...seatPoint(center, -.41), y: gy + 1.18, rotY, kind: 'backrest',
+      width: 2.46, depth: .08, parentSeatId: slot.id });
+    addFurnitureSurface(rail, gy + .545);
   }
   swapBenches();
 }
@@ -67,12 +67,12 @@ function buildBenches(scene) {
 // CC0 Bench (Quaternius) replaces the procedural slat benches where it loads
 // cleanly. The shipped Bench.glb is baked Y-up in metres, origin at ground
 // centre, seat slats topping out at 0.1444/0.1468 local. A uniform scale of
-// 0.545/0.1456 lands the seat plane on gy+0.545 - the height humans.js
-// seatOnBench is built around - at the cost of footprint: 2.49 m long,
+// 0.545/0.1456 lands the seat plane on its registered height, gy+0.545,
+// at the cost of footprint: 2.49 m long,
 // 1.18 m tall, 0.91 m deep vs the procedural 2.1/1.10/~0.58 (a long park
 // bench, not a distortion; proportions stay the model's own). The model's
 // backrest stands on its local +Z while ours is on -Z, so the visual turns
-// PI inside the group; group transforms, BENCH_SPOTS and solids are untouched.
+// PI inside the group; group transforms and seat supports are untouched.
 const BENCH_MODEL_SCALE = 0.545 / 0.1456;
 function swapBenches() {
   loadModel('assets/models/Bench.glb').then((tpl) => {
@@ -88,9 +88,83 @@ function swapBenches() {
   }).catch(() => { /* procedural benches stay */ });
 }
 
+function addFurnitureSurface(slot, bottom) {
+  S.platformSegments.push(seatSupport(slot, slot.width, slot.depth));
+  S.walls.push({ ...seatSegment(slot, slot.width, slot.depth), minY: bottom, maxY: slot.y,
+    seatId: slot.parentSeatId ?? slot.id });
+}
+
+function buildChairs(scene) {
+  const clusters = [
+    { venue: 'frog-pond', x: 84.7, z: -3.45, rotY: .47 },
+    { venue: 'garden-chairs', x: -84, z: 38, rotY: -1.25 },
+  ];
+  const poses = clusters.flatMap(({ venue, x, z, rotY }) =>
+    [-1.45, 0, 1.45].map((side, i) => {
+      const point = seatPoint({ x, z, rotY }, i === 1 ? .28 : 0, side);
+      return { ...point, rotY: rotY + (1 - i) * .23, venue, gy: visibleGroundHeight(point.x, point.z) };
+    }));
+  const green = new THREE.MeshStandardMaterial({ color: 0x477555, roughness: .67, metalness: .28 });
+  const dummy = new THREE.Object3D();
+  for (const [w, h, d, positions] of [
+    [.53, .055, .49, [[0, .4475, 0]]],
+    [.035, .52, .035, [[-.22, .22, .20], [.22, .22, .20], [-.22, .22, -.22], [.22, .22, -.22]]],
+    [.035, .46, .045, [[-.22, .69, -.22], [.22, .69, -.22]]],
+    [.48, .09, .045, [[0, .70, -.22], [0, .835, -.22]]],
+  ]) {
+    const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(w, h, d), green, poses.length * positions.length);
+    let i = 0;
+    for (const chair of poses) for (const [side, y, forward] of positions) {
+      const { x, z } = seatPoint(chair, forward, side);
+      dummy.position.set(x, chair.gy + y, z);
+      dummy.rotation.y = chair.rotY;
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i++, dummy.matrix);
+    }
+    mesh.castShadow = mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+  for (const { x, z, rotY, gy, venue } of poses) {
+    const slot = registerSeat({ x, z, rotY, y: gy + .475, kind: 'chair', venue, width: .53, depth: .49 });
+    addFurnitureSurface(slot, gy + .42);
+    const rail = registerSeat({ ...seatPoint(slot, -.22), rotY, y: gy + .88, kind: 'backrest',
+      width: .48, depth: .045, parentSeatId: slot.id });
+    addFurnitureSurface(rail, gy + .475);
+    for (const side of [-.22, .22]) for (const front of [-.22, .20]) {
+      S.solids.push({ ...seatPoint(slot, front, side), r: .025, minY: gy, maxY: slot.y });
+    }
+  }
+}
+
+// Boston Common / Public Garden lamps are black cast-iron posts with a
+// four-sided lantern head and a ladder bar under it (the old gas-lamp
+// pattern). One merged iron geometry + one glass box per lamp: two draws.
+// Heights in metres; the roof tops out at the crows' 3.3 m perch.
+const LANTERN_Y = 2.92;
+function lampIronGeometry() {
+  const parts = [];
+  const add = (g, x, y, z, ry = 0) => {
+    if (ry) g.rotateY(ry);
+    g.translate(x, y, z);
+    parts.push(g);
+  };
+  add(new THREE.CylinderGeometry(0.17, 0.21, 0.22, 8), 0, 0.11, 0);   // plinth
+  add(new THREE.CylinderGeometry(0.12, 0.17, 0.12, 8), 0, 0.28, 0);   // plinth cap
+  add(new THREE.CylinderGeometry(0.055, 0.075, 2.26, 8), 0, 1.47, 0); // fluted shaft
+  for (const y of [0.4, 1.05, 2.55]) add(new THREE.TorusGeometry(0.075, 0.018, 5, 10).rotateX(Math.PI / 2), 0, y, 0);
+  add(new THREE.BoxGeometry(0.62, 0.035, 0.035), 0, 2.46, 0);          // ladder bar
+  for (const sx of [-1, 1]) add(new THREE.SphereGeometry(0.03, 6, 4), sx * 0.31, 2.46, 0);
+  add(new THREE.CylinderGeometry(0.17, 0.07, 0.12, 4), 0, 2.66, 0, Math.PI / 4); // lantern bowl
+  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]])
+    add(new THREE.BoxGeometry(0.022, 0.42, 0.022), x * 0.13, LANTERN_Y, z * 0.13); // glass frame
+  add(new THREE.BoxGeometry(0.3, 0.025, 0.3), 0, 3.13, 0);              // roof band
+  add(new THREE.ConeGeometry(0.22, 0.15, 4), 0, 3.22, 0, Math.PI / 4);  // pyramid roof
+  add(new THREE.SphereGeometry(0.03, 6, 4), 0, 3.31, 0);               // finial
+  return mergeGeometries(parts.map((g) => g.toNonIndexed()));
+}
 function buildLamps(scene) {
-  const postGeo = new THREE.CylinderGeometry(0.06, 0.09, 3.4, 6);
-  const bulbGeo = new THREE.SphereGeometry(0.15, 8, 6);
+  const ironGeo = lampIronGeometry();
+  const glassGeo = new THREE.BoxGeometry(0.24, 0.4, 0.24);
   const lampSpots = [];
   // along the promenade + spines + garden loop
   for (let x = -28; x <= 192; x += 24) lampSpots.push([x, -24]);
@@ -109,51 +183,35 @@ function buildLamps(scene) {
       'void main(){ float a = pow(clamp(vUv.y, 0.0, 1.0), 1.7) * uOpacity; gl_FragColor = vec4(uColor, a); }',
   });
   S.lampConeMat = coneMat;
-  const coneGeo = new THREE.ConeGeometry(1.7, 3.3, 12, 1, true);
+  const coneGeo = new THREE.ConeGeometry(1.7, 3.0, 12, 1, true);
   let lampIndex = 0;
   for (const [x, z] of lampSpots) {
     const gy = groundHeight(x, z);
     const g = new THREE.Group();
-    const post = new THREE.Mesh(postGeo, iron); post.position.y = 1.7; post.castShadow = true; g.add(post);
-    const bulbMat = new THREE.MeshStandardMaterial({ color: 0xd8d4c4, emissive: 0xffb45e, emissiveIntensity: 0 });
-    const bulb = new THREE.Mesh(bulbGeo, bulbMat); bulb.position.y = 3.45; g.add(bulb);
+    const post = new THREE.Mesh(ironGeo, iron); post.castShadow = true; g.add(post);
+    // frosted glass panes: the daycycle drives their emissive glow at dusk
+    const bulbMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc0, roughness: 0.35, emissive: 0xffb45e, emissiveIntensity: 0 });
+    const bulb = new THREE.Mesh(glassGeo, bulbMat); bulb.position.y = LANTERN_Y; g.add(bulb);
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, color: 0xffbe78, transparent: true, opacity: 0, depthWrite: false }));
     sprite.scale.set(4.5, 4.5, 1);
-    sprite.position.y = 3.45;
+    sprite.position.y = LANTERN_Y;
     g.add(sprite);
     const cone = new THREE.Mesh(coneGeo, coneMat);
-    cone.position.y = 1.78;
+    cone.position.y = LANTERN_Y - 1.5;
     g.add(cone);
     // a real PointLight only every 4th lamp (shader budget); glow sprites carry the rest
     let light = null;
     if (lampIndex++ % 4 === 0) {
       light = new THREE.PointLight(0xffb45e, 0, 17, 1.6);
-      light.position.y = 3.4;
+      light.position.y = LANTERN_Y;
       g.add(light);
     }
     g.position.set(x, gy, z);
+    g.rotation.y = Math.atan2(x, z) % (Math.PI / 2);
     scene.add(g);
     S.lamps.push({ sprite, bulbMat, light, x, z });
-    S.solids.push({ x, z, r: 0.3, minY: gy - 0.1, maxY: gy + 3.45 });
-    lampGroups.push({ g, post });
+    S.solids.push({ x, z, r: 0.3, minY: gy - 0.1, maxY: gy + 3.3 });
   }
-  swapLampPosts();
-}
-
-// CC0 Post Lantern (Kay Lousberg) replaces the plain cylinder posts where it
-// loads cleanly; the emissive bulb + sprite + cone stay ours for the glow.
-const lampGroups = [];
-function swapLampPosts() {
-  loadModel('assets/models/PostLantern.glb').then((tpl) => {
-    if (!tpl) return;
-    for (const { g, post } of lampGroups) {
-      const m = tpl.scene.clone(true);
-      fitHeight(m, 3.42);
-      m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-      post.visible = false;
-      g.add(m);
-    }
-  }).catch(() => { /* procedural posts stay */ });
 }
 
 function buildTrashCans(scene) {
@@ -174,7 +232,7 @@ function buildTrashCans(scene) {
 const BLANKETS = [
   // [x, z, color] on the open lawns
   [22, 56, 0xb84a4a], [36, 30, 0x4a6eb8], [-2, 66, 0xd9c84a],
-  [168, 8, 0x7ab84a], [188, -52, 0xb87ab8], [-108, 66, 0xd97f3b],
+  [168, 8, 0x7ab84a], [188, -47, 0xb87ab8], [-108, 66, 0xd97f3b],
 ];
 function buildBlankets(scene) {
   BLANKETS.forEach(([x, z, color], i) => {
@@ -185,6 +243,10 @@ function buildBlankets(scene) {
     cloth.rotation.x = -Math.PI / 2; cloth.rotation.z = i * 0.7;
     cloth.position.y = 0.04; cloth.receiveShadow = true;
     g.add(cloth);
+    const clothY = gy + cloth.position.y;
+    const { width, height } = cloth.geometry.parameters;
+    const support = seatSupport({ x, z, y: clothY, rotY: cloth.rotation.z }, width, height);
+    S.platformSegments.push(support);
     // a little picnic basket
     const basket = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.4),
       new THREE.MeshStandardMaterial({ color: 0xa8843c, roughness: 1 }));
@@ -192,8 +254,13 @@ function buildBlankets(scene) {
     g.add(basket);
     g.position.set(x, gy, z);
     scene.add(g);
+    const seats = [-1, 1].map(side => {
+      const dx = side * 1.1, dz = side < 0 ? -.7 : .6;
+      return registerSeat({ x: x + dx, y: clothY, z: z + dz,
+        rotY: Math.atan2(-dx, -dz), kind: 'blanket', width: .55, depth: .55 });
+    });
     S.blankets.push({
-      x, z, gy, index: i, mesh:g,
+      x, z, gy, index: i, mesh:g, seats, support,
       lookingAway: false, gazeTimer: 2 + Math.random() * 4,
       foodTaken: false,
     });

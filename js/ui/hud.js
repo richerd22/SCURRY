@@ -11,7 +11,7 @@ let recovery = null;
 const write = (node, value) => { if (node.textContent !== value) node.textContent = value; };
 export function initHUD() {
   for (const id of ['hud-stash', 'hud-carried', 'hud-clock', 'hud-act', 'hud-bury', 'hud-warn',
-    'hud-toast', 'hud-gossip', 'hud-bar', 'pantry-meter', 'pantry-count', 'pantry-label',
+    'hud-toast', 'hud-gossip', 'hud-climb', 'hud-bar', 'pantry-meter', 'pantry-count', 'pantry-label',
     'pantry-award', 'pantry-forage', 'btn-act', 'btn-bury']) {
     el[id] = document.getElementById(id);
   }
@@ -62,6 +62,7 @@ export function updateHUD(act, bury, warnText, dt) {
   write(el['hud-clock'], clockString(S.timeHours) + ' · ' + phaseName(S.timeHours));
   updatePrompt('act', act);
   updatePrompt('bury', bury);
+  el['hud-climb'].hidden = !S.player.climbing || S.relocating;
   write(el['hud-warn'], warnText || '');
   if (recovery && (recovery.remaining -= dt) <= 0) recovery = null;
   const message = recovery?.text || (S.message && performance.now() < S.message.until ? S.message.text : '');

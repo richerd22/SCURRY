@@ -14,12 +14,12 @@ export const S = {
   platformSegments: [], // narrow fence/bridge rails
   platforms: [],     // {x, z, r, y} walkable discs (canopies, bandstand roof)
   platformBoxes: [], // {minX, maxX, minZ, maxZ, y} walkable box tops (bridge deck, monument steps)
-  trees: [],         // {x, z, r, trunkTop, canopyY, canopyR, hollow?}
+  trees: [],         // {x, z, gy, trunkRadius, trunkTop, canopyY, canopyR, hollow?}
   lamps: [],         // {sprite, bulbMat, x, z} for dusk glow
   foods: [],         // live food items (systems/food.js manages)
   interactables: [], // {x, y, z, r, label: fn()->string|null, action: fn()}
   blankets: [],      // picnic blankets (props.js fills, food.js reads)
-  benchSitters: [],  // humans who can be begged (humans.js fills)
+  vendor: null,      // pretzel vendor (humans.js fills)
   humanActors: [],   // visible human positions for lightweight NPC courtesy
 
   // player state (systems/player.js owns the body, everyone reads)
@@ -28,9 +28,12 @@ export const S = {
     vel: null,          // THREE.Vector3
     yaw: 0, pitch: 0,
     grounded: false,
+    perch: null,
+    perchDip: 0,
     climbing: null,     // tree object being climbed, or null
     climbAngle: 0,
     climbRegrab: 0,     // seconds before a jump can latch onto another trunk
+    climbDismount: null, // takeoff trunk; ignore until landing or forward is released
     begging: 0,         // seconds remaining in beg pose
     biteCooldown: 0,
     biteAnim: 0,

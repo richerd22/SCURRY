@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {createHash} from 'node:crypto';
 const ROOT=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-export const LEGACY_REVIEW_IDS=new Set(["bench","park-bench","dog","man","shiba","lantern","elm-pack","city-hall","fenway-surrounds","hatch-shell","fenway","td-garden"]);
+export const LEGACY_REVIEW_IDS=new Set(["bench","park-bench","dog","man","shiba","elm-pack","city-hall","fenway-surrounds","hatch-shell","fenway","td-garden"]);
 const EXT=new Set(['.glb','.gltf','.bin','.png','.jpg','.jpeg','.webp']);
 function pathsAt(dir,root,out=[]){
   if(!fs.existsSync(dir))return out;

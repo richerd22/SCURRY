@@ -24,7 +24,8 @@ const browser = await chromium.launch({
 });
 async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false) {
   const context = await browser.newContext({
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1024, height: 720 },
+    viewport: mobile ? { width: 390, height: 844 } :
+      pose === 'seat-chairs' ? { width: 800, height: 560 } : { width: 1024, height: 720 },
     deviceScaleFactor: 1,
     isMobile: mobile,
     hasTouch: mobile,
@@ -185,6 +186,14 @@ async function checkGameplay() {
     assert.equal(response?.status(),200);
     await page.waitForFunction(() => !!window.__scurryQA && !!window.__scurryQA.state().pos,
       null,{timeout:120000});
+    const seatConflicts = await page.evaluate(async () => {
+      const { S } = await import('/js/state.js');
+      const { seatSlots } = await import('/js/systems/seating.js');
+      const { seatPlacementConflicts } = await import('/js/systems/seat-placement.js');
+      return seatPlacementConflicts(seatSlots, { circles: S.solids, boxes: S.solidBoxes, walls: S.walls,
+        burrows: S.interactables.filter(item => item.burrowEntrance) });
+    });
+    assert.deepEqual(seatConflicts, [], 'registered seat footprints must stay clear of park obstacles');
     assert.equal((await get()).started,false,'title should not auto-play');
     assert.equal(largeHoodRequests.length,0,
       'Common-only entry eagerly downloaded Fenway neighborhood before portal');
@@ -418,7 +427,11 @@ async function checkGameplay() {
       await page.keyboard.press('e');
       await page.waitForFunction(() => window.__scurryQA.state().inBurrow,null,{timeout:10000});
       assert.match(await choose(entry), /run/i);
-      await page.keyboard.press('e');
+      const asset = flag==='inFenway' ? 'fenway-neighborhood.glb' :
+        flag==='inGarden' ? 'garden.glb' : null;
+      const arrivalAsset = asset && page.waitForRequest('**/assets/models/'+asset,{timeout:30000});
+      if (arrivalAsset) await Promise.all([arrivalAsset,page.keyboard.press('e')]);
+      else await page.keyboard.press('e');
       await page.waitForFunction(flag => window.__scurryQA.state()[flag],flag,{timeout:10000});
       if(flag==='inFenway'){
         assert.equal(largeHoodRequests.length,1,
@@ -486,14 +499,90 @@ async function checkGameplay() {
     assert.equal(night.dogs,0,'3 AM off-leash dog pack should be sleeping');
     assert.equal(night.nightWorker,true,'night-shift staff should be nearby');
     await page.evaluate(()=>window.__scurryQA.setTime(12));
+    await page.waitForFunction(()=>window.__scurryQA.seats().some(s=>s.stage==='approach'),
+      null,{timeout:12000,polling:50});
     await page.waitForFunction(()=>{
       const p=window.__scurryQA.population();
-      return p.picnics>=4&&p.bench>=9&&p.dogs>=4&&!p.nightWorker;
-    },null,{timeout:30000,polling:100});
+      const seats=window.__scurryQA.seats().filter(s=>s.stage==='sitting');
+      return p.picnics>=4&&p.bench>=9&&p.dogs>=4&&!p.nightWorker &&
+        ['garden-chairs','brewer-fountain','state-house-steps','soldiers-and-sailors-steps']
+          .every(venue=>seats.some(s=>s.venue===venue));
+    },null,{timeout:90000,polling:100});
     const noon=await page.evaluate(()=>window.__scurryQA.population());
     assert.ok(noon.picnics>=4 && noon.bench>=9 && noon.dogs>=4,
       'daytime must restore real park actors: '+JSON.stringify(noon));
     assert.equal(noon.nightWorker,false);
+
+    const blanketFloorsMatch = await page.evaluate(async () => {
+      const { S } = await import('/js/state.js');
+      const { playerGroundHeight, surfaceAt } = await import('/js/systems/player.js');
+      const { Vector3 } = await import('three');
+      return S.blankets.every(b => {
+        const cloth = b.mesh.children[0];
+        const { width, height } = cloth.geometry.parameters;
+        return [-1, 1].every(i => [-1, 1].every(j => {
+          const p = cloth.localToWorld(new Vector3(i * (width / 2 - .01), j * (height / 2 - .01), 0));
+          return Math.abs(surfaceAt(p.x, p.z, playerGroundHeight(p.x, p.z), .08) - p.y) < 1e-6;
+        }));
+      });
+    });
+    assert.equal(blanketFloorsMatch, true, 'walking support must reach every visible picnic cloth corner');
+
+    const seated = await page.evaluate(() => window.__scurryQA.seats().filter(s => s.stage === 'sitting'));
+    for (const kind of ['bench', 'chair', 'rim', 'step'])
+      assert.ok(seated.some(s => s.kind === kind), 'visitors must use ' + kind + ' seats');
+    const hips = await page.evaluate(async () => {
+      const { seatSlots } = await import('/js/systems/seating.js');
+      const { Vector3 } = await import('three');
+      return seatSlots.filter(s => seatedVisitor(s)).map(s => {
+        const mesh = s.occupant.mesh;
+        const joint = name => (mesh.getObjectByName(name + 'L') || mesh.getObjectByName(name + '.L'))
+          .getWorldPosition(new Vector3());
+        const hip = joint('UpperLeg');
+        const knee = joint('LowerLeg');
+        const right = mesh.getObjectByName('UpperLegR') || mesh.getObjectByName('UpperLeg.R');
+        hip.lerp(right.getWorldPosition(new Vector3()), .5);
+        const forwardX = Math.sin(s.rotY), forwardZ = Math.cos(s.rotY);
+        const dx = hip.x - s.x, dz = hip.z - s.z;
+        return { kind: s.kind, side: dx * forwardZ - dz * forwardX, depth: dx * forwardX + dz * forwardZ,
+          heading: Math.cos(mesh.rotation.y - s.rotY),
+          kneeForward: (knee.x - hip.x) * forwardX + (knee.z - hip.z) * forwardZ };
+      });
+      function seatedVisitor(s) {
+        return s.kind !== 'blanket' && s.occupant?.stage === 'sitting' && s.occupant.mesh.userData.actor.model;
+      }
+    });
+    for (const [kind, halfDepth] of [['bench', .30], ['chair', .245], ['rim', .17], ['step', .26]]) {
+      const poses = hips.filter(h => h.kind === kind);
+      assert.ok(poses.length, 'missing rigged ' + kind + ' sitter');
+      for (const h of poses) {
+        assert.ok(Math.abs(h.side) < .25 && Math.abs(h.depth) < halfDepth, JSON.stringify(h));
+        assert.ok(h.heading > .999 && h.kneeForward > .20, JSON.stringify(h));
+        if (kind === 'chair') assert.ok(Math.abs(h.depth) < .06, JSON.stringify(h));
+      }
+    }
+    const sitter = seated.find(s=>s.venue==='garden-chairs');
+    await page.evaluate(s => window.__scurryQA.placeOnTerrain(
+      s.x + Math.sin(s.rotY) * .85, s.z + Math.cos(s.rotY) * .85, s.rotY), sitter);
+    await page.waitForFunction(()=>/beg from sitter/.test(window.__scurryQA.state().prompt || ''));
+    await page.keyboard.press('e');
+    await page.waitForFunction(()=>window.__scurryQA.state().begging > 0);
+    await page.waitForFunction(()=>window.__scurryQA.state().begging <= 0,null,{timeout:90000});
+    await page.evaluate(s=>window.__scurryQA.place(s.x,s.y,s.z), sitter);
+    await page.waitForFunction(id=>!window.__scurryQA.seats()[id].stage, sitter.id,{timeout:60000});
+
+    const backrest = await page.evaluate(()=>window.__scurryQA.seats().find(s=>s.kind==='backrest' && s.x > 69 && s.x < 71));
+    await page.evaluate(s=>window.__scurryQA.place(s.x,s.y,s.z), backrest);
+    await page.waitForFunction(()=>/perch on backrest/.test(window.__scurryQA.state().prompt || ''));
+    await page.keyboard.press('e');
+    await page.waitForFunction(s=>window.__scurryQA.state().perch===s.id, backrest);
+    await page.keyboard.down('Space');
+    try {
+      await page.waitForFunction(s=>window.__scurryQA.state().pos.y>s.y+.2 &&
+        window.__scurryQA.state().perch===null, backrest);
+    } finally { await page.keyboard.up('Space'); }
+    await page.waitForFunction(s=>window.__scurryQA.state().grounded &&
+      Math.abs(window.__scurryQA.state().pos.y-s.y)<.03, backrest,{timeout:60000});
 
     // Real-keyboard MBTA flow: enter Park Street from the Common, inspect
     // separate subway realm, hide under bench and meet a harmless staff
@@ -614,6 +703,34 @@ async function checkGameplay() {
       .test(window.__scurryQA.state().prompt||''),
       null,{timeout:30000,polling:200});
     await page.keyboard.press('e');
+    await page.waitForFunction(id=>window.__scurryQA.wildlife().some(a=>a.id===id&&a.friendly>0),
+      critter.id,{timeout:15000});
+
+    // A passerby stops and faces the player for the actual keyboard beg.
+    const passerby=await page.evaluate(()=>{
+      const qa=window.__scurryQA;
+      for(const w of qa.passersby()){
+        if(!w.visible||w.cooldown>0)continue;
+        qa.place(w.x+.75,w.y,w.z);
+        if(/beg from passerby/i.test(qa.state().prompt))return w;
+      }
+      return null;
+    });
+    assert.ok(passerby,'a moving passerby must have a reachable E prompt');
+    await page.keyboard.press('e');
+    await page.waitForFunction(id=>{
+      const w=window.__scurryQA.passersby().find(a=>a.id===id);
+      return w.begging&&w.role==='idle';
+    },passerby.id,{timeout:15000,polling:100});
+    const stoppedBeg=await page.evaluate(id=>window.__scurryQA.passersby().find(a=>a.id===id),passerby.id);
+    await page.waitForFunction(({id,x,yaw,z})=>{
+      const qa=window.__scurryQA,w=qa.passersby().find(a=>a.id===id);
+      const p=qa.state().pos,dx=p.x-w.x,dz=p.z-w.z;
+      return w.begging&&w.cooldown<25.8&&Math.hypot(w.x-x,w.z-z)<.01&&
+        Math.cos(w.yaw-Math.atan2(dx,dz))>.99&&Math.cos(w.yaw-yaw)>.99;
+    },stoppedBeg,{timeout:15000,polling:100});
+    await page.waitForFunction(id=>!window.__scurryQA.passersby().find(a=>a.id===id).begging,
+      passerby.id,{timeout:20000,polling:100});
 
     // Independent *rendered* sidewalk wedge parity, not merely shared
     // formula agreement between the layout and platform collision.
@@ -703,6 +820,73 @@ async function checkGameplay() {
       'missing canopy must leave squirrel attached, not falsely grounded');
     assert.ok(missingCanopy.feetY>7,
       'missing canopy must never teleport a 7m climber to 0m lawn');
+    // Use the real wide trunk, which used to be wider than the grab range.
+    const hollow = await page.evaluate(() => window.__scurryQA.hollowClimbTarget());
+    await page.evaluate(t => window.__scurryQA.placeOnTerrain(t.x,t.z-t.contact-.45,Math.PI),hollow);
+    const barkDistance = p => Math.hypot(p.x-hollow.x,p.z-hollow.z);
+    await page.keyboard.down('w');
+    try {
+      await page.waitForFunction(() => window.__scurryQA.state().climbing,null,{timeout:15000});
+      assert.ok(Math.abs(barkDistance((await get()).pos)-hollow.contact)<.01);
+      await page.waitForFunction(() => {
+        const {pos,floor}=window.__scurryQA.state();
+        return pos.y > floor+.35;
+      },null,{timeout:15000});
+    } finally { await page.keyboard.up('w'); }
+    assert.match(await page.locator('#hud-climb').innerText(), /Space leap/);
+    const beforeLook = await get();
+    await page.mouse.move(420,275);
+    await page.mouse.down();
+    await page.mouse.move(640,275,{steps:5});
+    await page.mouse.up();
+    await page.waitForFunction(yaw => Math.abs(window.__scurryQA.state().yaw-yaw)>.4,beforeLook.yaw,{timeout:15000});
+    const looked = await get();
+    await page.keyboard.down('d');
+    try {
+      await page.waitForFunction(x => Math.abs(window.__scurryQA.state().pos.x-x)>.25,looked.pos.x,{timeout:15000});
+    } finally { await page.keyboard.up('d'); }
+    const orbit = await get();
+    const offset = s => s.yaw - Math.atan2(s.pos.x-hollow.x,s.pos.z-hollow.z);
+    assert.ok(Math.abs(Math.sin(offset(orbit)-offset(looked)))<.01,'orbit must preserve look offset');
+    assert.ok(Math.abs(barkDistance(orbit.pos)-hollow.contact)<.01,'orbit must stay on the bark');
+    // Looking away does not change the direction of the climb controls.
+    await page.keyboard.down('w');
+    try {
+      await page.waitForFunction(y => window.__scurryQA.state().pos.y > y+.5,orbit.pos.y,{timeout:15000});
+    } finally { await page.keyboard.up('w'); }
+    const beforeJumpFromBark = await get();
+    await page.keyboard.down('Space');
+    try {
+      await page.waitForFunction(y => {
+        const p=window.__scurryQA.state();
+        return !p.climbing && !p.grounded && p.pos.y>y+.15;
+      },beforeJumpFromBark.pos.y,{timeout:15000});
+    } finally { await page.keyboard.up('Space'); }
+    assert.ok(barkDistance((await get()).pos)>hollow.contact+.08,'leap must clear the trunk');
+    await page.evaluate(t => window.__scurryQA.placeOnTerrain(t.x,t.z-t.contact-.45,Math.PI),hollow);
+    await page.keyboard.down('w');
+    try {
+      const approach = await page.evaluate(() => window.__scurryQA.traceTerrainWalk(40));
+      assert.ok(approach.climbs > 0);
+      await page.keyboard.down('Space');
+      try {
+        const leap = await page.evaluate(() => window.__scurryQA.traceTerrainWalk(48));
+        assert.equal(leap.climbs,0,'holding forward must not re-grab during the leap');
+        assert.equal(leap.nonGround,leap.steps,'the takeoff trunk must not absorb the leap');
+      } finally { await page.keyboard.up('Space'); }
+    } finally { await page.keyboard.up('w'); }
+    await page.evaluate(t => window.__scurryQA.placeOnTerrain(t.x,t.z-t.contact-.45,Math.PI),hollow);
+    await page.keyboard.down('w');
+    try {
+      const ascent = await page.evaluate(() => window.__scurryQA.traceTerrainWalk(370));
+      const top = await get();
+      assert.ok(ascent.climbs>250 && !top.climbing && top.grounded);
+      assert.ok(top.pos.y>=hollow.canopyY-.6,'canopy exit must end on elevated support');
+      assert.ok(ascent.maxStepY<.05,'canopy exit must not pop vertically');
+    } finally { await page.keyboard.up('w'); }
+    await page.locator('#hud-climb').waitFor({state:'hidden',timeout:15000});
+    assert.equal(await page.locator('#hud-climb').isHidden(),true);
+    console.log('TREE CLIMB PASS: Hollow grab, look, orbit, jump and canopy exit');
     // Actual shared fade code, not just relocation.js pure state tests.
     const transitions = await page.evaluate(() => {
       const started = window.__scurryQA.tryRelocation();
@@ -727,8 +911,8 @@ async function checkGameplay() {
     });
     await page.keyboard.up('w');
     assert.ok(movement < .03,'a movement press during the fade must not move the squirrel after landing');
-    results.push({title,status:'PASS',routes:'walk/jump/pause + four destinations + five lawn paths + three elevated supports + relocation'});
-    await page.screenshot({path:out+'/'+title+'.png'});
+    await page.screenshot({path:out+'/'+title+'.png',animations:'disabled',timeout:60000});
+    results.push({title,status:'PASS',routes:'walk/jump/pause + destinations + terrain + Hollow climb + relocation'});
     console.log(title+': PASS walk, jump, pause, burrow and destination return routes');
   } catch(e) {
     faults.push(title+': '+(e.stack||e));
@@ -789,6 +973,18 @@ async function checkTouchGameplay() {
     await page.locator('#btn-bury').tap();
     await page.waitForFunction(() => document.getElementById('pantry-meter').value === 1 &&
       document.getElementById('first-forage').hidden);
+    const beforeChair = await get();
+    const chair = await page.evaluate(()=>{
+      const s=window.__scurryQA.seats().find(s=>s.kind==='chair'&&!s.stage);
+      window.__scurryQA.place(s.x,s.y,s.z);
+      return s;
+    });
+    await page.waitForFunction(()=>/perch on seat/.test(window.__scurryQA.state().prompt || ''));
+    await page.locator('#btn-act').tap();
+    await page.waitForFunction(id=>window.__scurryQA.state().perch===id,chair.id);
+    await page.locator('#btn-act').tap();
+    await page.waitForFunction(()=>window.__scurryQA.state().perch===null);
+    await page.evaluate(({pos,yaw}) => window.__scurryQA.place(pos.x,pos.y,pos.z,yaw),beforeChair);
     await page.locator('#pause-game').tap();
     assert.equal((await get()).paused,true,'touch has an explicit pause control');
     await page.locator('#resume-game').tap();
@@ -849,6 +1045,42 @@ async function checkTouchGameplay() {
     });
     assert.ok(Math.abs((await get()).yaw-originalYaw)>.2,
       'mobile look-zone drag must rotate camera');
+    await page.evaluate(() => {
+      const qa = window.__scurryQA, t = qa.hollowClimbTarget();
+      qa.placeOnTerrain(t.x,t.z-t.contact-.45,Math.PI);
+      const stick = document.getElementById('stick-base'), r = stick.getBoundingClientRect();
+      stick.dispatchEvent(new PointerEvent('pointerdown',{
+        bubbles:true,cancelable:true,pointerType:'touch',pointerId:44,
+        clientX:r.left+r.width/2,clientY:r.top+r.height/2-50
+      }));
+    });
+    try {
+      await page.waitForFunction(() => {
+        const p=window.__scurryQA.state();
+        return p.climbing && p.pos.y>p.floor+.35;
+      },null,{timeout:15000});
+    } finally {
+      await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup',{
+        bubbles:true,pointerType:'touch',pointerId:44
+      })));
+    }
+    assert.match(await page.locator('#hud-climb').innerText(), /JUMP to leap/);
+    await page.evaluate(() => {
+      const jump = document.getElementById('btn-jump');
+      jump.dispatchEvent(new PointerEvent('pointerdown',{
+        bubbles:true,cancelable:true,pointerType:'touch',pointerId:45
+      }));
+    });
+    try {
+      await page.waitForFunction(() => {
+        const p=window.__scurryQA.state();
+        return !p.climbing && !p.grounded && p.velY>0;
+      },null,{timeout:15000});
+    } finally {
+      await page.evaluate(() => document.getElementById('btn-jump').dispatchEvent(
+        new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',pointerId:45})
+      ));
+    }
     await page.locator('#btn-sprint').tap();
     assert.equal((await get()).touch.sprint,true,'sprint toggles on');
     await page.locator('#btn-sprint').tap();
@@ -1050,6 +1282,8 @@ try {
   if (suite==='all'||suite==='visuals') {
     await checkScene('spawn');
     await checkScene('garden');
+    await checkScene('bench',false,1.7);
+    await checkScene('seat-chairs',false,1.7);
     await checkScene('tdgarden');
     await checkScene('tdgarden',false,.25,true);
     await checkScene('fenwayhood');

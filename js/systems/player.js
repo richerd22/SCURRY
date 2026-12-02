@@ -8,11 +8,13 @@ import { visibleGroundHeight, inWater } from '../world/world.js';
 import { walkSurface, resolveHorizontal, createSurfaceIndex, createObstacleIndex } from './collision.js';
 import { advanceJumpIntent, resetJumpIntent } from './jump.js';
 import { targetFov, stepFov } from './camera-feel.js';
-import { mayAttachToTrunk, mayTransferToCanopy } from './climb-gate.js';
+import { climbJumpHeading, findTrunkGrip, mayTransferToCanopy, trunkContactRadius } from './climb-gate.js';
 import { sfx } from './audio.js';
+import { leavePerch, stayingPerched } from './seating.js';
 
 const EYE = 0.25;
 const RADIUS = 0.22;
+export const playerTrunkContact = tree => trunkContactRadius(tree, RADIUS);
 const keys = {};
 // Jump is a fresh press (never repeated on landing), with brief grace at edges.
 const jumpIntent = { held: false, buffer: 0, coyote: 0 };
@@ -21,6 +23,7 @@ const obstacleIndex = createObstacleIndex(S.solids, S.solidBoxes, S.walls, RADIU
 let paws, belly, bellyMat, hindMat, pawL, pawR, carriedMesh, carriedVisual;
 let tailGroup, tailMat, tailTipMat;
 let runPhase = 0;
+let climbPhase = 0;
 let clearLookDrag = () => {};
 
 // Every pause, app switch, and new session discards held keys and queued
@@ -267,7 +270,7 @@ export function playerGroundHeight(x, z) {
   return visibleGroundHeight(x, z);
 }
 
-function surfaceAt(x, z, refY, stepTol = 0.55) {
+export function surfaceAt(x, z, refY, stepTol = 0.55) {
   return walkSurface(x, z, refY, stepTol, playerGroundHeight(x, z),
     S.platforms, S.platformBoxes, S.platformSegments, surfaceIndex);
 }
@@ -283,15 +286,6 @@ function collideWalls(pos) {
     // Trees and the shell in the river realm are also in the registries.
     resolveHorizontal(pos, S.solids, S.solidBoxes, S.walls, RADIUS, P.climbing, obstacleIndex);
   }
-}
-
-function nearestTrunk(pos) {
-  let best = null, bd = 1e9;
-  for (const t of S.trees) {
-    const d = Math.hypot(pos.x - t.x, pos.z - t.z);
-    if (d < bd) { bd = d; best = t; }
-  }
-  return bd < 1.35 ? best : null;
 }
 
 function moveSubstep(dt, wx, wz, wl, mag, speed) {
@@ -347,6 +341,7 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
 
 export function updatePlayer(dt, camera) {
   const P = S.player;
+  if (P.perch) stayingPerched(P);
   if (P.onSwanBoat) { syncPlayerCamera(camera); animatePaws(dt,camera); return; }
   if (P.biteCooldown > 0) P.biteCooldown -= dt;
   if (P.biteAnim > 0) P.biteAnim -= dt;
@@ -361,14 +356,19 @@ export function updatePlayer(dt, camera) {
   if (S.touch) { fwd += -S.touch.y; str += S.touch.x; }
   fwd = Math.max(-1, Math.min(1, fwd));
   str = Math.max(-1, Math.min(1, str));
+  if (P.grounded || fwd < 0.25) P.climbDismount = null;
+  if (P.perch && (wantsJump || Math.hypot(fwd, str) > .12)) leavePerch(P);
+  const target = P.perch ? .065 : 0;
+  P.perchDip += (target - P.perchDip) * Math.min(1, dt * 10);
   const sprint = keys.ShiftLeft || keys.ShiftRight;
   P.sprinting = !!sprint && fwd > 0.3;
   const water = inWater(P.pos.x, P.pos.z) && P.pos.y < 0.3;
 
   if (P.climbing) {
+    P.sprinting = false;
     updateClimb(dt, fwd, str, wantsJump);
-    P.moving = Math.abs(fwd) + Math.abs(str) > 0.12;
   } else {
+    const startX = P.pos.x, startZ = P.pos.z;
     const sin = Math.sin(P.yaw), cos = Math.cos(P.yaw);
     const wx = -sin * fwd + cos * str;
     const wz = -cos * fwd - sin * str;
@@ -381,26 +381,25 @@ export function updatePlayer(dt, camera) {
       P.climbRegrab = 0.30; // launching beside a trunk must not cancel jump
       sfx.squeak();
     }
-    if (P.moving) {
-      const t = nearestTrunk(P.pos);
-      if (t) {
-        const toward = ((t.x - P.pos.x) * wx + (t.z - P.pos.z) * wz) / wl;
-        if (mayAttachToTrunk(P, t, toward)) {
-          P.climbing = t;
-          P.grounded = false; // climbing is not standing on the lawn
-          P.climbAngle = Math.atan2(P.pos.x - t.x, P.pos.z - t.z);
-          P.vel.set(0, 0, 0);
-        }
-      }
-    }
-    if (P.climbing) updateClimb(dt, fwd, str, false);
-    else {
+    const trunk = fwd >= 0.25 && findTrunkGrip(P, S.trees, wx, wz, RADIUS);
+    if (trunk) {
+      P.climbing = trunk;
+      P.grounded = P.sprinting = false;
+      P.climbAngle = Math.atan2(P.pos.x - trunk.x, P.pos.z - trunk.z);
+      climbPhase = 0;
+      P.vel.set(0, 0, 0);
+      updateClimb(dt, fwd, str, false);
+    } else {
       const steps = Math.max(1, Math.ceil(dt / PHYSICS_DT));
       const subDt = dt / steps;
       for (let i = 0; i < steps; i++) moveSubstep(subDt, wx, wz, wl, mag, speed);
+      if (P.grounded) {
+        const distance = Math.hypot(P.pos.x - startX, P.pos.z - startZ);
+        P.moving &&= distance > dt * 0.12;
+        runPhase += distance * (P.sprinting ? 2.4 : 3);
+      }
     }
   }
-  if (P.grounded && P.moving) runPhase += dt * (P.sprinting ? 16 : 10);
   syncPlayerCamera(camera);
   animatePaws(dt, camera);
 }
@@ -420,7 +419,7 @@ export function syncPlayerCamera(camera) {
   }
   const bob = P.grounded && P.moving ? Math.sin(runPhase * 2) * 0.02 : 0;
   const eye = S.debugShot && Number.isFinite(S.debugEye) ? S.debugEye : EYE;
-  camera.position.set(P.pos.x, P.pos.y + eye + bob, P.pos.z);
+  camera.position.set(P.pos.x, P.pos.y + eye + bob - P.perchDip, P.pos.z);
   // A human-height *inspection camera* should not display squirrel paws
   // suspended at 1.7m. Normal gameplay and squirrel-height shots are unchanged.
   paws.visible = !(S.debugShot && eye >= 1);
@@ -432,40 +431,40 @@ export function syncPlayerCamera(camera) {
 
 function updateClimb(dt, fwd, str, wantsJump) {
   const P = S.player, t = P.climbing;
-  const climbSpeed = 2.6;
-  P.pos.y += fwd * climbSpeed * dt;
-  if (str !== 0) {
-    P.climbAngle += str * dt * 1.6 / Math.max(0.6, t.r + 0.3);
-  }
-  const rr = t.r + 0.3;
-  P.pos.x = t.x + Math.sin(P.climbAngle) * rr;
-  P.pos.z = t.z + Math.cos(P.climbAngle) * rr;
-  P.yaw = P.climbAngle; // face the trunk (camera forward = (-sin yaw, -cos yaw))
   if (wantsJump) {
-    // leap off
+    const heading = climbJumpHeading(P.climbAngle, P.yaw);
     P.climbing = null;
+    P.climbDismount = t;
     P.climbRegrab = 0.38; // intentional dismount, no instant re-attachment
-    P.vel.set(Math.sin(P.climbAngle) * 4.5, 5.2, Math.cos(P.climbAngle) * 4.5);
+    P.vel.set(Math.sin(heading) * 4.5, 5.2, Math.cos(heading) * 4.5);
     P.grounded = false;
+    sfx.squeak();
     return;
   }
-  if (P.pos.y >= t.canopyY - 0.6) {
-    // A missing/too-distant platform must NEVER turn a 7m climb into an
-    // instant teleport back to the park lawn. Stay attached at the top so
-    // the player can rotate or leap off, until real canopy support exists.
-    const top = surfaceAt(P.pos.x, P.pos.z, P.pos.y, 1.6);
-    if (mayTransferToCanopy(P.pos.y, top, t.canopyY)) {
-      P.pos.y = top;
-      P.climbing = null;
-      P.grounded = true;
-      P.vel.set(0, 0, 0);
-    } else {
-      P.pos.y = t.canopyY - 0.6;
-      P.grounded = false;
-      P.vel.set(0, 0, 0);
-    }
-  } else if (P.pos.y <= t.gy + 0.02) {
-    P.pos.y = t.gy;
+  const r = playerTrunkContact(t);
+  const mag = Math.max(1, Math.hypot(fwd, str));
+  const turn = str / mag * dt * 1.6 / r;
+  const angle = P.climbAngle + turn;
+  const x = t.x + Math.sin(angle) * r, z = t.z + Math.cos(angle) * r;
+  const topY = t.canopyY - 0.6;
+  const floor = playerGroundHeight(x, z);
+  const nextY = P.pos.y + fwd / mag * 2.6 * dt;
+  const support = nextY >= topY ? surfaceAt(x, z, topY, 1.6) : -Infinity;
+  const canExit = mayTransferToCanopy(topY, support, t.canopyY);
+  const y = Math.max(floor, Math.min(canExit ? support : topY, nextY));
+  // Orbit with the body, but retain where the player aimed relative to the trunk.
+  const travel = Math.hypot(P.pos.y - y, turn * r);
+  P.moving = travel > dt * 0.12;
+  climbPhase += travel * 4;
+  P.climbAngle = angle;
+  P.yaw += turn;
+  P.pos.set(x, y, z);
+  if (canExit && y === support) {
+    P.climbing = null;
+    P.grounded = true;
+    P.vel.set(0, 0, 0);
+  } else if (fwd < 0 && P.pos.y <= floor + 0.02) {
+    P.pos.y = floor;
     P.climbing = null;
     P.grounded = true;
     P.vel.set(0, 0, 0);
@@ -487,11 +486,11 @@ function animatePaws(dt, camera) {
     tL = 1; tR = 1;
   } else if (P.climbing) {
     // alternating reaches up the trunk
-    const a = Math.sin(now * 9) * 0.04;
+    const a = Math.sin(climbPhase) * 0.04;
     pawL.position.set(-0.075, -0.188 + a, -0.285);
     pawR.position.set(0.075, -0.188 - a, -0.285);
     pawL.rotation.x = -0.1; pawR.rotation.x = -0.1;
-    tL = 0.95; tR = 0.95;
+    tL = tR = 0.95 * Math.max(0, Math.cos(P.yaw - P.climbAngle));
   } else if (P.biteAnim > 0) {
     const k = Math.sin((0.22 - P.biteAnim) / 0.22 * Math.PI);
     pawR.position.set(0.06, -0.2, -0.29 - k * 0.13);
