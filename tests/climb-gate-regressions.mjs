@@ -9,6 +9,8 @@ const player=()=>({pos:{y:0},grounded:true,climbing:null,climbRegrab:0});
 test('grounded squirrel may scramble when running directly at trunk',()=>{
   const p=player();assert.equal(mayAttachToTrunk(p,tree,.8),true);
   assert.equal(mayAttachToTrunk(p,tree,.6),false);
+  p.pos.y=-.35;assert.equal(mayAttachToTrunk(p,tree,.8),true,'downhill slope within body overlap grabs trunk');
+  p.pos.y=-.5;assert.equal(mayAttachToTrunk(p,tree,.8),false,'below body overlap does not grab trunk');
 });
 test('jump-off cannot instantly reattach to same trunk',()=>{
   const p=player();p.grounded=false;p.pos.y=4;p.climbRegrab=.35;

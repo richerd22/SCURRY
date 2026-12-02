@@ -11,7 +11,7 @@ export function mayTransferToCanopy(climbFeetY, supportY, canopyY) {
 
 export function mayAttachToTrunk(player, tree, approach) {
   if (!tree || player.climbing || player.climbRegrab > 0) return false;
-  if (player.pos.y < tree.gy - 0.2 || player.pos.y >= tree.trunkTop - 0.5) return false;
+  if (player.pos.y + 0.25 <= tree.gy - 0.2 || player.pos.y >= tree.trunkTop - 0.5) return false;
   if (!player.grounded && player.pos.y <= tree.gy + 0.3) return false;
   return approach > (player.grounded ? 0.65 : 0.5);
 }
