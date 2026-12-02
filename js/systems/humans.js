@@ -45,14 +45,16 @@ function playActorClip(a, name, start = 0, once = false) {
   if (!a.actions) return;
   const next = a.actions[name];
   if (!next || a.currentAction === next) return;
-  if (a.currentAction) a.currentAction.fadeOut(0.25);
+  const prev = a.currentAction;
+  if (prev) prev.fadeOut(0.25);
   next.reset();
   if (once) {
     next.setLoop(THREE.LoopOnce, 1);
     next.clampWhenFinished = true;
   }
   next.time = start;
-  next.fadeIn(0.25).play();
+  if (prev) next.fadeIn(0.25).play();
+  else { next.play(); a.mixer.update(0); }
   a.currentAction = next;
 }
 function applyActorClip(a) {

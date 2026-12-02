@@ -288,7 +288,7 @@ body:not(.playing) :is(.hud, .park-tools, #touchui) { display: none !important; 
 #hud-gossip { bottom: calc(5% + env(safe-area-inset-bottom)); color: var(--gold); transition: opacity .3s; }
 #hud-help { bottom: 10px; left: var(--hud-x); color: var(--muted); font-size: 11px; }
 .tbtn.available { border-color: var(--gold); background: #423814e8; color: #ffe8b6; }
-body.touch #hud-prompt { bottom: max(34%, calc(174px + env(safe-area-inset-bottom))); }
+body.touch #hud-prompt { bottom: max(36%, calc(298px + env(safe-area-inset-bottom))); }
 
 @media (max-width: 700px) {
   :root { --hud-x: 10px; }

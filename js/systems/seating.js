@@ -56,6 +56,7 @@ export function buildSeating(scene, { makeHuman, setPose, setLook, registerHuman
         p.perch = slot;
         p.pos.set(slot.x, slot.y, slot.z);
         p.vel.set(0, 0, 0);
+        p.yaw = slot.rotY + Math.PI;
         p.moving = false;
       },
     });
