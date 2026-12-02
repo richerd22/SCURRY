@@ -87,7 +87,7 @@ function bridgeRng(a, b) {
 }
 
 const LIMB_RADIAL = 8;
-function appendLimb({ pos, uv, idx }, rings, side, phase, walkable) {
+function appendLimb({ pos, uv, idx }, rings, side, phase, crowns = []) {
   const stride = LIMB_RADIAL + 1;
   const offset = pos.length / 3;
   const vertices = [];
@@ -98,11 +98,15 @@ function appendLimb({ pos, uv, idx }, rings, side, phase, walkable) {
     for (let j = 0; j <= LIMB_RADIAL; j++) {
       const th = (j / LIMB_RADIAL) * Math.PI * 2;
       const across = Math.cos(th) * r * (1 + .1 * Math.sin(3 * th + phase + length * .6));
-      const v = {
-        x: Math.fround(x + side.x * across),
-        y: Math.fround(y - (1 - Math.sin(th)) * depth),
-        z: Math.fround(z + side.z * across),
-      };
+      const vx = Math.fround(x + side.x * across), vz = Math.fround(z + side.z * across);
+      let camber = 1;
+      if (j <= LIMB_RADIAL / 2 || j === LIMB_RADIAL) {
+        for (const crown of crowns) {
+          const edge = Math.abs(Math.hypot(vx - crown.x, vz - crown.z) - crown.r);
+          camber = Math.min(camber, Math.max(0, edge - .36) / .7);
+        }
+      }
+      const v = { x: vx, y: Math.fround(y - (1 - Math.sin(th)) * depth * camber), z: vz };
       vertices.push(v);
       pos.push(v.x, v.y, v.z);
       uv.push(j / LIMB_RADIAL, length / 1.35);
@@ -114,12 +118,12 @@ function appendLimb({ pos, uv, idx }, rings, side, phase, walkable) {
       const a = i * stride + j, b = a + stride;
       idx.push(offset + a, offset + a + 1, offset + b,
         offset + b, offset + a + 1, offset + b + 1);
-      if (walkable && j < LIMB_RADIAL / 2) {
+      if (crowns.length && j < LIMB_RADIAL / 2) {
         branchTop.push([vertices[a], vertices[a + 1], vertices[b]],
           [vertices[b], vertices[a + 1], vertices[b + 1]]);
       }
     }
-    if (walkable) {
+    if (crowns.length) {
       const top = branchTop.flat();
       S.platformSegments.push({
         branchTop,
@@ -140,15 +144,22 @@ function buildBridge(batches, a, b) {
   if (d < .01) return 0;
   const side = { x: dz / d, z: -dx / d };
   const ya = platY(a), yb = platY(b);
-  const t0 = Math.min(.43, platR(a) * .82 / d);
-  const t1 = Math.max(.57, 1 - platR(b) * .82 / d);
+  const crowns = [a, b].map(t => S.platforms.find(p =>
+    p.x === t.x && p.z === t.z && p.y === platY(t)));
+  const exit = Math.min(1, crowns[0].r / d), entry = Math.max(0, 1 - crowns[1].r / d);
+  // No part of a crown projects past these joins along the route axis.
+  // When crowns touch, put the extra ramp length over the lower disc.
+  const rise = Math.abs(yb - ya);
+  const runway = Math.min(1, Math.max(.1, rise * .65) / d);
+  const t0 = ya < yb ? Math.max(0, Math.min(exit, entry - runway)) : exit;
+  const t1 = ya < yb ? entry : Math.min(1, Math.max(entry, exit + runway));
   const R = bridgeRng(a, b);
   const bend = (R() < .5 ? -1 : 1) * Math.min(1.4, d * (.055 + R() * .045));
   const phase = R() * Math.PI * 2;
-  const sag = Math.min(.68, d * .052);
+  const sag = Math.min(.68, d * .052, Math.max(0, entry - exit) * d * .12);
   const n = Math.max(8, Math.ceil(d / .65));
-  const rings = Array.from({ length: n + 1 }, (_, i) => {
-    const t = i / n, u = Math.max(0, Math.min(1, (t - t0) / (t1 - t0)));
+  const ringAt = t => {
+    const u = t <= t0 ? 0 : t >= t1 ? 1 : (t - t0) / (t1 - t0);
     const curve = Math.sin(Math.PI * t) * (bend + .18 * Math.sin(phase + t * 9));
     const rootA = Math.exp(-t * d / 1.45), rootB = Math.exp(-(1 - t) * d / .85);
     const r = .64 - .21 * t + .38 * rootA + .23 * rootB + .035 * Math.sin(phase + t * 16);
@@ -158,15 +169,17 @@ function buildBridge(batches, a, b) {
       z: a.z + dz * t + side.z * curve,
       r, depth: r * .69 + .31 * rootA + .15 * rootB,
     };
-  });
+  };
+  const knots = [...Array.from({ length: n + 1 }, (_, i) => i / n), t0, t1].sort((a,b) => a - b);
+  const rings = knots.filter((t,i) => !i || t - knots[i - 1] > 1e-6).map(ringAt);
 
   const key = Math.floor((a.x + b.x) / 64) + ',' + Math.floor((a.z + b.z) / 64);
   if (!batches.has(key)) batches.set(key, { pos: [], uv: [], idx: [] });
   const batch = batches.get(key);
-  appendLimb(batch, rings, side, phase, true);
+  appendLimb(batch, rings, side, phase, crowns);
 
   for (const t of d > 10 ? [.32, .67] : [.52]) {
-    const root = rings[Math.round(n * t)], sign = R() < .5 ? -1 : 1;
+    const root = ringAt(Math.round(n * t) / n), sign = R() < .5 ? -1 : 1;
     const reach = .8 + R() * .65;
     const fx = side.x * sign * reach + dx / d * .6, fz = side.z * sign * reach + dz / d * .6;
     const length = Math.hypot(fx, fz), forkSide = { x: fz / length, z: -fx / length };
@@ -179,7 +192,7 @@ function buildBridge(batches, a, b) {
         r, depth: r,
       };
     });
-    appendLimb(batch, fork, forkSide, phase, false);
+    appendLimb(batch, fork, forkSide, phase);
   }
   return d;
 }
