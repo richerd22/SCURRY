@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight, visibleGroundHeight } from './world.js';
+import { buildPostLampPools } from './post-lamps.js';
 import { plankTex, glowTex } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadModel } from '../systems/models.js';
@@ -172,18 +173,8 @@ function buildLamps(scene) {
   for (let z = -80; z <= 80; z += 26) { lampSpots.push([106, z]); lampSpots.push([-96, z + 8]); lampSpots.push([-168, z]); }
   for (let z = -70; z <= 70; z += 24) lampSpots.push([54, z]);
   lampSpots.push([-132, -67], [-132, 67], [-44, -40], [-44, 40], [140, 28], [126, 54]);
+  buildPostLampPools(lampSpots);
   const glowTexture = glowTex();
-  // volumetric-feel light cones: additive gradient cones under each bulb,
-  // opacity driven by the daycycle lamp factor via S.lampConeMat
-  const coneMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-    uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0xffb45e) } },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform float uOpacity; uniform vec3 uColor; varying vec2 vUv;' +
-      'void main(){ float a = pow(clamp(vUv.y, 0.0, 1.0), 1.7) * uOpacity; gl_FragColor = vec4(uColor, a); }',
-  });
-  S.lampConeMat = coneMat;
-  const coneGeo = new THREE.ConeGeometry(1.7, 3.0, 12, 1, true);
   let lampIndex = 0;
   for (const [x, z] of lampSpots) {
     const gy = groundHeight(x, z);
@@ -193,13 +184,10 @@ function buildLamps(scene) {
     const bulbMat = new THREE.MeshStandardMaterial({ color: 0xe6dcc0, roughness: 0.35, emissive: 0xffb45e, emissiveIntensity: 0 });
     const bulb = new THREE.Mesh(glassGeo, bulbMat); bulb.position.y = LANTERN_Y; g.add(bulb);
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture, color: 0xffbe78, transparent: true, opacity: 0, depthWrite: false }));
-    sprite.scale.set(4.5, 4.5, 1);
+    sprite.scale.set(3.2, 3.2, 1);
     sprite.position.y = LANTERN_Y;
     g.add(sprite);
-    const cone = new THREE.Mesh(coneGeo, coneMat);
-    cone.position.y = LANTERN_Y - 1.5;
-    g.add(cone);
-    // a real PointLight only every 4th lamp (shader budget); glow sprites carry the rest
+    // Only every fourth post also lights nearby objects with a real PointLight.
     let light = null;
     if (lampIndex++ % 4 === 0) {
       light = new THREE.PointLight(0xffb45e, 0, 17, 1.6);

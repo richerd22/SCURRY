@@ -22,7 +22,7 @@ const browser = await chromium.launch({
     '--disable-gpu-sandbox',
   ],
 });
-async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false) {
+async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false, hour = 17.6) {
   const context = await browser.newContext({
     viewport: mobile ? { width: 390, height: 844 } :
       pose === 'seat-chairs' ? { width: 800, height: 560 } : { width: 1024, height: 720 },
@@ -47,7 +47,7 @@ async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false
       arenaRequests.push(request.url());
   });
   const title = (mobile ? 'mobile-' : 'desktop-') + pose +
-    (eye!==0.25 ? '-human-eye' : '')+(offlineArena?'-offline':'');
+    (eye!==0.25 ? '-human-eye' : '')+(offlineArena?'-offline':'')+(hour===0?'-midnight':'');
   page.on('pageerror', e => faults.push(title + ': JS ' + (e.stack || e.message)));
   page.on('console', m => {
     if(m.type()!=='error')return;
@@ -57,7 +57,7 @@ async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false
     faults.push(title + ': console ' + m.text());
   });
   try {
-    const url = base + '/?shot=' + encodeURIComponent(pose) + '&lowq=1&t=17.6' +
+    const url = base + '/?shot=' + encodeURIComponent(pose) + '&lowq=1&t=' + hour +
       '&eye=' + eye +
       (mobile ? '&touch=1' : '')+
       (offlineArena||pose.startsWith('tdgarden')?'&qa=1':'');
@@ -109,6 +109,22 @@ async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false
     }
     if(pose==='fenwayhood')assert.equal(largeHoodRequests.length,1,
       'Fenway hood screenshot failed to demand-load its real building model');
+    if (pose === 'lamps' && hour === 0) {
+      const lighting = await page.evaluate(async () => {
+        const { S } = await import('/js/state.js');
+        const { postLampLevel } = await import('/js/world/post-lamps.js');
+        const pond = S.frogPondMat;
+        return {
+          poolLevel: postLampLevel.value,
+          separatePond: pond !== S.waterMat && S.waterMeshes.some(mesh => mesh.material === pond),
+          coolPond: pond.emissive.b > pond.emissive.r,
+          subduedPond: pond.emissiveIntensity < S.waterMat.emissiveIntensity,
+        };
+      });
+      assert.ok(lighting.separatePond && lighting.coolPond && lighting.subduedPond,
+        'Frog Pond must use a separate, subdued cool grade at midnight');
+      assert.ok(lighting.poolLevel > 0, 'post-lamp ground pools must be lit at midnight');
+    }
     // SwiftShader screenshots occasionally need >30s when other WebGL
     // CI workers share a saturated runner. Keep the actual screenshot
     // mandatory; only extend the I/O deadline, never skip visual proof.
@@ -1282,6 +1298,7 @@ try {
   if (suite==='all'||suite==='visuals') {
     await checkScene('spawn');
     await checkScene('garden');
+    await checkScene('lamps', false, 0.25, false, 0);
     await checkScene('bench',false,1.7);
     await checkScene('seat-chairs',false,1.7);
     await checkScene('tdgarden');
