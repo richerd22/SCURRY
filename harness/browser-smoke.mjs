@@ -157,6 +157,44 @@ async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false
   }
 }
 
+async function checkCanopyWalk(page, touch) {
+  await page.evaluate(async () => {
+    const { surfaceAt } = await import('/js/systems/player.js');
+    // Open-air middle of the Common-to-Charles snag limb, toward the street.
+    const x = -35.8, z = -38.94;
+    const y = surfaceAt(x, z, 10);
+    if (y < 8) throw Error('missing Charles snag branch');
+    window.__scurryQA.place(x, y, z, Math.PI / 2);
+  });
+  if (touch) {
+    await page.evaluate(() => {
+      const stick = document.getElementById('stick-base'), r = stick.getBoundingClientRect();
+      stick.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles:true, cancelable:true, pointerType:'touch', pointerId:46,
+        clientX:r.left + r.width/2, clientY:r.top + r.height/2 - 52,
+      }));
+    });
+  } else await page.keyboard.down('w');
+  let walk;
+  try {
+    walk = await page.evaluate(() => window.__scurryQA.traceTerrainWalk(100, true));
+  } finally {
+    if (touch) {
+      await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles:true, pointerType:'touch', pointerId:46,
+      })));
+    } else await page.keyboard.up('w');
+  }
+  assert.ok(walk.horizontalDistance > 2.5, 'squirrel must run along the branch');
+  assert.ok(walk.start.y - walk.end.y > .2, 'squirrel must follow the sag in the wood');
+  assert.equal(walk.nonGround, 0, 'squirrel must stay grounded on the branch');
+  assert.equal(walk.climbs, 0, 'squirrel must not grab a trunk in the open span');
+  assert.ok(walk.minMeshClear >= -.02 && walk.maxMeshClear <= .02,
+    'squirrel feet must track rendered bark: ' + JSON.stringify(walk));
+  console.log('CANOPY ' + (touch ? 'touch' : 'desktop') + ': PASS ' +
+    walk.horizontalDistance.toFixed(2) + 'm on rendered bark');
+}
+
 // Unlike screenshot poses, this scenario clicks PLAY and drives the live
 // squirrel with real keyboard input. Local-only QA data gives a stable
 // assertion surface without exposing player coordinates in production.
@@ -813,6 +851,7 @@ async function checkGameplay() {
         minMeshClear:+walk.minMeshClear.toFixed(3),ungrounded:walk.nonGround}));
     }
     writeFileSync(out+'/terrain-traversal.json',JSON.stringify(traversals,null,2));
+    await checkCanopyWalk(page, false);
     // Actual climb-controller adversarial case: with no elevated support,
     // reaching canopy height must NOT snap all the way down to the lawn.
     const missingCanopy=await page.evaluate(()=>window.__scurryQA.probeMissingCanopy());
@@ -1081,6 +1120,7 @@ async function checkTouchGameplay() {
         new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',pointerId:45})
       ));
     }
+    await checkCanopyWalk(page, true);
     await page.locator('#btn-sprint').tap();
     assert.equal((await get()).touch.sprint,true,'sprint toggles on');
     await page.locator('#btn-sprint').tap();

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 // Data URL works even in Node releases that assume .js is CommonJS without package.json.
 const src = readFileSync(new URL('../js/systems/collision.js', import.meta.url), 'utf8');
 const collision = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
-const { meshTerrainHeight, walkSurface, resolveHorizontal } = collision;
+const { createSurfaceIndex, meshTerrainHeight, walkSurface, resolveHorizontal } = collision;
 
 test('the ground matches the two triangles of the rendered PlaneGeometry', () => {
   const g = new Float32Array([0, 0, 0, 2]);
@@ -24,6 +24,19 @@ test('thin canopy highway boxes support feet at full height', () => {
   const b = [{ minX: 2, maxX: 2.55, minZ: -0.4, maxZ: 0.4, y: 8.6 }];
   assert.equal(walkSurface(2.22, 0, 8.7, 0.1, 0, [], b, []), 8.6);
   assert.equal(walkSurface(2.88, 0, 8.7, 0.1, 0, [], b, []), 0);
+});
+test('branch faces support the curved bark, not empty space inside their bounding boxes', () => {
+  const a = { x: 0, y: 7, z: 0 }, b = { x: 0, y: 8, z: 1 };
+  const c = { x: 2, y: 6, z: 1 }, d = { x: 2, y: 7, z: 2 };
+  const strips = [{ minX: 0, maxX: 2, minZ: 0, maxZ: 2, branchTop: [[a, b, c], [c, b, d]] }];
+  for (const index of [null, createSurfaceIndex([], [], strips, 1)]) {
+    const support = (x, z, ref = 8) => walkSurface(x, z, ref, .25, 0, [], [], strips, index);
+    assert.equal(support(1, 1), 7);
+    assert.equal(support(1, .75), 6.75);
+    assert.equal(support(1, 1.25), 7.25);
+    assert.equal(support(1.5, .25), 0);
+    assert.equal(support(1, 1, 0), 0);
+  }
 });
 test('fences require a leap but the top rail is walkable', () => {
   const rails = [{ x0: 0, z0: 0, x1: 10, z1: 0, r: 0.19, y: 0.975, jumpOnly: true }];
