@@ -94,27 +94,51 @@ function dressPerson(m, a) {
 
 function poseBlanketOwner(a, model) {
   const action = a.actions.Sitting;
-  if (action) {
-    action.play();
-    action.time = .7;
-    a.mixer.update(0);
-    action.paused = true;
-    const up = new THREE.Vector3(0, 1, 0);
-    const parent = new THREE.Quaternion(), world = new THREE.Quaternion();
-    const thigh = new THREE.Vector3(), shin = new THREE.Vector3();
-    for (const side of ['L', 'R']) {
-      const leg = model.getObjectByName('LowerLeg' + side) || model.getObjectByName('LowerLeg.' + side);
-      if (!leg) continue;
-      leg.parent.getWorldQuaternion(parent);
-      leg.getWorldQuaternion(world);
-      thigh.copy(up).applyQuaternion(parent).setY(0).normalize();
-      shin.copy(up).applyQuaternion(world);
-      world.premultiply(new THREE.Quaternion().setFromUnitVectors(shin, thigh));
-      leg.quaternion.copy(parent.invert().multiply(world));
-    }
-  }
+  if (!action) return false;
   const g = a.group;
-  g.position.y = seatedOriginY(g.userData.blanketSeat, g.scale.y, true);
+  const joint = (name, side) => model.getObjectByName(name + side) || model.getObjectByName(name + '.' + side);
+  const legs = ['L', 'R'].map((side, i) => ({
+    outward: i === 0 ? 1 : -1,
+    hip: joint('UpperLeg', side), knee: joint('LowerLeg', side), foot: joint('Foot', side),
+  }));
+  if (legs.some(({ hip, knee, foot }) => !hip || !knee?.children.length || !foot)) return false;
+  const localPosition = bone => g.worldToLocal(bone.getWorldPosition(new THREE.Vector3()));
+  for (const leg of legs) {
+    leg.ankle = leg.knee.children[0];
+    // The shoes have their own bone chain, not parented to the shins.
+    leg.shoeOffset = localPosition(leg.foot).sub(localPosition(leg.ankle));
+    leg.shoeRotation = leg.foot.getWorldQuaternion(new THREE.Quaternion());
+  }
+  action.play();
+  action.time = SEATED_TIME;
+  a.mixer.update(0);
+  action.paused = true;
+
+  const facing = g.getWorldQuaternion(new THREE.Quaternion());
+  const worldRotation = (bone, rotation) => bone.quaternion.copy(
+    bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(rotation));
+  function aim(bone, tip, direction) {
+    const axis = tip.getWorldPosition(new THREE.Vector3())
+      .sub(bone.getWorldPosition(new THREE.Vector3())).normalize();
+    const target = direction.normalize().applyQuaternion(facing);
+    const turn = new THREE.Quaternion().setFromUnitVectors(axis, target);
+    worldRotation(bone, turn.multiply(bone.getWorldQuaternion(new THREE.Quaternion())));
+  }
+  for (const { outward, hip, knee, ankle, foot, shoeOffset, shoeRotation } of legs) {
+    aim(hip, knee, new THREE.Vector3(outward * .64, .12, .75));
+    aim(knee, ankle, new THREE.Vector3(-outward * .38, -.275, .8));
+    const shoe = g.localToWorld(localPosition(ankle).add(shoeOffset));
+    foot.position.copy(foot.parent.worldToLocal(shoe));
+    worldRotation(foot, shoeRotation);
+  }
+  const hips = localPosition(legs[0].hip).lerp(localPosition(legs[1].hip), .5);
+  model.position.x -= hips.x;
+  model.position.z -= hips.z;
+  g.updateMatrixWorld(true);
+  const soles = new THREE.Box3().setFromObject(model, true).min.y;
+  if (!Number.isFinite(soles)) return false;
+  g.position.y += g.userData.blanketSeat.y - soles + .004;
+  return true;
 }
 
 function seatRigHip(a, model, url) {
@@ -146,7 +170,6 @@ function attachPersonModel(a) {
     fitHeight(m, 1.78);
     shadowify(m);
     dressPerson(m, a);
-    for (const c of [...a.group.children]) { if (!c.userData.keep) c.visible = false; }
     a.group.add(m);
     a.mixer = new THREE.AnimationMixer(m);
     a.actions = {};
@@ -154,9 +177,15 @@ function attachPersonModel(a) {
       const clip = findClip(tpl.animations, name);
       if (clip) a.actions[name] = a.mixer.clipAction(clip);
     }
+    const blanketSeat = a.group.userData.blanketSeat;
+    if (blanketSeat && !poseBlanketOwner(a, m)) {
+      m.removeFromParent();
+      a.mixer = a.actions = null;
+      return;
+    }
+    for (const c of a.group.children) { if (c !== m && !c.userData.keep) c.visible = false; }
     a.model = true;
-    if (a.group.userData.blanketSeat) poseBlanketOwner(a, m);
-    else {
+    if (!blanketSeat) {
       if (a.group.userData.seatVisitor) {
         if (!seatedHips.has(url)) seatRigHip(a, m, url);
         a.seatedHip = seatedHips.get(url);
@@ -217,6 +246,11 @@ function setSeatPose(h, role, stride = 0) {
   p.armL.position.y = p.armR.position.y = sitting ? .8 : 1.12;
   p.head.position.y = sitting ? 1.3 : 1.66;
   p.hair.position.y = sitting ? 1.33 : 1.69;
+  if (sitting && h.userData.blanketSeat) {
+    p.legL.rotation.x = p.legR.rotation.x = -Math.PI / 2;
+    p.legL.position.y = p.legR.position.y = .58;
+    p.torso.position.y = .815;
+  }
 }
 
 const wanderers = [];

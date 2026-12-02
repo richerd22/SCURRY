@@ -22,8 +22,23 @@ class Mesh {
     this.rotation = {x:0,y:0,z:0}; this.children = [];
   }
   add(x) { this.children.push(x); }
+  clone() {
+    const copy = new this.constructor(this.geometry, this.material);
+    for (const child of this.children) copy.add(child.clone());
+    return copy;
+  }
 }
-const THREE = { SphereGeometry: class {}, MeshStandardMaterial: class {}, Mesh, Vector3 };
+class Shape {
+  moveTo() { return this; }
+  lineTo() { return this; }
+  closePath() { return this; }
+}
+class ExtrudeGeometry {
+  rotateX() { return this; }
+  translate() { return this; }
+}
+const THREE = { SphereGeometry: class {}, MeshStandardMaterial: class {}, Mesh, Vector3,
+  Group: Mesh, Shape, ExtrudeGeometry, CatmullRomCurve3: class {}, TubeGeometry: class {} };
 let moduleCounter = 0;
 async function harness() {
   const S = {

@@ -13,8 +13,6 @@ import { ACORN_PATCH, NUT_CARRY_LIMIT, WINTER_PANTRY_GOAL, crossedPantryMileston
 
 const FOOD_STYLE = {
   acorn:    { color: 0x7a4a22, s: 0.055 },
-  pretzel:  { color: 0xa06a28, s: 0.06 },
-  sandwich: { color: 0xe3d3a2, s: 0.07 },
   peanut:   { color: 0xc8a86a, s: 0.045 },
   popcorn:  { color: 0xf5edd6, s: 0.05 },   // arena spill (TD Garden destination)
   croissant:{ color: 0xd9a860, s: 0.075 },  // rat-market premium
@@ -26,7 +24,39 @@ const foodMats = {};
 const capGeo = new THREE.SphereGeometry(FOOD_STYLE.acorn.s * 0.95, 8, 5);
 const capMat = new THREE.MeshStandardMaterial({ color: 0x54331a, roughness: 1 });
 
+function makeSandwich() {
+  const group = new THREE.Group();
+  for (const [y, height, size, color] of [
+    [-.035,.028,1,0xe5be75], [-.012,.014,1.05,0x569134], [-.001,.013,.97,0xc56a48],
+    [.021,.030,1,0xf3d497],
+  ]) {
+    const shape = new THREE.Shape().moveTo(-.09 * size, -.067 * size)
+      .lineTo(.094 * size, -.061 * size).lineTo(-.068 * size, .10 * size).closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: height, bevelEnabled: true, bevelSize: .005, bevelThickness: .003, bevelSegments: 1,
+    }).rotateX(-Math.PI / 2).translate(0, y - height / 2, 0);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: .92 }));
+    mesh.castShadow = true;
+    group.add(mesh);
+  }
+  return group;
+}
+
+function makePretzel() {
+  const knots = [[-.053,-.037,0],[.004,.025,0],[.052,.047,0],[.089,.019,0],[.085,-.035,0],
+    [.035,-.058,0],[-.035,-.058,0],[-.085,-.035,0],[-.089,.019,0],[-.052,.047,0],
+    [-.004,.025,.026],[.053,-.037,0]];
+  const strand = new THREE.CatmullRomCurve3(knots.map(([x,z,over]) => new THREE.Vector3(x, -.037 + over, z)));
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(strand, 36, .013, 6),
+    new THREE.MeshStandardMaterial({ color: 0xb66a2a, roughness: .76 }));
+  mesh.castShadow = true;
+  return mesh;
+}
+
+const snackTemplates = { sandwich: makeSandwich(), pretzel: makePretzel() };
+
 function makeFoodMesh(type) {
+  if (snackTemplates[type]) return snackTemplates[type].clone();
   const st = FOOD_STYLE[type];
   const mat = foodMats[type] || (foodMats[type] = new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.9 }));
   const m = new THREE.Mesh(geoCache, mat);
@@ -104,8 +134,8 @@ export function initFood() {
   }
   // blanket food: stealable
   for (const b of S.blankets) {
-    spawnFood('sandwich', b.x + 0.4, b.z - 0.3, { steal: true, blanket: b, y: b.gy + 0.06 });
-    spawnFood('pretzel', b.x - 0.5, b.z + 0.5, { steal: true, blanket: b, y: b.gy + 0.06 });
+    spawnFood('sandwich', b.x + 0.4, b.z - 0.3, { steal: true, blanket: b, y: b.support.y });
+    spawnFood('pretzel', b.x - 0.5, b.z + 0.5, { steal: true, blanket: b, y: b.support.y });
   }
   // trash can jackpots: interactable digs
   for (const c of S.trashCans || []) {
