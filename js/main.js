@@ -492,16 +492,17 @@ if (qaLocal) {
       const tree = S.trees.find(t => t.hollow);
       return { x: tree.x, z: tree.z, canopyY: tree.canopyY, contact: playerTrunkContact(tree) };
     },
-    traceTerrainWalk: (steps = 540) => {
+    traceTerrainWalk: (steps = 540, onBranch = false) => {
       if (!S.started||S.paused||S.relocating) throw new Error('not playing');
       if (!Number.isInteger(steps)||steps<1||steps>1200)throw new RangeError('steps');
-      const terrain=scene.children.find(o=>o.userData.scurryTerrainMesh);
-      if (!terrain) throw new Error('missing rendered terrain mesh');
+      const surfaces=scene.children.filter(o=>onBranch
+        ? o.userData.scurryCanopyBranches : o.userData.scurryTerrainMesh);
+      if (!surfaces.length) throw new Error('missing rendered walk surface');
       const ray=new THREE.Raycaster();
       const down=new THREE.Vector3(0,-1,0);
       const rayOrigin=new THREE.Vector3();
       const p=S.player, start={x:p.pos.x,y:p.pos.y,z:p.pos.z};
-      let minClear=Infinity,minMeshClear=Infinity,maxStepY=0;
+      let minClear=Infinity,minMeshClear=Infinity,maxMeshClear=-Infinity,maxStepY=0;
       let nonGround=0,climbs=0,penetrations=0,meshSamples=0;
       const samples=[];
       let prevY=p.pos.y;
@@ -516,9 +517,10 @@ if (qaLocal) {
         if(p.climbing)climbs++;
         if(i%20===0||i===steps-1){
           rayOrigin.set(p.pos.x,60,p.pos.z);ray.set(rayOrigin,down);
-          const hit=ray.intersectObject(terrain,false)[0];
-          if(!hit)throw new Error('walk beyond rendered terrain');
+          const hit=ray.intersectObjects(surfaces,false)[0];
+          if(!hit)throw new Error('walk beyond rendered surface');
           minMeshClear=Math.min(minMeshClear,p.pos.y-hit.point.y);
+          maxMeshClear=Math.max(maxMeshClear,p.pos.y-hit.point.y);
           meshSamples++;
           samples.push({i,x:+p.pos.x.toFixed(2),z:+p.pos.z.toFixed(2),
             feet:+p.pos.y.toFixed(3),mesh:+hit.point.y.toFixed(3),
@@ -527,7 +529,7 @@ if (qaLocal) {
       }
       return {steps,start,end:{x:p.pos.x,y:p.pos.y,z:p.pos.z},
         horizontalDistance:Math.hypot(p.pos.x-start.x,p.pos.z-start.z),
-        minClear,minMeshClear,maxStepY,nonGround,climbs,penetrations,meshSamples,samples};
+        minClear,minMeshClear,maxMeshClear,maxStepY,nonGround,climbs,penetrations,meshSamples,samples};
     },
     // Second independent visual/physics parity: 168 points across both
     // Charles Street sidewalks, including both ramp shoulders. Raycast the
