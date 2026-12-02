@@ -12,6 +12,7 @@ import { insideParkLawn } from './ground-rules.js';
 import { GARDEN_LAGOON_SHORE,GARDEN_ISLAND_SHORE,lagoonContains,lagoonBasin } from './garden-lagoon-layout.js';
 import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE } from './boston-landmark-layout.js';
 import { groundDetailTex, cityFacade, glassFacade, clockTex, cloudTex, graniteTex } from './textures.js';
+import { addPostLampPools } from './post-lamps.js';
 import { buildBeaconRow, buildCharlesStreet, buildRingBlocks, buildSouthWestRows, buildTremontRow } from './streetwalls.js';
 
 // ---------- terrain height ----------
@@ -233,7 +234,7 @@ export function buildWorld(scene) {
   // micro-detail: blend a tiling grass-noise texture by world position so the
   // lawn has grain at squirrel height instead of one blurry paint layer
   const detail = groundDetailTex();
-  groundMat.onBeforeCompile = (sh) => {
+  addPostLampPools(groundMat, (sh) => {
     sh.uniforms.uDetail = { value: detail };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
@@ -241,7 +242,7 @@ export function buildWorld(scene) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWp;\nuniform sampler2D uDetail;')
       .replace('#include <map_fragment>', '#include <map_fragment>\nfloat dtl = texture2D(uDetail, vWp.xz * 0.5).g;\ndiffuseColor.rgb *= 0.8 + dtl * 0.4;');
-  };
+  });
   const ground = new THREE.Mesh(geo, groundMat);
   // Independent triangle raycast target for localhost-only continuous walk QA.
   ground.userData.scurryTerrainMesh = true;
@@ -255,14 +256,15 @@ export function buildWorld(scene) {
   // reads wet and reflective at dusk (the Saltline trick, pond-sized).
   // Grade (v0.3): lighter base colour, slightly broader reflection lobe and
   // a hotter env response so the sky actually lands on the surface; the
-  // emissive sheen is driven per-phase by daycycle (see S.waterMat there),
-  // which is what keeps it from going black at dusk/night.
+  // emissive sheen is driven per-phase by daycycle. Frog Pond has its own
+  // grade so it can pick up cooler night reflections than the lagoon.
   // DoubleSide (v0.6.28): wading puts the eye UNDER this plane, and a
   // front-only surface vanishes from below - the bed read as dry land.
   // The underside now renders, and daycycle lays murk fog + a tint over
   // submerged frames so the volume reads as water from inside too.
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x2a5a68, transparent: true, opacity: 0.93, roughness: 0.13, metalness: 0.05, envMapIntensity: 2.3, emissive: 0x1a2440, emissiveIntensity: 0.22, side: THREE.DoubleSide });
   S.waterMat = waterMat;
+  S.frogPondMat = waterMat.clone();
   for (const [e, y] of [[MAP.lagoon, 0.02], [MAP.frogPond, 0.06]]) {
     const isGarden=e===MAP.lagoon;
     const waterShape=isGarden?new THREE.Shape(
@@ -270,7 +272,7 @@ export function buildWorld(scene) {
     if(isGarden)waterShape.holes.push(new THREE.Path(
       GARDEN_ISLAND_SHORE.map(([x,z])=>new THREE.Vector2(x,-z))));
     const w = new THREE.Mesh(isGarden?new THREE.ShapeGeometry(waterShape):
-      new THREE.CircleGeometry(1,40),waterMat);
+      new THREE.CircleGeometry(1,40),isGarden ? waterMat : S.frogPondMat);
     w.rotation.x = -Math.PI / 2;
     if(!isGarden)w.scale.set(e.rx-1.5,e.rz-1,1);
     w.position.set(isGarden?0:e.x,y,isGarden?0:e.z);
@@ -378,6 +380,8 @@ export function terrainDisc(cx, cz, r, mat, yOff = 0.045) {
   return m;
 }
 function buildWetPaths(scene) {
+  addPostLampPools(wetPathMat);
+  addPostLampPools(pathBorderMat);
   // one ribbon geometry over a set of polylines at a given half width
   // and seating height; resampled every ~2 m so it hugs the terrain
   function ribbonGeo(lines, W2, yOff) {
