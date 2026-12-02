@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "policy": "Existing review entries are unresolved, not licensing approval. New assets require verified evidence.",
-  "updated": "2026-11-18",
+  "updated": "2026-12-01",
   "assets": [
     {
       "id": "bench",
@@ -41,15 +41,19 @@
         "assets/models/Dog.glb"
       ],
       "kind": "characters",
-      "author": "Quaternius (project credit)",
+      "author": "Quaternius",
       "source": "Poly Pizza",
-      "url": null,
-      "license": "CC0 claimed; exact item license missing",
-      "status": "review",
+      "url": "https://poly.pizza/m/2kUk0QqpCg",
+      "license": "CC0 1.0 Public Domain (Poly Pizza item page)",
+      "status": "verified",
       "use": "park dogs",
       "gitBlobs": {
         "assets/models/Dog.glb": "edf9dbfb6dc55746a62d3a076430875169b583f4"
-      }
+      },
+      "licenseEvidenceUrl": "https://poly.pizza/m/2kUk0QqpCg",
+      "sourceFileUrl": "https://static.poly.pizza/de55d76a-f578-4979-97ff-2a62edac32f3.glb",
+      "retrieved": "2026-12-01",
+      "review": "Committed bytes match the item download exactly (git blob edf9dbfb6dc55746a62d3a076430875169b583f4); no conversion."
     },
     {
       "id": "man",
@@ -57,14 +61,98 @@
         "assets/models/Man.glb"
       ],
       "kind": "characters",
-      "author": "Quaternius (project credit)",
+      "author": "Quaternius",
       "source": "Poly Pizza",
-      "url": null,
-      "license": "CC0 claimed; exact item license missing",
-      "status": "review",
+      "url": "https://poly.pizza/m/HMnuH5geEG",
+      "license": "CC0 1.0 Public Domain (Poly Pizza item page)",
+      "status": "verified",
       "use": "park NPCs",
       "gitBlobs": {
         "assets/models/Man.glb": "938feebca107e40a6e6d9a5a24856c65ff07a41a"
+      },
+      "licenseEvidenceUrl": "https://poly.pizza/m/HMnuH5geEG",
+      "sourceFileUrl": "https://static.poly.pizza/3746be88-6799-4817-929b-6bc067c47caa.glb",
+      "retrieved": "2026-12-01",
+      "review": "Committed bytes match the item download exactly (git blob 938feebca107e40a6e6d9a5a24856c65ff07a41a); no conversion."
+    },
+    {
+      "id": "person-woman",
+      "files": [
+        "assets/models/Woman.glb"
+      ],
+      "kind": "characters",
+      "author": "Quaternius",
+      "source": "Poly Pizza",
+      "url": "https://poly.pizza/m/AQsd9ngvKU",
+      "licenseEvidenceUrl": "https://poly.pizza/m/AQsd9ngvKU",
+      "license": "CC0 1.0 Public Domain (Poly Pizza item page)",
+      "status": "verified",
+      "use": "park visitor variant (\"Woman\"): walkers, bench and lawn sitters, dog walkers",
+      "sourceFileUrl": "https://static.poly.pizza/906a0cbe-b0a4-4312-b898-0f974b6f6771.glb",
+      "retrieved": "2026-12-01",
+      "review": "Unmodified item download; same HumanArmature rig and Walk/Run/Idle/Sitting clips as Man.glb. ~2k source triangles, no textures.",
+      "gitBlobs": {
+        "assets/models/Woman.glb": "23c793a5528ddf1598ac38103bcf8e674062a2c7"
+      }
+    },
+    {
+      "id": "person-woman-casual",
+      "files": [
+        "assets/models/WomanCasual.glb"
+      ],
+      "kind": "characters",
+      "author": "Quaternius",
+      "source": "Poly Pizza",
+      "url": "https://poly.pizza/m/jpKRgGDxhk",
+      "licenseEvidenceUrl": "https://poly.pizza/m/jpKRgGDxhk",
+      "license": "CC0 1.0 Public Domain (Poly Pizza item page)",
+      "status": "verified",
+      "use": "park visitor variant (\"Woman Casual\"): walkers, bench and lawn sitters, dog walkers",
+      "sourceFileUrl": "https://static.poly.pizza/51d5abdd-bb87-4b8d-9967-21738ffb8437.glb",
+      "retrieved": "2026-12-01",
+      "review": "Unmodified item download; same HumanArmature rig and Walk/Run/Idle/Sitting clips as Man.glb. ~2k source triangles, no textures.",
+      "gitBlobs": {
+        "assets/models/WomanCasual.glb": "a1c76be94f94bd7ac0ddbdf9407b82c42ae2c280"
+      }
+    },
+    {
+      "id": "person-man-suit",
+      "files": [
+        "assets/models/ManSuit.glb"
+      ],
+      "kind": "characters",
+      "author": "Quaternius",
+      "source": "Poly Pizza",
+      "url": "https://poly.pizza/m/mQnGoME1ez",
+      "licenseEvidenceUrl": "https://poly.pizza/m/mQnGoME1ez",
+      "license": "CC0 1.0 Public Domain (Poly Pizza item page)",
+      "status": "verified",
+      "use": "park visitor variant (\"Man in Suit\"): walkers, bench and lawn sitters, dog walkers",
+      "sourceFileUrl": "https://static.poly.pizza/66b57880-bcb0-479a-8d72-5c3e88afaa39.glb",
+      "retrieved": "2026-12-01",
+      "review": "Unmodified item download; same HumanArmature rig and Walk/Run/Idle/Sitting clips as Man.glb. ~2k source triangles, no textures.",
+      "gitBlobs": {
+        "assets/models/ManSuit.glb": "d5309cdc6ace341f308ee7525637701587926c59"
+      }
+    },
+    {
+      "id": "person-woman-dress",
+      "files": [
+        "assets/models/WomanDress.glb"
+      ],
+      "kind": "characters",
+      "author": "Quaternius",
+      "source": "Poly Pizza",
+      "url": "https://poly.pizza/m/zMyPlQXBzq",
+      "licenseEvidenceUrl": "https://poly.pizza/m/zMyPlQXBzq",
+      "license": "CC0 1.0 Public Domain (Poly Pizza item page)",
+      "status": "verified",
+      "use": "park visitor variant (\"Woman in Dress\"): walkers, bench and lawn sitters, dog walkers",
+      "sourceFileUrl": "https://static.poly.pizza/a642af96-e239-4c5f-b50d-7661ff51deec.glb",
+      "retrieved": "2026-12-01",
+      "review": "Unmodified item download; same HumanArmature rig and Walk/Run/Idle/Sitting clips as Man.glb. ~2k source triangles, no textures.",
+      "gitBlobs": {
+        "assets/models/WomanDress.glb": "9df9fd9d98f0f0a44026c8d14d2bcfe3d56d81ce"
       }
     },
     {
@@ -73,31 +161,19 @@
         "assets/models/ShibaInu.glb"
       ],
       "kind": "characters",
-      "author": "Quaternius (project credit)",
+      "author": "Quaternius",
       "source": "Poly Pizza",
-      "url": null,
-      "license": "CC0 claimed; exact item license missing",
-      "status": "review",
+      "url": "https://poly.pizza/m/y4wdQpg767",
+      "license": "CC0 1.0 Public Domain (Poly Pizza item page)",
+      "status": "verified",
       "use": "park dogs",
       "gitBlobs": {
         "assets/models/ShibaInu.glb": "2adf5b3efb841b21bf844cba48e01f066b421640"
-      }
-    },
-    {
-      "id": "lantern",
-      "files": [
-        "assets/models/PostLantern.glb"
-      ],
-      "kind": "props",
-      "author": "Kay Lousberg / KayKit (project credit)",
-      "source": "Poly Pizza",
-      "url": null,
-      "license": "CC0 claimed; exact item license missing",
-      "status": "review",
-      "use": "park lights",
-      "gitBlobs": {
-        "assets/models/PostLantern.glb": "32ee8b50c7ce6d9383fa9129c26c1c550adb1156"
-      }
+      },
+      "licenseEvidenceUrl": "https://poly.pizza/m/y4wdQpg767",
+      "sourceFileUrl": "https://static.poly.pizza/ba6d0ee3-bcc0-4ef0-9d3c-a3e245b41c77.glb",
+      "retrieved": "2026-12-01",
+      "review": "Committed bytes match the item download exactly (git blob 2adf5b3efb841b21bf844cba48e01f066b421640); no conversion."
     },
     {
       "id": "elm-pack",

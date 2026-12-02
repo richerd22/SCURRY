@@ -108,6 +108,7 @@ function attachDogModel(d, i) {
     const m = cloneModel(tpl);
     fitHeight(m, isShiba ? 0.58 : 0.72 * d.profile.scale);
     shadowify(m);
+    if (!isShiba) tintCoat(m, d.profile.coat);
     d.mesh.add(m);
     d.proc.visible = false;
     const mixer = new THREE.AnimationMixer(m);
@@ -119,6 +120,25 @@ function attachDogModel(d, i) {
     d.mixer = mixer; d.actions = A;
     playDogClip(d, 'Walk');
   }).catch(() => { /* procedural dog stays */ });
+}
+
+// The Dog atlas is a golden coat. A darker profile (the black lab, the grey
+// terrier) multiplies its atlas toward that coat so the breed reads at 25 cm.
+const GOLDEN_COAT = new THREE.Color(0xcda46b);
+export function coatTint(coat) {
+  const c = new THREE.Color(coat);
+  const t = new THREE.Color(
+    Math.min(1.1, c.r / GOLDEN_COAT.r), Math.min(1.1, c.g / GOLDEN_COAT.g), Math.min(1.1, c.b / GOLDEN_COAT.b));
+  return Math.abs(t.r - 1) + Math.abs(t.g - 1) + Math.abs(t.b - 1) < 0.15 ? null : t;
+}
+function tintCoat(m, coat) {
+  const tint = coatTint(coat);
+  if (!tint) return;
+  m.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    o.material = o.material.clone();
+    o.material.color.multiply(tint);
+  });
 }
 
 function playDogClip(d, name) {

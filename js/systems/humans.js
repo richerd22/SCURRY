@@ -1,7 +1,9 @@
 // SCURRY - humans. Path wanderers, bench sitters (beg targets), picnic
 // blanket owners (they look away... mostly), cart vendor.
-// Visuals: the CC0 Quaternius "Man" (rigged, Walk/Sitting/Idle clips) swaps
-// in when it loads; the code-built figures stay as the fallback.
+// Visuals: five CC0 Quaternius visitors (Man, Woman, Woman Casual, Man in
+// Suit, Woman in Dress; one shared rig with Walk/Sitting/Idle clips) swap in
+// when they load, clothes recoloured per visitor; the code-built figures stay
+// as the fallback.
 
 import * as THREE from 'three';
 import { S } from '../state.js';
@@ -50,37 +52,59 @@ function applyActorClip(a) {
   else if (a.role === 'ranger') playActorClip(a,!S.ranger?.moving?'Idle':S.ranger.state==='chase'?'Run':'Walk');
   else playActorClip(a, 'Idle');
 }
-// Load the Man template once, then swap every registered actor's body.
-let manStarted = false;
-function ensureManLoading() {
-  if (manStarted) return;
-  manStarted = true;
-  loadModel('assets/models/Man.glb').then((tpl) => {
-    if (!tpl) return;
-    for (const a of actors) {
-      const m = cloneModel(tpl);
-      fitHeight(m, 1.78);
-      shadowify(m);
-      if (a.role === 'ranger') { // green tint so the uniform reads
-        m.traverse((o) => {
-          if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiply(new THREE.Color(0.72, 0.85, 0.66)); }
-        });
-      }
-      for (const c of [...a.group.children]) { if (!c.userData.keep) c.visible = false; }
-      a.group.add(m);
-      a.mixer = new THREE.AnimationMixer(m);
-      a.actions = {};
-      for (const name of ['Walk', 'Run', 'Idle', 'Sitting']) {
-        const clip = findClip(tpl.animations, name);
-        if (clip) a.actions[name] = a.mixer.clipAction(clip);
-      }
-      a.model = true;
-      if (a.role === 'groundsit' && a.group.userData.groundY !== undefined) {
-        a.group.position.y = a.group.userData.groundY - 0.04;
-      }
-      applyActorClip(a);
+// Six CC0 Quaternius park visitors share one HumanArmature rig and clip set
+// (Walk/Run/Idle/Sitting), so any actor can wear any of them. Each template
+// loads once; an actor swaps in the moment its own figure arrives.
+const PEOPLE = [
+  'assets/models/Man.glb', 'assets/models/Woman.glb', 'assets/models/WomanCasual.glb',
+  'assets/models/ManSuit.glb', 'assets/models/WomanDress.glb',
+];
+const RANGER_MODEL = 'assets/models/Man.glb';
+// Clothing materials that take a per-visitor colour; skin, hair and eyes keep
+// the model's own palette.
+const CLOTH = { Shirt: SHIRT, Dress: SHIRT, LightJacket: SHIRT, Jacket: PANTS, Pants: PANTS };
+let personIndex = 0;
+export function personModelFor(index, role) {
+  return role === 'ranger' ? RANGER_MODEL : PEOPLE[index % PEOPLE.length];
+}
+function dressPerson(m, a) {
+  const tint = a.role === 'ranger' ? new THREE.Color(0.72, 0.85, 0.66) : null;
+  m.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const palette = CLOTH[o.material.name];
+    if (!tint && !palette) return;
+    o.material = o.material.clone();
+    if (tint) o.material.color.multiply(tint);
+    else o.material.color.setHex(pick(palette)).multiplyScalar(1.15);
+  });
+}
+function attachPersonModel(a) {
+  const url = personModelFor(a.personIndex, a.role);
+  a.modelUrl = url;
+  loadModel(url).then((tpl) => {
+    if (!tpl || a.model || a.modelUrl !== url) return;
+    const m = cloneModel(tpl);
+    fitHeight(m, 1.78);
+    shadowify(m);
+    dressPerson(m, a);
+    for (const c of [...a.group.children]) { if (!c.userData.keep) c.visible = false; }
+    a.group.add(m);
+    a.mixer = new THREE.AnimationMixer(m);
+    a.actions = {};
+    for (const name of ['Walk', 'Run', 'Idle', 'Sitting']) {
+      const clip = findClip(tpl.animations, name);
+      if (clip) a.actions[name] = a.mixer.clipAction(clip);
     }
-  }).catch(() => { /* procedural humans stay */ });
+    a.model = true;
+    if (a.role === 'groundsit' && a.group.userData.groundY !== undefined) {
+      a.group.position.y = a.group.userData.groundY - 0.04;
+    }
+    applyActorClip(a);
+  }).catch(() => { /* procedural human stays */ });
+}
+// Defer the swap one microtask so setActorRole (ranger) lands first.
+function queuePersonModel(a) {
+  Promise.resolve().then(() => attachPersonModel(a));
 }
 
 export function makeHuman(scale = 1) {
@@ -104,8 +128,9 @@ export function makeHuman(scale = 1) {
   g.add(legL, legR, torso, armL, armR, head, hair);
   g.scale.setScalar(scale);
   g.userData.parts = { legL, legR, armL, armR, torso, head };
-  registerActor(g);
-  ensureManLoading();
+  const a = registerActor(g);
+  a.personIndex = personIndex++;
+  queuePersonModel(a);
   return g;
 }
 
