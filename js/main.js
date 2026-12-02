@@ -9,7 +9,7 @@ import { buildLandmarks } from './world/landmarks.js';
 import { buildProps } from './world/props.js';
 import { initDaycycle, updateDaycycle, setSunShadows, setShadowSize } from './systems/daycycle.js';
 import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput, playerTrunkContact } from './systems/player.js';
-import { buildHumans, updateHumans } from './systems/humans.js';
+import { buildHumans, updateHumans, passerbyDebugState } from './systems/humans.js';
 import { initFood, updateFood, nearestFoodAction, buryAction } from './systems/food.js';
 import { buildDogs, updateDogs, biteDogs, nearestDogThreatDist } from './systems/dogs.js';
 import { buildRanger, updateRanger, biteRanger } from './systems/ranger.js';
@@ -1028,7 +1028,9 @@ if (qaLocal) {
     }),
     finishSwanRide: qaFinishSwanRide,
     advanceSwanRide: qaAdvanceSwanRide,
-    wildlife: () => (S.wildlifeActors||[]).map(a=>({kind:a.kind,underground:!!a.underground,x:a.x,y:a.y,z:a.z,visible:a.mesh.visible})),
+    wildlife: () => (S.wildlifeActors||[]).map(a=>({id:a.index,kind:a.kind,underground:!!a.underground,
+      x:a.x,y:a.y,z:a.z,visible:a.mesh.visible,friendly:a.friendly})),
+    passersby: passerbyDebugState,
     mbta: mbtaDebugState,
     advanceMBTA: qaAdvanceMBTA,
     // Simulation time only, local-only test hook. Never present on live URL.
