@@ -35,7 +35,7 @@ const boxGeo = () => new THREE.BoxGeometry(1, 1, 1);
 const planeGeo = () => new THREE.PlaneGeometry(1, 1);
 
 // ---------- city-facade relief (v0.6.31) ----------
-// The ring blocks + Boylston/Arlington rows wear the generic
+// The Boylston/Arlington rows share the ring's
 // cityFacade texture (textures.js: 7 cols x 16 rows of windows,
 // x = 14 + cx*34 w 18, y = 16 + ry*30 h 20, on a 256x512 canvas)
 // painted flat on the box. The Beacon/Tremont/Charles passes
@@ -47,11 +47,8 @@ const planeGeo = () => new THREE.PlaneGeometry(1, 1);
 // nrm names the face's outward normal; `fixed` is the wall plane's
 // coordinate on that axis, [cA, cB] the box centre on the other two
 // axes (width axis first), yBot/h the face's vertical span, w its
-// width. Panes sit 0.024 proud of the wall, frames 0.012 (behind
-// the pane, in front of the paint). frames=true adds the stone
-// frame planes (the near streetwall rows); the far ring gets panes
-// only - at 30-60 m a 4 cm frame is sub-read, the glass carries it.
-function cityRelief(arrays, seq, nrm, fixed, cA, cB, yBot, w, h, frames) {
+// width. Panes sit 0.024 proud of the wall, stone frames 0.012.
+function cityRelief(arrays, seq, nrm, fixed, cA, cB, yBot, w, h) {
   const pw = 18 / 256 * w * 0.82, ph = 20 / 512 * h * 0.82;
   const fw = 23 / 256 * w, fh = 25 / 512 * h; // ~0.13 m trim border - Beacon's weight, not a panel
   const sgn = (nrm === 'pz' || nrm === 'px') ? 1 : -1;
@@ -67,7 +64,7 @@ function cityRelief(arrays, seq, nrm, fixed, cA, cB, yBot, w, h, frames) {
       else if (nrm === 'px') { a = cB + (0.5 - u) * w; rotY = Math.PI / 2; }
       else { a = cB + (u - 0.5) * w; rotY = -Math.PI / 2; } // 'nx'
       const at = (f) => (nrm === 'pz' || nrm === 'nz') ? [a, y, f] : [f, y, a];
-      if (frames) arrays.frame.push({ p: at(fF), s: [fw, fh, 1], ry: rotY });
+      arrays.frame.push({ p: at(fF), s: [fw, fh, 1], ry: rotY });
       const lit = (seq.n++ * 37) % 10 < 2;
       (lit ? arrays.lit : arrays.dark).push({ p: at(fP), s: [pw, ph, 1], ry: rotY });
     }
@@ -188,63 +185,48 @@ export function buildBeaconRow(scene, groundHeight) {
 }
 
 // ---------- Ring blocks: the city mass behind everything ----------
-// Was ~38 individual boxes + 38 roof caps (~76 draw calls, unseeded
-// heights). Now instanced by facade material with setback tiers, roof
-// caps on the top tier, and the odd rooftop water tower - 6 draw calls,
-// same city-glow materials, and pushed back a street's width on the
-// north so the Beacon row owns that edge.
 export function buildRingBlocks(scene) {
   const R = rng(20261119);
   const bodies = [[], [], []], caps = [], tanks = [], tankCaps = [];
   const capMat = new THREE.MeshStandardMaterial({ color: 0x2e2c2a, roughness: 1 });
   const tankMat = new THREE.MeshStandardMaterial({ color: 0x4a3b2c, roughness: 0.95 });
-  // fence-line relief (v0.6.31): recessed panes on the park-facing
-  // face of every main-tier block, from the cityFacade grid (see
-  // cityRelief above). Panes only - the ring stands 25-60 m from
-  // the fences, where frames go sub-read. Setback tiers keep the
-  // paint (their faces step back and up, out of the fence read).
-  const panes = { frame: [], dark: [], lit: [] };
-  const paneSeq = { n: 0 };
-  const paneDarkMat = new THREE.MeshStandardMaterial({ color: 0x232b36, roughness: 0.16, metalness: 0.35 });
-  const paneLitMat = new THREE.MeshStandardMaterial({
-    color: 0x2a2118, emissive: 0xffc37a, emissiveIntensity: 0.12, roughness: 0.3,
-  });
-  if (S.cityMats) S.cityMats.push(paneLitMat);
-  function block(x, z, w, d, h, face, ry = 0) {
-    const v = (R() * 3) | 0, tone = 0.82 + R() * 0.3;
+  function block(x, z, w, d, h, v, tiered) {
+    const tone = 0.78 + R() * 0.3;
     const col = new THREE.Color(tone, tone, tone).getHex();
-    bodies[v].push({ p: [x, h / 2 - 1, z], s: [w, h, d], ry, c: col });
-    if (face === 'pz') cityRelief(panes, paneSeq, 'pz', z + d / 2, x, z, -1, w, h, false);
-    else if (face === 'nz') cityRelief(panes, paneSeq, 'nz', z - d / 2, x, z, -1, w, h, false);
-    else if (face === 'px') cityRelief(panes, paneSeq, 'px', x + w / 2, x, z, -1, d, h, false);
-    else if (face === 'nx') cityRelief(panes, paneSeq, 'nx', x - w / 2, x, z, -1, d, h, false);
+    bodies[v].push({ p: [x, h / 2 - 1, z], s: [w, h, d], c: col });
     let tw = w, td = d, top = h - 1;
-    if (R() < 0.45) { // setback tier 2
-      tw *= 0.68; td *= 0.68; const h2 = h * (0.4 + R() * 0.25);
-      bodies[v].push({ p: [x, top + h2 / 2, z], s: [tw, h2, td], ry, c: col });
-      top += h2;
-      if (R() < 0.4) { // tier 3
-        tw *= 0.7; td *= 0.7; const h3 = h * (0.22 + R() * 0.18);
-        bodies[v].push({ p: [x, top + h3 / 2, z], s: [tw, h3, td], ry, c: col });
-        top += h3;
+    if (tiered) {
+      for (const scale of [0.65, 0.48]) {
+        caps.push({ p: [x, top + 0.25, z], s: [tw * 1.04, 0.5, td * 1.04] });
+        tw = w * scale; td = d * scale;
+        const rise = h * scale * (0.62 + R() * 0.36);
+        bodies[v].push({ p: [x, top + rise / 2, z], s: [tw, rise, td], c: col });
+        top += rise;
       }
     }
-    caps.push({ p: [x, top + 0.3, z], s: [tw * 1.05, 0.6, td * 1.05], ry });
-    if (R() < 0.16) { // rooftop water tower (cap derived from the tank below)
+    caps.push({ p: [x, top + 0.3, z], s: [tw * 1.05, 0.6, td * 1.05] });
+    if (v === 0 && R() < 0.36) {
       tanks.push({ p: [x + (R() - 0.5) * w * 0.3, top + 2.2, z + (R() - 0.5) * d * 0.3], s: [1, 3.2, 1] });
     }
   }
-  for (let x = -204; x <= 208; x += 33) {
-    block(x + (R() - 0.5) * 6, -138, 24 + R() * 6, 22, 20 + R() * 26, 'pz');       // north, behind Beacon
-    block(x + (R() - 0.5) * 6, 136, 24 + R() * 6, 22, 20 + R() * 26, 'nz');        // south, behind Boylston
+  function row(start, end, fixed, across, towers) {
+    let i = 0;
+    for (let along = start; along < end; i++) {
+      const span = 18 + R() * 17, depth = 17 + R() * 9;
+      const tiered = towers && i % 5 === 2;
+      const facade = tiered ? 2 : (i % 4 === 1 ? 1 : 0);
+      const height = tiered ? 34 + R() * 13 : 13 + R() * (towers ? 18 : 12);
+      const center = along + span / 2, setback = fixed + Math.sign(fixed) * R() * 8;
+      block(across ? center : setback, across ? setback : center,
+        across ? span : depth, across ? depth : span, height, facade, tiered);
+      along += span + 3 + R() * 6;
+    }
   }
-  for (let z = -96; z <= 100; z += 33) {
-    block(237, z + (R() - 0.5) * 6, 22, 24 + R() * 6, 22 + R() * 28, 'nx');        // east, behind the Tremont row
-    block(-234, z + (R() - 0.5) * 6, 22, 24 + R() * 6, 18 + R() * 22, 'px');       // west, behind Arlington
-  }
+  row(-218, 207, -138, true, true);
+  row(-216, 205, 137, true, true);
+  row(-115, 116, 237, false, true);
+  row(-115, 115, -234, false, false);
   bodies.forEach((items, i) => { if (items.length) scene.add(instanced(boxGeo(), S.cityMats[i], items)); });
-  if (panes.dark.length) scene.add(instanced(planeGeo(), paneDarkMat, panes.dark));
-  if (panes.lit.length) scene.add(instanced(planeGeo(), paneLitMat, panes.lit));
   scene.add(instanced(boxGeo(), capMat, caps));
   if (tanks.length) {
     scene.add(instanced(new THREE.CylinderGeometry(1.7, 1.7, 1, 9), tankMat, tanks));
@@ -281,8 +263,8 @@ export function buildSouthWestRows(scene, groundHeight) {
     bodies[v].push({ p: [cx, base + h / 2, cz], s: [w, h, d], c: col });
     cornices.push({ p: [cx, base + h + 0.08, cz], s: [w + 0.3, 0.4, d + 0.3] });
     caps.push({ p: [cx, base + h + 0.42, cz], s: [w - 0.2, 0.35, d - 0.2] });
-    if (face === 'nz') cityRelief(relief, reliefSeq, 'nz', cz - d / 2, cx, cz, base, w, h, true);
-    else if (face === 'px') cityRelief(relief, reliefSeq, 'px', cx + w / 2, cx, cz, base, d, h, true);
+    if (face === 'nz') cityRelief(relief, reliefSeq, 'nz', cz - d / 2, cx, cz, base, w, h);
+    else if (face === 'px') cityRelief(relief, reliefSeq, 'px', cx + w / 2, cx, cz, base, d, h);
   }
   for (let x = -202; x + 13 <= 204; x += 13) { // Boylston: fronts face the parks (north)
     unit(x + 6.5, 114, 13, 10, groundHeight(x + 6.5, 108), 'nz');
