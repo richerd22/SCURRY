@@ -285,7 +285,7 @@ function buildBandstand(scene) {
       x:x+positions.getX(i), y:gy+dome.position.y+dome.scale.y*positions.getY(i),
       z:z+positions.getZ(i),
     }));
-    const roof = { branchTop:[], minX:Infinity, maxX:-Infinity, minZ:Infinity, maxZ:-Infinity };
+    const roof = { isBandstandRoof:true, branchTop:[], minX:Infinity, maxX:-Infinity, minZ:Infinity, maxZ:-Infinity };
     for (let i = 0; i < indices.length; i += 3) {
       const tri = [vertices[indices[i]], vertices[indices[i+1]], vertices[indices[i+2]]];
       roof.branchTop.push(tri);

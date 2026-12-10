@@ -270,7 +270,7 @@ async function checkCanopyJoins(page) {
   const report = await page.evaluate(async () => {
     const { S } = await import('/js/state.js');
     const { walkSurface } = await import('/js/systems/collision.js');
-    const strips = S.platformSegments.filter(s => s.branchTop);
+    const strips = S.platformSegments.filter(s => s.branchTop && !s.isBandstandRoof);
     // Consecutive strips of a limb share their ring vertices.
     const routes = [];
     for (const strip of strips) {
