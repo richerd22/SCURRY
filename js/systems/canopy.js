@@ -63,7 +63,7 @@ function computeNetwork(trees) {
 }
 
 // ------------------------------------------------------------ bridge build
-let barkMat, snagMat;
+let barkMat, routeMat, snagMat;
 const limbGeo = new THREE.CylinderGeometry(0.11, 0.15, 1, 6);
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -203,7 +203,7 @@ function addBranchMeshes(scene, batches) {
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, barkMat);
+    const mesh = new THREE.Mesh(geo, routeMat);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.userData.scurryCanopyBranches = true;
@@ -397,6 +397,10 @@ export function buildCanopy(scene, trees) {
   if (built) return;
   built = true;
   barkMat = new THREE.MeshStandardMaterial({ map: barkTex(), roughness: 1 });
+  routeMat = barkMat.clone();
+  routeMat.emissive.setHex(0xb3c2dc);
+  routeMat.emissiveMap = barkMat.map;
+  routeMat.emissiveIntensity = 0;
   snagMat = new THREE.MeshStandardMaterial({ map: barkTex(), color: 0x9d968c, roughness: 1 });
 
   const crossing = buildSnag(scene, trees);
@@ -447,6 +451,9 @@ export function buildCanopy(scene, trees) {
 // pickups, and restock raided hollows on a slow timer.
 export function updateCanopy(dt) {
   if (!built) return;
+  const hour = S.timeHours;
+  routeMat.emissiveIntensity = S.lowQ ? .8 * (
+    THREE.MathUtils.smoothstep(hour, 18, 21) + 1 - THREE.MathUtils.smoothstep(hour, 5, 8)) : 0;
   const now = performance.now() / 1000;
   const P = S.player.pos;
   for (const slot of caches) {

@@ -9,6 +9,7 @@ const registry = createSeatRegistry();
 export const seatSlots = registry.slots;
 export const registerSeat = registry.add;
 const visitors = [];
+const blanketPerches = new Map();
 const fallbackHip = { x: 0, z: 0 };
 const VISITOR_RADIUS = .25;
 const WALK_SPEED = 1.1;
@@ -98,20 +99,31 @@ export function leavePerch(p) {
 
 export function stayingPerched(p) {
   const s = p.perch;
-  if (s && (!atPark(p) || !p.grounded || Math.abs(p.pos.y - s.y) > .08 ||
+  if (s && (!atPark(p) || !seatAvailable(s) || !p.grounded || Math.abs(p.pos.y - s.y) > .08 ||
       Math.hypot(p.pos.x - s.x, p.pos.z - s.z) > .15)) leavePerch(p);
   return !!p.perch;
 }
 
+function seatAvailable(s) {
+  const blanket = blanketPerches.get(s);
+  return !blanket || (blanket.mesh.visible && !blanket.support.disabled);
+}
+
 function canPerch(s, p) {
-  return atPark(p) && p.grounded && !p.climbing && p.begging <= 0 && !p.perch && !s.occupant &&
+  return atPark(p) && seatAvailable(s) && p.grounded && !p.climbing && p.begging <= 0 && !p.perch && !s.occupant &&
     Math.abs(p.pos.y - s.y) < .92 && Math.hypot(p.pos.x - s.x, p.pos.z - s.z) < 1.22;
 }
 
 export function buildSeating(scene, { makeHuman, setPose, setLook, registerHumanActor, startBeg, canOfferBeg }) {
   const venues = new Map();
+  for (const blanket of S.blankets) {
+    const { x, z, support } = blanket;
+    const rotY = Math.atan2(support.z0 - support.z1, support.x1 - support.x0);
+    const slot = registerSeat({ x, z, y: support.y, rotY, kind: 'blanket', width: .4, depth: .4 });
+    blanketPerches.set(slot, blanket);
+  }
   for (const slot of seatSlots) {
-    if (slot.kind === 'blanket') continue;
+    if (slot.kind === 'blanket' && !blanketPerches.has(slot)) continue;
     if (slot.venue) {
       if (!venues.has(slot.venue)) venues.set(slot.venue, []);
       venues.get(slot.venue).push(slot);
@@ -123,7 +135,8 @@ export function buildSeating(scene, { makeHuman, setPose, setLook, registerHuman
         if (!atPark(p)) return null;
         if (p.perch === slot && stayingPerched(p)) return 'E - leave perch';
         if (slot.occupant?.stage === 'sitting' && (canOfferBeg ? canOfferBeg(slot.occupant) : slot.occupant.cooldown <= 0)) return 'E - beg from sitter';
-        return canPerch(slot, p) ? 'E - perch on ' + (slot.kind === 'backrest' ? 'backrest' : 'seat') : null;
+        const target = slot.kind === 'backrest' ? 'backrest' : slot.kind === 'blanket' ? 'picnic blanket' : 'seat';
+        return canPerch(slot, p) ? 'E - perch on ' + target : null;
       },
       action: () => {
         if (p.perch === slot) { leavePerch(p); return; }

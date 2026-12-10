@@ -9,8 +9,41 @@ import { seatPlacementConflicts } from '../js/systems/seat-placement.js';
 const seatingSource = readFileSync(new URL('../js/systems/seating.js', import.meta.url), 'utf8')
   .replace(/^import .* from ['"](.+)['"];$/gm, (line, path) =>
     path.startsWith('./') ? line.replace(path, new URL('../js/systems/' + path, import.meta.url).href) : '')
-  .replace('const registry =', 'const S = { solids: [], solidBoxes: [], walls: [] };\nconst registry =');
-const { seatWalkRoute, seatedLegStance } = await import('data:text/javascript;base64,' + Buffer.from(seatingSource).toString('base64'));
+  .replace('const registry =', 'export const S = { solids: [], solidBoxes: [], walls: [] };\nconst registry =');
+const { S, buildSeating, registerSeat, stayingPerched, seatWalkRoute, seatedLegStance } =
+  await import('data:text/javascript;base64,' + Buffer.from(seatingSource).toString('base64'));
+
+test('player perches between picnic owners and leaves when the blanket closes', () => {
+  const vector = (x, y, z) => ({ x, y, z, set(x, y, z) { Object.assign(this, { x, y, z }); } });
+  S.player = { pos: vector(2, .2, 4.2), vel: vector(1, 0, 1), grounded: true, begging: 0 };
+  S.interactables = [];
+  const ownerSlot = registerSeat({ x: 3, z: 4, y: .24, kind: 'blanket' });
+  const owner = { stage: 'sitting' };
+  claimSeat(ownerSlot, owner);
+  const support = seatSupport({ x: 2, z: 4, y: .24, rotY: .7 }, 2.6, 2.6);
+  const mesh = { visible: true };
+  S.blankets = [{ x: 2, z: 4, support, mesh, seats: [ownerSlot] }];
+  buildSeating(null, {});
+
+  assert.equal(S.interactables.length, 1);
+  const [perch] = S.interactables;
+  assert.equal(perch.label(), 'E - perch on picnic blanket');
+  perch.action();
+  assert.equal(ownerSlot.occupant, owner);
+  assert.equal(S.player.pos.y, support.y);
+  assert.equal(S.player.pos.x, 2);
+  assert.equal(S.player.pos.z, 4);
+  assert.equal(perch.label(), 'E - leave perch');
+  perch.action();
+  assert.equal(S.player.perch, null);
+  perch.action();
+  mesh.visible = false;
+  support.disabled = true;
+  assert.equal(stayingPerched(S.player), false);
+  assert.equal(perch.label(), null);
+  perch.action();
+  assert.equal(S.player.perch, null);
+});
 
 test('seat walk route sweeps around elevated bench boards in either direction', () => {
   const walls = [{ x0: -.32, z0: 1, x1: .32, z1: 1, r: .15, minY: .46, maxY: .56 }];

@@ -231,10 +231,11 @@ async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false
 async function checkCanopyWalk(page, touch) {
   await page.evaluate(async () => {
     const { surfaceAt } = await import('/js/systems/player.js');
+    const { visibleGroundHeight } = await import('/js/world/world.js');
     // Open-air middle of the Common-to-Charles snag limb, toward the street.
     const x = -35.8, z = -38.94;
-    const y = surfaceAt(x, z, 10);
-    if (y < 8) throw Error('missing Charles snag branch');
+    const y = surfaceAt(x, z, Infinity);
+    if (y - visibleGroundHeight(x, z) < 4.5) throw Error('missing Charles snag branch');
     window.__scurryQA.place(x, y, z, Math.PI / 2);
   });
   if (touch) {
