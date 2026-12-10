@@ -1,9 +1,79 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { claimSeat, createSeatRegistry, releaseSeat, seatedOrigin, seatedOriginY, seatPoint, seatSupport, seatVenueRank } from '../js/systems/seating-rules.js';
-import { createSurfaceIndex, walkSurface } from '../js/systems/collision.js';
+import { createObstacleIndex, createSurfaceIndex, resolveHorizontal, walkSurface } from '../js/systems/collision.js';
 import { actorVisible, parkShift } from '../js/systems/park-shifts.js';
 import { seatPlacementConflicts } from '../js/systems/seat-placement.js';
+
+const seatingSource = readFileSync(new URL('../js/systems/seating.js', import.meta.url), 'utf8')
+  .replace(/^import .* from ['"](.+)['"];$/gm, (line, path) =>
+    path.startsWith('./') ? line.replace(path, new URL('../js/systems/' + path, import.meta.url).href) : '')
+  .replace('const registry =', 'export const S = { solids: [], solidBoxes: [], walls: [] };\nconst registry =');
+const { S, buildSeating, registerSeat, stayingPerched, seatWalkRoute, seatedLegStance } =
+  await import('data:text/javascript;base64,' + Buffer.from(seatingSource).toString('base64'));
+
+test('player perches between picnic owners and leaves when the blanket closes', () => {
+  const vector = (x, y, z) => ({ x, y, z, set(x, y, z) { Object.assign(this, { x, y, z }); } });
+  S.player = { pos: vector(2, .2, 4.2), vel: vector(1, 0, 1), grounded: true, begging: 0 };
+  S.interactables = [];
+  const ownerSlot = registerSeat({ x: 3, z: 4, y: .24, kind: 'blanket' });
+  const owner = { stage: 'sitting' };
+  claimSeat(ownerSlot, owner);
+  const support = seatSupport({ x: 2, z: 4, y: .24, rotY: .7 }, 2.6, 2.6);
+  const mesh = { visible: true };
+  S.blankets = [{ x: 2, z: 4, support, mesh, seats: [ownerSlot] }];
+  buildSeating(null, {});
+
+  assert.equal(S.interactables.length, 1);
+  const [perch] = S.interactables;
+  assert.equal(perch.label(), 'E - perch on picnic blanket');
+  perch.action();
+  assert.equal(ownerSlot.occupant, owner);
+  assert.equal(S.player.pos.y, support.y);
+  assert.equal(S.player.pos.x, 2);
+  assert.equal(S.player.pos.z, 4);
+  assert.equal(perch.label(), 'E - leave perch');
+  perch.action();
+  assert.equal(S.player.perch, null);
+  perch.action();
+  mesh.visible = false;
+  support.disabled = true;
+  assert.equal(stayingPerched(S.player), false);
+  assert.equal(perch.label(), null);
+  perch.action();
+  assert.equal(S.player.perch, null);
+});
+
+test('seat walk route sweeps around elevated bench boards in either direction', () => {
+  const walls = [{ x0: -.32, z0: 1, x1: .32, z1: 1, r: .15, minY: .46, maxY: .56 }];
+  const index = createObstacleIndex([], [], walls, .25);
+  const free = (x, z) => {
+    const probe = { x, y: .4, z };
+    resolveHorizontal(probe, [], [], walls, .25, null, index);
+    return Math.hypot(probe.x - x, probe.z - z) < .003;
+  };
+  const front = { x: 0, z: 0 }, entry = { x: 0, z: 2 };
+  const route = seatWalkRoute(front, entry, free);
+  assert.ok(route.length > 2);
+  assert.deepEqual(route[0], front);
+  assert.deepEqual(route.at(-1), entry);
+  for (let i = 1; i < route.length; i++) for (let k = 0; k <= 40; k++) {
+    const a = route[i - 1], b = route[i], t = k / 40;
+    assert.ok(free(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t));
+  }
+  assert.equal(seatWalkRoute(front, entry, () => false), null);
+});
+
+test('seated stance is asymmetric, stable, and alternates the leading leg', () => {
+  for (let i = 0; i < 12; i++) {
+    const left = seatedLegStance(i, 'L'), right = seatedLegStance(i, 'R');
+    assert.deepEqual(seatedLegStance(i, 'L'), left);
+    assert.notEqual(Math.abs(left.yaw), Math.abs(right.yaw));
+    assert.equal(left.pitch < right.pitch, i % 2 === 0);
+  }
+  assert.notDeepEqual(seatedLegStance(0, 'L'), seatedLegStance(2, 'L'));
+});
 
 test('registered seat footprints clear burrows, trunks, blocking props and walls', () => {
   const { slots, add } = createSeatRegistry();

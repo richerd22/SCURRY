@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight, visibleGroundHeight, PATHS } from '../world/world.js';
-import { buildSeating, updateSeating } from './seating.js';
+import { buildSeating, seatedLegStance, updateSeating } from './seating.js';
 import { claimSeat, releaseSeat, seatedOriginY } from './seating-rules.js';
 import { tossFood } from './food.js';
 import { surfaceAt } from './player.js';
@@ -153,6 +153,52 @@ function seatRigHip(a, model, url) {
   sitting.stop();
 }
 
+function visitorLegs(a, model) {
+  return ['L', 'R'].map(side => {
+    const joint = name => model.getObjectByName(name + side) || model.getObjectByName(name + '.' + side);
+    return { hip: joint('UpperLeg'), knee: joint('LowerLeg'), foot: joint('Foot'),
+      stance: seatedLegStance(a.personIndex, side), hipBase: new THREE.Quaternion(),
+      kneeBase: new THREE.Quaternion(), footBase: new THREE.Vector3() };
+  }).filter(({ hip, knee, foot }) => hip && knee?.children.length && foot);
+}
+
+const boneAxis = new THREE.Vector3();
+const boneTurn = new THREE.Quaternion();
+const facing = new THREE.Quaternion();
+const parentFacing = new THREE.Quaternion();
+const ankleBefore = new THREE.Vector3(), ankleAfter = new THREE.Vector3(), shoe = new THREE.Vector3();
+function turnJoint(joint, x, y, angle) {
+  boneAxis.set(x, y, 0).applyQuaternion(facing)
+    .applyQuaternion(joint.parent.getWorldQuaternion(parentFacing).invert());
+  joint.quaternion.premultiply(boneTurn.setFromAxisAngle(boneAxis, angle));
+}
+
+function applyVisitorStance(a) {
+  a.group.getWorldQuaternion(facing);
+  for (const { hip, knee, foot, stance, hipBase, kneeBase, footBase } of a.seatLegs) {
+    hipBase.copy(hip.quaternion);
+    kneeBase.copy(knee.quaternion);
+    footBase.copy(foot.position);
+    const ankle = knee.children[0];
+    ankle.getWorldPosition(ankleBefore);
+    turnJoint(hip, 0, 1, stance.yaw);
+    turnJoint(knee, 1, 0, stance.pitch);
+    // Shoes have independent tracks and must follow the displaced ankles.
+    foot.getWorldPosition(shoe).add(ankle.getWorldPosition(ankleAfter).sub(ankleBefore));
+    foot.position.copy(foot.parent.worldToLocal(shoe));
+  }
+  a.hasStance = true;
+}
+
+function removeVisitorStance(a) {
+  for (const { hip, knee, foot, hipBase, kneeBase, footBase } of a.seatLegs) {
+    hip.quaternion.copy(hipBase);
+    knee.quaternion.copy(kneeBase);
+    foot.position.copy(footBase);
+  }
+  a.hasStance = false;
+}
+
 function setSeatLook(mesh, angle) {
   const a = mesh.userData.actor;
   const head = a.model ? a.seatHead : mesh.userData.parts.head;
@@ -190,6 +236,7 @@ function attachPersonModel(a) {
         if (!seatedHips.has(url)) seatRigHip(a, m, url);
         a.seatedHip = seatedHips.get(url);
         a.seatHead = m.getObjectByName('Head');
+        a.seatLegs = visitorLegs(a, m);
         a.group.userData.parts.head.rotation.y = 0;
         a.seatLook = 0;
       }
@@ -242,6 +289,13 @@ function setSeatPose(h, role, stride = 0) {
   p.armR.rotation.x = swing * .7;
   p.legL.position.set(-0.11, sitting ? .52 : .4, sitting ? .3 : 0);
   p.legR.position.set(0.11, sitting ? .52 : .4, sitting ? .3 : 0);
+  if (h.userData.seatVisitor) {
+    for (const [side, leg] of [['L', p.legL], ['R', p.legR]]) {
+      const stance = seatedLegStance(a.personIndex, side);
+      leg.rotation.y = sitting ? stance.yaw : 0;
+      if (sitting) leg.rotation.x += stance.pitch * .6;
+    }
+  }
   p.torso.position.y = sitting ? .78 : 1.12;
   p.armL.position.y = p.armR.position.y = sitting ? .8 : 1.12;
   p.head.position.y = sitting ? 1.3 : 1.66;
@@ -387,7 +441,9 @@ export function updateHumans(dt) {
     }
     if (!a.mixer || a.group.userData.blanketSeat) continue;
     if (a.role === 'ranger') applyActorClip(a);
+    if (a.hasStance) removeVisitorStance(a);
     a.mixer.update(dt);
+    if (a.role === 'sit' && a.seatLegs && a.group.visible) applyVisitorStance(a);
   }
   updateSeating(dt, shift.sitters);
   if (S.vendor) {
