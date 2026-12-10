@@ -310,6 +310,111 @@ async function checkCanopyJoins(page) {
   console.log('CANOPY JOINS: PASS '+report.routes+' limbs, max footstep '+report.worst.step.toFixed(3)+'m');
 }
 
+async function checkParkContact(page, touch) {
+  if (!touch) {
+    const probe = await page.evaluate(async () => {
+      const {S,MAP}=await import('/js/state.js');
+      const {Vector3,Raycaster}=await import('three');
+      const {surfaceAt,interactionLineClear,updatePlayer}=await import('/js/systems/player.js');
+      const {groundHeight,visibleGroundHeight}=await import('/js/world/world.js');
+      const {resolveHorizontal}=await import('/js/systems/collision.js');
+      const {sfx}=await import('/js/systems/audio.js');
+      const band=S.scene.children.find(o=>o.isGroup && o.position.x===140 && o.position.z===42 &&
+        o.children.some(m=>m.geometry?.parameters?.thetaLength===1.36));
+      const dome=band.children.find(m=>m.geometry?.parameters?.thetaLength===1.36);
+      const roofErrors=[[140,42],[144.3,42],[145.8,46.5],[S.respawnPoint.x,S.respawnPoint.z]].map(([x,z])=>{
+        const ray=new Raycaster(new Vector3(x,30,z),new Vector3(0,-1,0));
+        return surfaceAt(x,z,30,0)-ray.intersectObject(dome)[0].point.y;
+      });
+      const gy=groundHeight(140,42);
+      const stage=[surfaceAt(147,49,gy+1.2,0)-visibleGroundHeight(147,49),surfaceAt(143,46,gy+1.2,0)-gy];
+      const columns=Array.from({length:8},(_,i)=>{
+        const a=i*Math.PI/4+Math.PI/8, x=140+6.4*Math.cos(a), z=42+6.4*Math.sin(a);
+        const p={x,y:gy+2,z};
+        resolveHorizontal(p,S.solids,S.solidBoxes,S.walls,.22);
+        return Math.hypot(p.x-x,p.z-z);
+      });
+      const wall=S.walls.find(w=>Math.abs(w.x0+62)<.1 && w.z0<-85);
+      const mx=(wall.x0+wall.x1)/2, mz=(wall.z0+wall.z1)/2;
+      const y=wall.maxY-.35;
+      const throughFence=interactionLineClear({x:mx-.5,y,z:mz},mx+.5,y+.25,mz);
+      const overFence=interactionLineClear({x:mx-.5,y:y+2,z:mz},mx+.5,y+2.25,mz);
+      const qa=window.__scurryQA, save=qa.state();
+      const splash=sfx.splash;
+      let splashes=0;
+      sfx.splash=()=>splashes++;
+      try {
+        const land=(x,z)=>{
+          qa.place(x,visibleGroundHeight(x,z)+.08,z);
+          S.player.grounded=false;S.player.vel.y=-10;
+          updatePlayer(.01,S.camera);
+          if(!S.player.grounded)throw new Error('landing fixture did not contact the ground');
+          return splashes;
+        };
+        return {roofErrors,stage,columns,throughFence,overFence,
+          drySplashes:land(21,51),wetSplashes:land(MAP.frogPond.x,MAP.frogPond.z)};
+      } finally {
+        sfx.splash=splash;
+        qa.place(save.pos.x,save.pos.y,save.pos.z,save.yaw);
+      }
+    });
+    assert.ok(probe.roofErrors.every(e=>Math.abs(e)<1e-5),JSON.stringify(probe));
+    assert.ok(Math.abs(probe.stage[0])<1e-5 && Math.abs(probe.stage[1]-1.1)<1e-5,JSON.stringify(probe));
+    assert.ok(probe.columns.every(d=>d>=.439),JSON.stringify(probe));
+    assert.equal(probe.throughFence,false);
+    assert.equal(probe.overFence,true);
+    assert.equal(probe.drySplashes,0);
+    assert.equal(probe.wetSplashes,1);
+  }
+  const prior=await page.evaluate(()=>window.__scurryQA.state());
+  try {
+    const blocked=await page.evaluate(()=>{
+      const qa=window.__scurryQA;
+      const sign=qa.interactions().find(i=>i.label==='E - read Public Garden plaque');
+      qa.place(-63.4,sign.y,sign.z,-Math.PI/2);
+      return qa.state().prompt;
+    });
+    assert.doesNotMatch(blocked||'',/Public Garden plaque/,'pier hides the plaque from the back');
+    const high=await page.evaluate(()=>{
+      const qa=window.__scurryQA;
+      const band=qa.interactions().find(i=>i.label==='E - inspect Parkman Bandstand');
+      qa.place(141,band.y+8.4,42);
+      return qa.state().prompt;
+    });
+    assert.doesNotMatch(high||'',/Parkman Bandstand/,'roof is out of reach of the stage interaction');
+    for(const [id,pose,label,fact] of [
+      ['bandstand',[140,50.8,0,.56],'inspect Parkman Bandstand','George F. Parkman'],
+      ['monument',[60,-37.4,0,.52],'inspect Soldiers and Sailors Monument','Martin Milmore'],
+      ['gate-plaque',[-59.95,-75.8,Math.PI/2,.47],'read Public Garden plaque','America’s first public botanical garden'],
+    ]){
+      await page.evaluate(async ([x,z,yaw,pitch])=>{
+        const {S}=await import('/js/state.js');
+        window.__scurryQA.placeOnTerrain(x,z,yaw);
+        S.player.pitch=pitch;
+      },pose);
+      const hud=page.locator('#hud-act');
+      await page.waitForFunction(label=>{
+        const hud=document.getElementById('hud-act');
+        return !hud.hidden && hud.textContent.includes(label);
+      },label,{timeout:20000});
+      assert.equal(await hud.locator('kbd').textContent(),touch?'ACT':'E');
+      if(process.env.SCURRY_CONTACT_SHOTS){
+        await page.screenshot({path:process.env.SCURRY_CONTACT_SHOTS+'/'+(touch?'touch':'desktop')+'-'+id+'.png',timeout:180000});
+      }
+      if(touch)await page.locator('#btn-act').tap();
+      else await page.keyboard.press('e');
+      await page.waitForFunction(fact=>document.getElementById('hud-toast').textContent.includes(fact),fact);
+    }
+  } finally {
+    await page.evaluate(async p=>{
+      const {S}=await import('/js/state.js');
+      S.player.pitch=0;S.message=null;
+      window.__scurryQA.place(p.pos.x,p.pos.y,p.pos.z,p.yaw);
+    },prior);
+  }
+  console.log((touch?'touch':'desktop')+'-park-contact: PASS support, reach and landmark actions');
+}
+
 // Unlike screenshot poses, this scenario clicks PLAY and drives the live
 // squirrel with real keyboard input. Local-only QA data gives a stable
 // assertion surface without exposing player coordinates in production.
@@ -371,6 +476,7 @@ async function checkGameplay() {
     const savedForage = await page.evaluate(() => JSON.parse(localStorage.getItem('scurry-save-v1')));
     assert.equal(savedForage.firstForageDone,true,'first burial permanently completes the guide');
     assert.equal(savedForage.stash,1,'first burial saves a real pantry snack');
+    await checkParkContact(page,false);
     const fleet=await page.evaluate(()=>window.__scurryQA.surveySwanFleet());
     assert.equal(fleet.length,3,'actual 3-boat fleet');
     for(const b of fleet){
@@ -1174,6 +1280,7 @@ async function checkTouchGameplay() {
     await page.locator('#btn-bury').tap();
     await page.waitForFunction(() => document.getElementById('pantry-meter').value === 1 &&
       document.getElementById('first-forage').hidden);
+    await checkParkContact(page,true);
     const beforeChair = await get();
     const chair = await page.evaluate(()=>{
       const s=window.__scurryQA.seats().find(s=>s.kind==='chair'&&!s.stage);
@@ -1415,10 +1522,15 @@ async function checkPantryEnding() {
     await page.waitForFunction(() => /Picnic lawn.*ARRIVED/.test(document.getElementById('map-route').textContent));
     await page.waitForFunction(() => /snatch it/i.test(window.__scurryQA.state().prompt || ''));
     await page.keyboard.press('e');
-    await page.waitForFunction(() => window.__scurryQA.state().bury?.includes('pretzel'));
+    await page.waitForFunction(() => /Pretzel/.test(document.getElementById('hud-carried').textContent));
+    assert.equal((await page.evaluate(() => window.__scurryQA.state())).bury,null,
+      'the picnic cloth must not offer burial');
     await page.evaluate(() => window.__scurryQA.placeOnTerrain(22.4,55.7,0));
     await page.waitForFunction(() => /swap for sandwich/i.test(window.__scurryQA.state().prompt || ''));
     await page.keyboard.press('e');
+    await page.waitForFunction(() => /Sandwich/.test(document.getElementById('hud-carried').textContent));
+    assert.equal((await page.evaluate(() => window.__scurryQA.state())).bury,null);
+    await page.evaluate(() => window.__scurryQA.placeOnTerrain(22.4,54.5,0));
     await page.waitForFunction(() => window.__scurryQA.state().bury?.includes('sandwich'));
     await page.waitForFunction(() => /Picnic lawn.*[2-9]\d+m/.test(document.getElementById('map-route').textContent));
     assert.match(await page.locator('#hud-carried').innerText(), /Sandwich scrap · \+2/);
@@ -1443,6 +1555,10 @@ async function checkPantryEnding() {
     });
     await page.waitForFunction(() => document.getElementById('hud-toast').classList.contains('catch-recovery'));
     assert.match(await page.locator('#hud-toast').innerText(),/Netted · Bandstand roof\s+The ranger took 15 pantry snacks\. Climb a tree/);
+    assert.ok(await page.evaluate(async () => {
+      const { S }=await import('/js/state.js');
+      return S.player.grounded && S.player.pos.distanceTo(S.respawnPoint)<.001;
+    }),'net catch settles on the dome mesh');
     assert.equal(await page.locator('#pantry-count').innerText(),'46 / 60');
     assert.equal(await page.locator('#pantry-award').isVisible(),true);
     results.push({title,status:'PASS'});

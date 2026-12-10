@@ -8,6 +8,7 @@ const source = readFileSync(new URL('../js/systems/food.js', import.meta.url), '
 const gardenLayout = readFileSync(new URL('../js/world/garden-lagoon-layout.js', import.meta.url),'utf8');
 const pantrySource = readFileSync(new URL('../js/systems/winter-pantry.js', import.meta.url), 'utf8');
 const pantry = await import('data:text/javascript;base64,' + Buffer.from(pantrySource).toString('base64'));
+const { walkSurface } = await import('../js/systems/collision.js');
 class Vector3 {
   constructor(x=0,y=0,z=0) { Object.assign(this,{x,y,z}); }
   set(x,y,z) { Object.assign(this,{x,y,z}); return this; }
@@ -43,33 +44,38 @@ let moduleCounter = 0;
 async function harness() {
   const S = {
     scene: { meshes:new Set(), add(m){this.meshes.add(m);},remove(m){this.meshes.delete(m);} },
-    foods:[], solids:[], interactables:[], blankets:[], stash:0, caps:0, carried:null, cheekNuts:[],
+    foods:[], solids:[], interactables:[], blankets:[], platforms:[], boxes:[], segments:[],
+    stash:0, caps:0, carried:null, cheekNuts:[],
     player: { pos:new Vector3(1,0,1), grounded:true, climbing:null,
       inHollow:false,inBurrow:false,inFenway:false,inGarden:false,
       inCityHall:false,inEsplanade:false }
   };
   const audio = { dig(){},chomp(){},yelp(){} };
-  // This is the REAL pure shared bridge predicate, not a permissive
-  // fake that could let dropped food pass without deck collision truth.
   const lagoon=await import('data:text/javascript;base64,'+
     Buffer.from(gardenLayout).toString('base64'));
+  const { x, halfLength, halfWidth } = lagoon.GARDEN_BRIDGE;
+  for (let i=0;i<48;i++) {
+    const minX=x-halfLength+i*(2*halfLength/48), maxX=minX+2*halfLength/48;
+    S.boxes.push({ minX,maxX,minZ:-halfWidth,maxZ:halfWidth,
+      y0:lagoon.gardenBridgeHeight(minX), y1:lagoon.gardenBridgeHeight(maxX) });
+  }
+  const playerGroundHeight = (x,z) => S.player.inEsplanade ? 1.05 + (z + 6000) * .1 : 0;
   globalThis.__foodTest = { THREE, S, audio, toast(){}, setGossip(){},
     setCarriedVisual(){}, groundHeight(){ return 0; },
-    playerGroundHeight(x,z){ return S.player.inEsplanade ? 1.05 + (z + 6000) * .1 : 0; },
+    playerGroundHeight, walkSurface, interactionLineClear:()=>true,
+    surfaceAt:(x,z,y,tol)=>walkSurface(x,z,y,tol,playerGroundHeight(x,z),S.platforms,S.boxes,S.segments),
     isGrass(x,z){ return x>=0 && z>=0; },
-    pantry,
-    gardenBridgeDeck:lagoon.gardenBridgeDeck,gardenBridgeHeight:lagoon.gardenBridgeHeight };
+    pantry };
   const body = source.replace("import * as THREE from 'three';", 'const THREE = globalThis.__foodTest.THREE;')
     .replace("import { S } from '../state.js';", 'const S = globalThis.__foodTest.S;')
     .replace("import { groundHeight, isGrass } from '../world/world.js';",
       'const {groundHeight,isGrass} = globalThis.__foodTest;')
-    .replace("import { gardenBridgeDeck,gardenBridgeHeight } from '../world/garden-lagoon-layout.js';",
-      'const {gardenBridgeDeck,gardenBridgeHeight} = globalThis.__foodTest;')
     .replace("import { sfx } from './audio.js';", 'const sfx = globalThis.__foodTest.audio;')
     .replace("import { toast, setGossip } from '../ui/hud.js';",
       'const {toast,setGossip} = globalThis.__foodTest;')
-    .replace("import { playerGroundHeight, setCarriedVisual } from './player.js';",
-      'const {playerGroundHeight,setCarriedVisual} = globalThis.__foodTest;')
+    .replace("import { playerGroundHeight, setCarriedVisual, surfaceAt, interactionLineClear } from './player.js';",
+      'const {playerGroundHeight,setCarriedVisual,surfaceAt,interactionLineClear} = globalThis.__foodTest;')
+    .replace("import { walkSurface } from './collision.js';",'const {walkSurface} = globalThis.__foodTest;')
     .replace(/import \{ (.+) \} from '\.\/winter-pantry\.js';/,
       'const { $1 } = globalThis.__foodTest.pantry;');
   assert.ok(!body.includes('import '), 'all dependency imports must be replaced');
@@ -326,10 +332,55 @@ test('actual bridge plank drops stay raised but food over a rail lands below',as
  assert.ok(Math.abs(deck.mesh.position.y-(deck.floorY+.05))<=.008001,
    'raised bridge food must only move within intentional 8mm visual glint');
  assert.ok(Math.abs(deck.floorY-crest)<.01,'food floor never changes with bob');
- b.set(-132,crest,2.9);h.S.carried='peanut';
+ b.set(-132,crest,3.2);h.S.carried='peanut';
  const outside=h.dropCarried();
  assert.equal(outside.floorY,0,'over-rail food falls to ground, never floats');
  b.set(-132,0,0);h.S.carried='peanut';
  const underwater=h.dropCarried();
  assert.equal(underwater.floorY,0,'a swimmer below bridge cannot spawn deck offerings');
+});
+
+test('food released above seats, roofs and limbs settles on the highest support below it', async () => {
+  const h=await harness();
+  h.S.platforms.push({ x:2,z:2,r:1,y:.5 }, { x:2,z:2,r:1,y:15 });
+  h.S.boxes.push({ minX:1,maxX:3,minZ:1,maxZ:3,y:5 });
+  h.S.segments.push({ x0:1,z0:2,x1:3,z1:2,r:.5,y:8 });
+  for (const y of [.5,5,8]) {
+    h.S.player.pos.set(2,y,2);
+    h.S.carried='acorn';
+    assert.equal(h.dropCarried().floorY,y);
+  }
+});
+
+test('trash jackpot starts on the registered can lip, not a global height', async () => {
+  const h=await harness();
+  h.S.trashCans=[new Vector3(3,2,3)];
+  h.S.platforms.push({ x:3,z:3,r:.4,y:2.955 });
+  h.initFood();
+  const initial=new Set(h.S.scene.meshes);
+  const random=Math.random;
+  try {
+    Math.random=()=>0;
+    h.S.interactables.find(i=>i.label()==='E - raid trash can').action();
+  } finally { Math.random=random; }
+  const projectile=[...h.S.scene.meshes].find(m=>!initial.has(m));
+  assert.equal(projectile.position.y,2.955);
+});
+
+test('bury requires lawn contact, even on a low cloth or perch above grass', async () => {
+  const h=await harness();
+  h.S.carried='acorn';
+  const stale=h.buryAction();
+  h.S.player.pos.y=.5;
+  assert.equal(h.buryAction(),null,'no burial on a raised surface');
+  stale.action();
+  assert.equal(h.S.carried,'acorn');
+  h.S.player.pos.y=0;
+  h.S.player.perch={};
+  assert.equal(h.buryAction(),null,'no burial while perched');
+  h.S.player.perch=null;
+  h.S.blankets.push({ support:{ x0:0,z0:1,x1:2,z1:1,r:.8,squareEnds:true,y:.002 } });
+  assert.equal(h.buryAction(),null,'even nearly flush picnic cloth is not soil');
+  h.S.player.pos.z=2;
+  assert.ok(h.buryAction(),'lawn beside the picnic cloth remains usable');
 });

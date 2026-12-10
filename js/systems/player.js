@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { visibleGroundHeight, inWater } from '../world/world.js';
-import { walkSurface, resolveHorizontal, createSurfaceIndex, createObstacleIndex } from './collision.js';
+import { walkSurface, resolveHorizontal, createSurfaceIndex, createObstacleIndex, segmentHeight } from './collision.js';
 import { advanceJumpIntent, resetJumpIntent } from './jump.js';
 import { targetFov, stepFov } from './camera-feel.js';
 import { climbJumpHeading, findTrunkGrip, mayTransferToCanopy, trunkContactRadius } from './climb-gate.js';
@@ -275,6 +275,39 @@ export function surfaceAt(x, z, refY, stepTol = 0.55) {
     S.platforms, S.platformBoxes, S.platformSegments, surfaceIndex);
 }
 
+const insideHeight = (y, shape) => y > (shape.minY ?? -Infinity) && y < (shape.maxY ?? Infinity);
+const insideCircle = (x,y,z,s) => insideHeight(y,s) && (x-s.x)**2+(z-s.z)**2 < s.r*s.r;
+const insideBox = (x,y,z,b) => insideHeight(y,b) && x>b.minX && x<b.maxX && z>b.minZ && z<b.maxZ;
+
+export function interactionLineClear(from, tx, ty, tz) {
+  const fy = from.y + EYE;
+  const dx = tx-from.x, dy = ty-fy, dz = tz-from.z;
+  const steps = Math.ceil(Math.hypot(dx,dy,dz)/.04);
+  let bucket, bx, bz;
+  for (let i = 1; i < steps; i++) {
+    const t = i/steps, x = from.x + t*dx, y = fy + t*dy, z = from.z + t*dz;
+    if (!bucket || !obstacleIndex.sameCell(x,z,bx,bz)) {
+      bx=x; bz=z; bucket=obstacleIndex.query(x,z);
+    }
+    // An interaction may be anchored inside its own object (e.g. a bin).
+    // Fence runs never get that exception, even if the target touches one.
+    for (const s of bucket.circles) {
+      if (insideCircle(x,y,z,s) && !insideCircle(tx,ty,tz,s)) return false;
+    }
+    for (const b of bucket.boxes) {
+      if (insideBox(x,y,z,b) && !insideBox(tx,ty,tz,b)) return false;
+    }
+    for (const w of bucket.walls) {
+      if (y <= (w.minY ?? -Infinity)) continue;
+      const wx=w.x1-w.x0, wz=w.z1-w.z0;
+      const u=Math.max(0,Math.min(1,((x-w.x0)*wx+(z-w.z0)*wz)/(wx*wx+wz*wz||1)));
+      const top=segmentHeight(w,u,'maxY0','maxY1','maxY');
+      if (y < (top ?? Infinity) && (x-w.x0-u*wx)**2+(z-w.z0-u*wz)**2 < (w.r||.05)**2) return false;
+    }
+  }
+  return true;
+}
+
 function collideWalls(pos) {
   const P = S.player;
   // The home park's outer clamp is NOT applied to separate destination maps.
@@ -318,7 +351,7 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
       P.pos.y = oldY + P.vel.y * dt;
     }
   } else if (P.vel.y <= 0 && oldY + 0.015 >= support && P.pos.y <= support) {
-    if (P.vel.y < -9) sfx.splash();
+    if (P.vel.y < -9 && support < .3 && inWater(P.pos.x,P.pos.z)) sfx.splash();
     P.pos.y = support; P.vel.y = 0; P.grounded = true;
   }
   collideWalls(P.pos);

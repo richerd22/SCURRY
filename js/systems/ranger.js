@@ -148,7 +148,7 @@ function netCatch() {
   ranger.state = 'patrol';
   ranger.moving=false;
   if (S.onStashChange) S.onStashChange();
-  if (S.fadeCatch) S.fadeCatch(lost); // main.js does the fade + teleport
+  if (S.fadeCatch) S.fadeCatch(lost, { grounded: true, landing: 'Bandstand roof' });
 }
 
 export function biteRanger() {
