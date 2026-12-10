@@ -7,8 +7,8 @@
 // The upper bark faces are walkable between the two canopy discs, so
 // feet follow the same curved, cambered surface that WebGL draws.
 //
-// Build order: trees.js calls buildCanopy() at the end of buildTrees(),
-// when S.trees / S.platforms / S.solids are fully registered. Cache food
+// Build order: trees.js calls buildCanopy() after fitting the Common and
+// Garden crowns. Cache food
 // is stocked through food.js's spawnFood(); updateFood() snaps non-steal
 // food meshes to the ground every frame, so updateCanopy() (called from
 // main right after updateHollow, i.e. after updateFood) re-pins cache
@@ -35,8 +35,8 @@ let built = false;
 const caches = [];        // {x, z, y, tree, stock: [{type, item}], timer}
 let perchState = null;    // {x, z, y, tree, cooldown}
 
-const platY = (t) => t.canopyY - 0.55;
-const platR = (t) => t.canopyR * 0.92; // matches the disc trees.js registered
+const platY = (t) => t.crown.y;
+const platR = (t) => t.crown.r;
 
 // ---------------------------------------------------------------- network
 // Kruskal over candidate pairs, shortest crown-gap first, plus short loop
@@ -144,8 +144,7 @@ function buildBridge(batches, a, b) {
   if (d < .01) return 0;
   const side = { x: dz / d, z: -dx / d };
   const ya = platY(a), yb = platY(b);
-  const crowns = [a, b].map(t => S.platforms.find(p =>
-    p.x === t.x && p.z === t.z && p.y === platY(t)));
+  const crowns = [a.crown, b.crown];
   const exit = Math.min(1, crowns[0].r / d), entry = Math.max(0, 1 - crowns[1].r / d);
   // No part of a crown projects past these joins along the route axis.
   // When crowns touch, put the extra ramp length over the lower disc.
@@ -218,11 +217,11 @@ function addBranchMeshes(scene, batches) {
 // midpoint is the waypoint: climbable, a small bare platform on top, and
 // a bridge leg to each side. Registered exactly like a normal tree, so
 // the climb system, solids and canopy logic all treat it as one.
-function buildSnag(scene) {
+function buildSnag(scene, trees) {
   let A = null, B = null, bd = 1e9;
-  for (const a of S.trees) {
+  for (const a of trees) {
     if (a.x <= MAP.charlesMaxX) continue;
-    for (const b of S.trees) {
+    for (const b of trees) {
       if (b.x >= MAP.charlesMinX) continue;
       const d = Math.hypot(a.x - b.x, a.z - b.z);
       if (d < bd) { bd = d; A = a; B = b; }
@@ -233,9 +232,11 @@ function buildSnag(scene) {
   const gy = groundHeight(x, z);
   const py = (platY(A) + platY(B)) / 2;
   const canopyY = py + 0.55;
-  const rec = { x, z, r: 0.42, trunkRadius: 0.55, gy, trunkTop: canopyY - 0.6, canopyY, canopyR: 1.7, snag: true };
+  const crown = { x, z, r: 1.55, y: py };
+  const rec = { x, z, r: 0.42, trunkRadius: 0.55, gy, trunkTop: canopyY - 0.6, canopyY, canopyR: 1.7, snag: true, crown };
   S.trees.push(rec);
-  S.platforms.push({ x, z, r: 1.55, y: py });
+  trees.push(rec);
+  S.platforms.push(crown);
   S.solids.push({ x, z, r: rec.trunkRadius, minY: gy - 0.2, maxY: rec.trunkTop });
   // bare grey trunk + stub limbs, no leaves - it is very dead
   const g = new THREE.Group();
@@ -302,7 +303,7 @@ function buildCache(scene, tree, neighbours) {
   return slot;
 }
 
-function pickCacheTrees(edges) {
+function pickCacheTrees(trees, edges) {
   const deg = new Map(), adj = new Map();
   for (const e of edges) {
     deg.set(e.i, (deg.get(e.i) || 0) + 1);
@@ -311,12 +312,12 @@ function pickCacheTrees(edges) {
     (adj.get(e.j) || adj.set(e.j, []).get(e.j)).push(e.i);
   }
   const picks = [];
-  const hollowIdx = S.trees.findIndex((t) => t.hollow);
+  const hollowIdx = trees.findIndex((t) => t.hollow);
   if (hollowIdx >= 0 && deg.has(hollowIdx)) picks.push(hollowIdx);
   // Frog Pond hub: highest-degree bridged tree near the pond
   let hub = -1, hd = 0;
   for (const [i, d] of deg) {
-    const t = S.trees[i];
+    const t = trees[i];
     if (Math.hypot(t.x - 92, t.z + 5) < 48 && d > hd && !picks.includes(i)) { hd = d; hub = i; }
   }
   if (hub >= 0) picks.push(hub);
@@ -325,8 +326,8 @@ function pickCacheTrees(edges) {
   for (const [i] of byDeg) {
     if (picks.length >= CACHE_COUNT) break;
     if (picks.includes(i)) continue;
-    const t = S.trees[i];
-    if (picks.every((p) => Math.hypot(S.trees[p].x - t.x, S.trees[p].z - t.z) >= 25)) picks.push(i);
+    const t = trees[i];
+    if (picks.every((p) => Math.hypot(trees[p].x - t.x, trees[p].z - t.z) >= 25)) picks.push(i);
   }
   return { picks, adj };
 }
@@ -336,8 +337,8 @@ function pickCacheTrees(edges) {
 // Pond sightline: a platform disc off its canopy, a support limb, and
 // the stream cam itself - small box, lens, red eye - pointed east
 // across the Common, the way the real one watches.
-function buildPerch(scene) {
-  const cand = S.trees
+function buildPerch(scene, trees) {
+  const cand = trees
     .filter((t) => !t.hollow && !t.snag && t.x > -45 && t.x < -15 && t.canopyR >= 3.3)
     .sort((a, b) => Math.hypot(a.x + 38, a.z + 2) - Math.hypot(b.x + 38, b.z + 2));
   if (!cand.length) return null;
@@ -392,26 +393,26 @@ function buildPerch(scene) {
 }
 
 // ----------------------------------------------------------------- build
-export function buildCanopy(scene) {
+export function buildCanopy(scene, trees) {
   if (built) return;
   built = true;
   barkMat = new THREE.MeshStandardMaterial({ map: barkTex(), roughness: 1 });
   snagMat = new THREE.MeshStandardMaterial({ map: barkTex(), color: 0x9d968c, roughness: 1 });
 
-  const crossing = buildSnag(scene);
-  const edges = computeNetwork(S.trees);
+  const crossing = buildSnag(scene, trees);
+  const edges = computeNetwork(trees);
   const batches = new Map();
   const summaries = [];
   let totalLen = 0;
   for (const e of edges) {
-    totalLen += buildBridge(batches, S.trees[e.i], S.trees[e.j]);
-    summaries.push({ a: [S.trees[e.i].x, S.trees[e.i].z], b: [S.trees[e.j].x, S.trees[e.j].z], d: +e.d.toFixed(1), gap: +e.gap.toFixed(1) });
+    totalLen += buildBridge(batches, trees[e.i], trees[e.j]);
+    summaries.push({ a: [trees[e.i].x, trees[e.i].z], b: [trees[e.j].x, trees[e.j].z], d: +e.d.toFixed(1), gap: +e.gap.toFixed(1) });
   }
   if (crossing) {
-    const si = S.trees.indexOf(crossing.rec);
-    const ai = S.trees.indexOf(crossing.A), bi = S.trees.indexOf(crossing.B);
+    const si = trees.indexOf(crossing.rec);
+    const ai = trees.indexOf(crossing.A), bi = trees.indexOf(crossing.B);
     for (const [i, j] of [[ai, si], [si, bi]]) {
-      const a = S.trees[i], b = S.trees[j];
+      const a = trees[i], b = trees[j];
       const d = Math.hypot(a.x - b.x, a.z - b.z);
       totalLen += buildBridge(batches, a, b);
       summaries.push({ a: [a.x, a.z], b: [b.x, b.z], d: +d.toFixed(1), gap: 0, via: 'snag' });
@@ -421,11 +422,11 @@ export function buildCanopy(scene) {
   }
   addBranchMeshes(scene, batches);
 
-  const { picks, adj } = pickCacheTrees(edges);
+  const { picks, adj } = pickCacheTrees(trees, edges);
   for (const i of picks) {
-    buildCache(scene, S.trees[i], (adj.get(i) || []).map((j) => S.trees[j]));
+    buildCache(scene, trees[i], (adj.get(i) || []).map((j) => trees[j]));
   }
-  const perch = buildPerch(scene);
+  const perch = buildPerch(scene, trees);
 
   // ledger for debugging / verification
   S.canopy = {

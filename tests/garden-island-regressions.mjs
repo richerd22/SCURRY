@@ -60,7 +60,8 @@ test('one physical shoreline drives terrain, water, fog, curb blocks, map and 3D
 
 test('rocky island tree and boulders are physically registered and separated from shore network',()=>{
  const tree=readFileSync(new URL('../js/world/trees.js',import.meta.url),'utf8');
- assert.match(tree,/buildCanopy\(scene\);\s*\/\/ Planted AFTER the network/);
+ assert.match(tree,/const routeTrees = S\.trees\.slice\(\);\s*buildGardenIslandTree\(scene\);/);
+ assert.match(tree,/buildCanopy\(scene, routeTrees\)/);
  assert.match(tree,/buildGardenIslandTree\(scene\)/);
  assert.match(tree,/const trunkRadius=\.48;/);
  assert.match(tree,/S\.trees\.push\(\{x,z,r:\.44,trunkRadius,gy,trunkTop:gy\+h,canopyY,canopyR\}\)/);
@@ -69,6 +70,25 @@ test('rocky island tree and boulders are physically registered and separated fro
  assert.match(tree,/S\.solids\.push\(\{x:rx,z:rz,r:sx\*\.88/);
  for(const [x,z] of [[-137,-31.5],[-131,-33],[-134,-27.8]])
   assert.ok(isGardenIsland(x,z),'boulder is planted in water');
+});
+
+test('fallback and fitted hero crown discs use the visible leaf bounds, not the old radius or height', async () => {
+ const source=readFileSync(new URL('../js/world/trees.js',import.meta.url),'utf8');
+ const start=source.indexOf('export function crownSupport('), end=source.indexOf('const up =',start);
+ const registry='export const S = { platforms: [] };\n';
+ const bounds='const crownBounds = (leaves) => leaves;\n';
+ const { S, fitCrown }=await import('data:text/javascript;base64,'+
+  Buffer.from(registry+bounds+source.slice(start,end)+'\nexport { fitCrown };').toString('base64'));
+ const tree={x:30,z:-60,gy:2,trunkTop:10,trunkSolid:{}};
+ const fallback={min:{x:-3.8,y:6,z:-3.2},max:{x:4.1,y:11,z:3.9}};
+ assert.ok(fitCrown(tree,fallback));
+ assert.deepEqual(tree.crown,{x:30,z:-60,r:3.2*.92,y:10.5});
+ const hero={min:{x:-2.9,y:4,z:-2.1},max:{x:4.7,y:10,z:2.9}};
+ assert.ok(fitCrown(tree,hero));
+ assert.deepEqual(S.platforms,[{x:30,z:-60,r:2.1*.92,y:9}]);
+ assert.equal(S.platforms[0],tree.crown);
+ assert.equal(tree.canopyY,9.55);
+ assert.equal(tree.trunkSolid.maxY,9);
 });
 
 test('island shores grade to waterline continuously and are physically climbable',()=>{
