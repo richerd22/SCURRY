@@ -398,12 +398,12 @@ async function checkParkContact(page, touch) {
         return !hud.hidden && hud.textContent.includes(label);
       },label,{timeout:20000});
       assert.equal(await hud.locator('kbd').textContent(),touch?'ACT':'E');
-      if(process.env.SCURRY_CONTACT_SHOTS){
-        await page.screenshot({path:process.env.SCURRY_CONTACT_SHOTS+'/'+(touch?'touch':'desktop')+'-'+id+'.png',timeout:180000});
-      }
       if(touch)await page.locator('#btn-act').tap();
       else await page.keyboard.press('e');
       await page.waitForFunction(fact=>document.getElementById('hud-toast').textContent.includes(fact),fact);
+      if(process.env.SCURRY_CONTACT_SHOTS){
+        await page.screenshot({path:process.env.SCURRY_CONTACT_SHOTS+'/'+(touch?'touch':'desktop')+'-'+id+'.png',timeout:180000});
+      }
     }
   } finally {
     await page.evaluate(async p=>{
@@ -1497,6 +1497,9 @@ async function checkPantryEnding() {
     assert.equal(await picnic.isEnabled(),true);
     assert.match(await cart.innerText(),/Vendor ready/);
     await cart.click();
+    assert.doesNotMatch((await page.evaluate(() => window.__scurryQA.state().prompt)) || '',
+      /beg \(vendor\)/,'the cart must block interaction from the opposite side');
+    await page.evaluate(() => window.__scurryQA.placeOnTerrain(127.6,54.05,Math.PI));
     await page.waitForFunction(() => /beg \(vendor\)/.test(window.__scurryQA.state().prompt || ''));
     await page.waitForFunction(() => /Pretzel cart.*ARRIVED/.test(document.getElementById('map-route').textContent));
     await openForage();
