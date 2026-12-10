@@ -398,6 +398,10 @@ async function checkParkContact(page, touch) {
         return !hud.hidden && hud.textContent.includes(label);
       },label,{timeout:20000});
       assert.equal(await hud.locator('kbd').textContent(),touch?'ACT':'E');
+      if(id!=='gate-plaque') {
+        await page.waitForFunction(id =>
+          JSON.parse(localStorage.getItem('scurry-field-notes-v1') || 'null')?.ids?.includes(id),id);
+      }
       if(touch)await page.locator('#btn-act').tap();
       else await page.keyboard.press('e');
       await page.waitForFunction(fact=>document.getElementById('hud-toast').textContent.includes(fact),fact);
@@ -476,7 +480,6 @@ async function checkGameplay() {
     const savedForage = await page.evaluate(() => JSON.parse(localStorage.getItem('scurry-save-v1')));
     assert.equal(savedForage.firstForageDone,true,'first burial permanently completes the guide');
     assert.equal(savedForage.stash,1,'first burial saves a real pantry snack');
-    await checkParkContact(page,false);
     const fleet=await page.evaluate(()=>window.__scurryQA.surveySwanFleet());
     assert.equal(fleet.length,3,'actual 3-boat fleet');
     for(const b of fleet){
@@ -1219,6 +1222,7 @@ async function checkGameplay() {
     await page.keyboard.up('w');
     assert.ok(movement < .03,'a movement press during the fade must not move the squirrel after landing');
     await page.screenshot({path:out+'/'+title+'.png',animations:'disabled',timeout:60000});
+    await checkParkContact(page,false);
     results.push({title,status:'PASS',routes:'walk/jump/pause + destinations + terrain + Hollow climb + relocation'});
     console.log(title+': PASS walk, jump, pause, burrow and destination return routes');
   } catch(e) {
@@ -1280,7 +1284,6 @@ async function checkTouchGameplay() {
     await page.locator('#btn-bury').tap();
     await page.waitForFunction(() => document.getElementById('pantry-meter').value === 1 &&
       document.getElementById('first-forage').hidden);
-    await checkParkContact(page,true);
     const beforeChair = await get();
     const chair = await page.evaluate(()=>{
       const s=window.__scurryQA.seats().find(s=>s.kind==='chair'&&!s.stage);
@@ -1448,6 +1451,8 @@ async function checkTouchGameplay() {
     assert.match(await page.locator('#map-legend [data-note-id="bandstand"]')
       .getAttribute('aria-label'),/visited/i);
     await page.screenshot({path:out+'/'+title+'-visited-atlas.png'});
+    await page.locator('#map-close').tap();
+    await checkParkContact(page,true);
     results.push({title,status:'PASS',
       routes:'live joystick + simultaneous jump + look + sprint + ACT burrow + persisted notes'});
     console.log(title+': PASS joystick, dual-touch jump, look, sprint, ACT portal');
