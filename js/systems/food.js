@@ -5,10 +5,10 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight, isGrass } from '../world/world.js';
-import { gardenBridgeDeck,gardenBridgeHeight } from '../world/garden-lagoon-layout.js';
 import { sfx } from './audio.js';
 import { toast, setGossip } from '../ui/hud.js';
-import { playerGroundHeight, setCarriedVisual } from './player.js';
+import { playerGroundHeight, setCarriedVisual, surfaceAt, interactionLineClear } from './player.js';
+import { walkSurface } from './collision.js';
 import { ACORN_PATCH, NUT_CARRY_LIMIT, WINTER_PANTRY_GOAL, crossedPantryMilestone, isPantryNut, pantryCarryValue, pantryMilestoneMessage } from './winter-pantry.js';
 
 const FOOD_STYLE = {
@@ -139,6 +139,7 @@ export function initFood() {
   }
   // trash can jackpots: interactable digs
   for (const c of S.trashCans || []) {
+    const lip = surfaceAt(c.x, c.z, c.y + 1, 0);
     let cooldown = 0;
     S.interactables.push({
       x: c.x, z: c.z, y: c.y, r: 1.5,
@@ -149,7 +150,8 @@ export function initFood() {
         sfx.dig();
         if (Math.random() < 0.8) {
           const type = ['pretzel', 'sandwich', 'peanut'][(Math.random() * 3) | 0];
-          tossFood(type, new THREE.Vector3(c.x, 1.1, c.z), new THREE.Vector3(S.player.pos.x, 0, S.player.pos.z));
+          const p = S.player.pos;
+          tossFood(type, new THREE.Vector3(c.x, lip, c.z), p, surfaceAt(p.x, p.z, p.y, 0.005));
           toast('jackpot. perfectly good food, thrown away. humans.', 2.6);
         } else {
           toast('just a banana peel. tragic.', 2.2);
@@ -167,9 +169,7 @@ export function dropCarried() {
   let first = null;
   for (const type of [S.carried, ...S.cheekNuts]) {
     const x = P.x + 0.4 * Math.cos(angle), z = P.z + 0.4 * Math.sin(angle);
-    // A dropped snack stays on the bridge only when both feet and snack are over the deck.
-    const onDeck=gardenBridgeDeck(P.x,P.z,P.y)&&gardenBridgeDeck(x,z);
-    const item = spawnFood(type,x,z,{y:onDeck?gardenBridgeHeight(x):playerGroundHeight(x,z)});
+    const item = spawnFood(type,x,z,{y:surfaceAt(x,z,P.y+.25,0)});
     first ??= item;
     angle += Math.PI * 2 / NUT_CARRY_LIMIT;
   }
@@ -237,8 +237,7 @@ export function updateFood(dt) {
 // Explicit spawn floors are stable and do not get overwritten by a home-park
 // height sample each frame (critical for Esplanade, TD Garden and roofs).
 // Per-source audit of intended dy (food mesh y minus feet y):
-//   ground spawns / respawns / drops / swaps / beg + trash-can tosses
-//     (all land via spawnFood with no y): groundHeight + 0.05, dy ~0.05
+//   ground spawns / respawns / beg tosses: groundHeight + 0.05, dy ~0.05
 //     (worst slope case, the terrace-edge ambient acorn: ~0.55)
 //   blanket steal food: mesh pinned at blanket gy + 0.11, dy ~0.11
 //   ground food grabbed from a low walkable surface beside it
@@ -247,10 +246,7 @@ export function updateFood(dt) {
 //   canopy cache food (canopy.js): mesh at platY + 0.07 where platY is
 //     canopyY - 0.55 and elm canopyY is gy + 7.1..10.6, so dy ~0.07
 //     standing on the canopy platform, but dy >= ~6.6 from the ground
-// No food spawns on the pretzel cart or a trash-can rim (the can is an
-// interactable; its jackpot is tossed and lands on the ground), so no
-// case needs a gate above 1.25. 1.5 clears it with margin and is still
-// far under the lowest ground-to-cache dy.
+// Drops and trash jackpots settle on their queried landing surface.
 const FOOD_REACH_Y = 1.5;
 const FOOD_REACH_XZ = 1.15;
 function canReachFood(f, pos) {
@@ -267,7 +263,9 @@ export function nearestFoodAction() {
   for (const f of S.foods) {
     if (f.mesh.visible === false || cheeksFullFor(f.type) || Math.abs(f.mesh.position.y - P.y) > FOOD_REACH_Y) continue;
     const d = Math.hypot(P.x - f.x, P.z - f.z);
-    if (d < bd) { bd = d; best = f; }
+    if (d <= FOOD_REACH_XZ && d < bd && interactionLineClear(P,f.x,f.mesh.position.y,f.z)) {
+      bd = d; best = f;
+    }
   }
   if (!best || bd > FOOD_REACH_XZ) return null;
   if (best.steal) {
@@ -299,7 +297,8 @@ export function nearestFoodAction() {
 }
 
 function collectFood(item, pos) {
-  if (!canReachFood(item, pos) || cheeksFullFor(item.type) || !removeFood(item)) return false;
+  if (!canReachFood(item, pos) || cheeksFullFor(item.type) ||
+      !interactionLineClear(pos,item.x,item.mesh.position.y,item.z) || !removeFood(item)) return false;
   if (isPantryNut(item.type) && isPantryNut(S.carried)) {
     S.cheekNuts.push(item.type);
   } else {
@@ -341,11 +340,13 @@ export function removeFoodItem(f) { removeFood(f); }
 function canBuryHere() {
   const player = S.player;
   const P = player.pos;
-  if (!S.carried || !player.grounded || player.climbing) return false;
+  if (!S.carried || !player.grounded || player.climbing || player.perch || player.onSwanBoat) return false;
   if (player.inHollow || player.inBurrow || player.inFenway || player.inGarden ||
       player.inCityHall || player.inEsplanade || player.inMBTA) return false;
-  if (P.y - groundHeight(P.x, P.z) > FOOD_REACH_Y) return false;
-  return isGrass(P.x, P.z);
+  if (!isGrass(P.x, P.z)) return false;
+  const ground = playerGroundHeight(P.x, P.z);
+  if (Math.abs(P.y - ground) > .005 || surfaceAt(P.x, P.z, P.y, .005) > ground) return false;
+  return !S.blankets.some(b => walkSurface(P.x,P.z,Infinity,0,-Infinity,[],[],[b.support]) !== -Infinity);
 }
 export function buryAction() {
   if (!canBuryHere()) return null;
