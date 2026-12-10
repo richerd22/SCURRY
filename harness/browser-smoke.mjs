@@ -638,6 +638,52 @@ async function checkGameplay() {
     });
     assert.equal(blanketFloorsMatch, true, 'walking support must reach every visible picnic cloth corner');
 
+    const furniture = await page.evaluate(async () => {
+      const { S } = await import('/js/state.js');
+      const { seatSlots } = await import('/js/systems/seating.js');
+      const { visibleGroundHeight } = await import('/js/world/world.js');
+      const { whenModelsSettled } = await import('/js/systems/models.js');
+      const { Box3, Vector3 } = await import('three');
+      await whenModelsSettled();
+      const benches = S.scene.children.filter(node => node.name === 'park-bench').map(group => {
+        const footLevels = [];
+        const point = new Vector3();
+        group.traverseVisible(mesh => {
+          if (!mesh.isMesh) return;
+          const vertices = mesh.geometry.attributes.position;
+          for (let i = 0; i < vertices.count; i++) {
+            mesh.localToWorld(point.fromBufferAttribute(vertices, i));
+            const gap = point.y - visibleGroundHeight(point.x, point.z);
+            if (Math.abs(gap + .015) < .001) footLevels.push(point.y);
+          }
+        });
+        const slot = seatSlots.find(slot => slot.kind === 'bench' &&
+          Math.hypot(slot.x - group.position.x, slot.z - group.position.z) < .02);
+        const rail = seatSlots.find(candidate => candidate.kind === 'backrest' && candidate.parentSeatId === slot?.id);
+        return { contacts: footLevels.length, grade: Math.max(...footLevels) - Math.min(...footLevels),
+          seat: slot?.y - group.position.y, rail: rail?.y - group.position.y };
+      });
+      const picnics = S.blankets.flatMap(b => [b.owner0, b.owner1]).map(({ mesh }) => {
+        mesh.updateMatrixWorld(true);
+        const bounds = new Box3();
+        for (const c of mesh.children) if (c.visible) bounds.expandByObject(c, true);
+        const { y } = mesh.userData.blanketSeat;
+        return { gap: bounds.min.y - y, height: bounds.max.y - y, rigged: mesh.userData.actor.model };
+      });
+      return { benches, picnics };
+    });
+    assert.equal(furniture.benches.length, 22);
+    assert.ok(furniture.benches.some(b => b.grade > .15), 'bench footing must cover a real slope');
+    for (const b of furniture.benches) {
+      assert.ok(b.contacts >= 16, JSON.stringify(b));
+      assert.ok(Math.abs(b.seat - .545) < 1e-6 && Math.abs(b.rail - 1.18) < 1e-6, JSON.stringify(b));
+    }
+    assert.equal(furniture.picnics.length, 12);
+    for (const pose of furniture.picnics) {
+      assert.ok(pose.rigged && pose.gap >= -.001 && pose.gap < .015, JSON.stringify(pose));
+      assert.ok(pose.height < 1.35, 'blanket owners must stay in a floor-sitting pose');
+    }
+
     const seated = await page.evaluate(() => window.__scurryQA.seats().filter(s => s.stage === 'sitting'));
     for (const kind of ['bench', 'chair', 'rim', 'step'])
       assert.ok(seated.some(s => s.kind === kind), 'visitors must use ' + kind + ' seats');

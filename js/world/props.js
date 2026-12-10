@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight, visibleGroundHeight } from './world.js';
-import { plankTex, glowTex } from './textures.js';
+import { plankTex, glowTex, picnicClothTex, wickerTex } from './textures.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadModel } from '../systems/models.js';
 import { registerSeat } from '../systems/seating.js';
@@ -35,23 +35,41 @@ export function buildProps(scene) {
 }
 
 const benchGroups = [];
+function groundBenchFeet(mesh, baseY) {
+  const geometry = mesh.geometry.clone();
+  const vertices = geometry.attributes.position;
+  const point = new THREE.Vector3();
+  for (let i = 0; i < vertices.count; i++) {
+    mesh.localToWorld(point.fromBufferAttribute(vertices, i));
+    if (Math.abs(point.y - baseY) > 1e-5) continue;
+    point.y = visibleGroundHeight(point.x, point.z) - .015;
+    mesh.worldToLocal(point);
+    vertices.setY(i, point.y);
+  }
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  mesh.geometry = geometry;
+}
+
 function buildBenches(scene) {
   const seatGeo = new THREE.BoxGeometry(2.42, 0.09, 0.60);
   const backGeo = new THREE.BoxGeometry(2.46, 0.635, 0.08);
   const legGeo = new THREE.BoxGeometry(0.12, 0.5, 0.55);
   const venues = new Set([0, 4, 6, 15, 19]);
   for (const [i, [x, z, rotY]] of BENCHES.entries()) {
-    const gy = groundHeight(x, z);
+    const gy = visibleGroundHeight(x, z);
     const g = new THREE.Group();
+    g.name = 'park-bench';
     const parts = [];
     const seat = new THREE.Mesh(seatGeo, slat); seat.position.set(0, 0.5, 0.017); seat.castShadow = true; g.add(seat); parts.push(seat);
     const back = new THREE.Mesh(backGeo, slat); back.position.set(0, 0.8625, -0.41); g.add(back); parts.push(back);
-    for (const sx of [-0.9, 0.9]) {
-      const leg = new THREE.Mesh(legGeo, iron); leg.position.set(sx, 0.25, 0); g.add(leg); parts.push(leg);
-    }
     g.position.set(x, gy, z);
     g.rotation.y = rotY;
     scene.add(g);
+    for (const sx of [-0.9, 0.9]) {
+      const leg = new THREE.Mesh(legGeo, iron); leg.position.set(sx, 0.25, 0); g.add(leg); parts.push(leg);
+      groundBenchFeet(leg, gy);
+    }
     benchGroups.push({ g, parts });
     const center = { x, z, rotY };
     const slot = registerSeat({ ...seatPoint(center, .017), y: gy + .545, rotY, kind: 'bench', width: 2.42, depth: .60,
@@ -81,9 +99,13 @@ function swapBenches() {
       const m = tpl.scene.clone(true);
       m.scale.setScalar(BENCH_MODEL_SCALE);
       m.rotation.y = Math.PI;
-      m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-      for (const p of parts) p.visible = false;
       g.add(m);
+      m.traverse((o) => {
+        if (!o.isMesh) return;
+        groundBenchFeet(o, g.position.y);
+        o.castShadow = true;
+      });
+      for (const p of parts) p.visible = false;
     }
   }).catch(() => { /* procedural benches stay */ });
 }
@@ -234,12 +256,41 @@ const BLANKETS = [
   [22, 56, 0xb84a4a], [36, 30, 0x4a6eb8], [-2, 66, 0xd9c84a],
   [168, 8, 0x7ab84a], [188, -47, 0xb87ab8], [-108, 66, 0xd97f3b],
 ];
+
+function picnicBasket() {
+  const group = new THREE.Group();
+  const map = wickerTex();
+  const wicker = new THREE.MeshStandardMaterial({ map, roughness: .92 });
+  const binding = new THREE.MeshStandardMaterial({ color: 0xaa6c33, roughness: .83 });
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(.28, .225, .255, 24), wicker);
+  shell.scale.z = .72;
+  shell.position.y = .1275;
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(.264, .288, .044, 24), wicker);
+  lid.scale.z = .72;
+  lid.position.y = .278;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(.278, .014, 6, 24), binding);
+  rim.rotation.x = Math.PI / 2;
+  rim.scale.y = .72;
+  rim.position.y = .255;
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(.185, .021, 7, 20, Math.PI), wicker);
+  handle.position.y = .268;
+  handle.scale.y = .88;
+  const clasp = new THREE.Mesh(new THREE.BoxGeometry(.052, .075, .026),
+    new THREE.MeshStandardMaterial({ color: 0xc58f4d, roughness: .35, metalness: .5 }));
+  clasp.position.set(0, .245, -.204);
+  group.add(shell, lid, rim, handle, clasp);
+  for (const mesh of group.children) mesh.castShadow = mesh.receiveShadow = true;
+  return group;
+}
+
 function buildBlankets(scene) {
+  const clothMap = picnicClothTex();
+  const basketTemplate = picnicBasket();
   BLANKETS.forEach(([x, z, color], i) => {
     const gy = groundHeight(x, z);
     const g = new THREE.Group();
     const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6),
-      new THREE.MeshStandardMaterial({ color, roughness: 1 }));
+      new THREE.MeshStandardMaterial({ color, map: clothMap, roughness: 1 }));
     cloth.rotation.x = -Math.PI / 2; cloth.rotation.z = i * 0.7;
     cloth.position.y = 0.04; cloth.receiveShadow = true;
     g.add(cloth);
@@ -247,15 +298,14 @@ function buildBlankets(scene) {
     const { width, height } = cloth.geometry.parameters;
     const support = seatSupport({ x, z, y: clothY, rotY: cloth.rotation.z }, width, height);
     S.platformSegments.push(support);
-    // a little picnic basket
-    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.4),
-      new THREE.MeshStandardMaterial({ color: 0xa8843c, roughness: 1 }));
-    basket.position.set(0.7, 0.2, 0.6); basket.castShadow = true;
+    const basket = basketTemplate.clone();
+    basket.position.set(.36, cloth.position.y, -.86);
+    basket.rotation.y = -1.15;
     g.add(basket);
     g.position.set(x, gy, z);
     scene.add(g);
     const seats = [-1, 1].map(side => {
-      const dx = side * 1.1, dz = side < 0 ? -.7 : .6;
+      const dx = side * .98, dz = side < 0 ? -.59 : .59;
       return registerSeat({ x: x + dx, y: clothY, z: z + dz,
         rotY: Math.atan2(-dx, -dz), kind: 'blanket', width: .55, depth: .55 });
     });
