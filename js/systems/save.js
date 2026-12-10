@@ -9,6 +9,8 @@
 //   {
 //     v: 1,            // schema version, for future migrations
 //     stash: number,   // the LIVE stash, mirrored as-is (see below)
+//     firstForageDone: boolean, // finished or dismissed the optional guide
+//     pantryEarned: boolean, // earned once, independent of the live stash
 //     caps: number,    // bottle caps: the rat-market balance (burrows.js)
 //     bestDays: number,// longest run, in days survived (dawn rule below)
 //     daysPlayed: number, // cumulative days survived across ALL sessions
@@ -22,7 +24,7 @@
 // written, on the same dirty-check - so a spend at the stall persists on
 // the next frame's observe, no explicit save call at the trade site.
 //
-// Stash semantics: S.stash is the live stash. Burying adds +1 (food.js),
+// Stash semantics: S.stash is the live stash. Burying adds its food value,
 // a ranger catch raids 25% (ranger.js). The save mirrors whatever S.stash
 // is right now - it is NOT a best/high-water stash. bestDays is the only
 // "best" record kept.
@@ -50,6 +52,7 @@
 
 import { S } from '../state.js';
 import { isMuted, setMuted } from './audio.js';
+import { WINTER_PANTRY_GOAL } from './winter-pantry.js';
 
 export const SAVE_KEY = 'scurry-save-v1';
 const DAWN_HOUR = 6; // 06:00 - inside daycycle's 05:00-06:30 dawn phase
@@ -62,6 +65,7 @@ let daysPlayed = 0;        // cumulative dawn crossings, persisted
 let bestDays = 0;          // longest currentRunDays ever, persisted
 // last successfully persisted snapshot (the dirty-check baseline)
 let snapStash = null, snapCaps = null, snapBestDays = null, snapDaysPlayed = null, snapMuted = null;
+let snapFirstForage = false, snapPantryEarned = false;
 let retryAfter = 0;        // Date.now() before which a failed write is not retried
 let futureSchema = false; // don't overwrite a save created by a newer build
 
@@ -94,8 +98,11 @@ function readStored() {
     futureSchema = true;
     return null;
   }
+  const stash = cleanCount(data.stash);
   return {
-    stash: cleanCount(data.stash),
+    stash,
+    firstForageDone: data.firstForageDone === true || stash > 0,
+    pantryEarned: data.pantryEarned === true || stash >= WINTER_PANTRY_GOAL,
     caps: cleanCount(data.caps),
     bestDays: cleanCount(data.bestDays),
     daysPlayed: cleanCount(data.daysPlayed),
@@ -107,9 +114,15 @@ function readStored() {
 function writeStored() {
   const store = getStore();
   if (!store) return false;
+  const latest = readStored();
+  if (futureSchema) return false;
+  // A stale tab can write a lower live stash, but cannot unearn the badge.
+  S.pantryEarned = S.pantryEarned === true || latest?.pantryEarned === true;
   const payload = {
     v: 1,
     stash: cleanCount(S.stash),
+    firstForageDone: S.firstForageDone === true,
+    pantryEarned: S.pantryEarned,
     caps: cleanCount(S.caps),
     bestDays,
     daysPlayed,
@@ -123,12 +136,15 @@ function writeStored() {
     return false;
   }
   snapStash = payload.stash;
+  snapFirstForage = payload.firstForageDone;
+  snapPantryEarned = payload.pantryEarned;
   snapCaps = payload.caps;
   snapBestDays = payload.bestDays;
   snapDaysPlayed = payload.daysPlayed;
   snapMuted = payload.muted;
   if (S.save) {
     S.save.stash = payload.stash;
+    S.save.pantryEarned = payload.pantryEarned;
     S.save.caps = payload.caps;
     S.save.bestDays = payload.bestDays;
     S.save.daysPlayed = payload.daysPlayed;
@@ -147,6 +163,10 @@ function writeStored() {
 export function loadSave() {
   futureSchema = false;
   const stored = readStored();
+  S.firstForageDone = stored?.firstForageDone ?? false;
+  S.pantryEarned = stored?.pantryEarned ?? false;
+  snapFirstForage = S.firstForageDone;
+  snapPantryEarned = S.pantryEarned;
   currentRunDays = 0;
   prevHours = null;
   if (stored) {
@@ -176,6 +196,7 @@ export function loadSave() {
   S.save = {
     exists: !!stored,
     stash: S.stash,
+    pantryEarned: S.pantryEarned,
     caps: cleanCount(S.caps),
     bestDays,
     daysPlayed,
@@ -214,6 +235,7 @@ export function observeSave() {
   if (S.save) {
     S.save.currentRunDays = currentRunDays;
     S.save.stash = S.stash;
+    S.save.pantryEarned = S.pantryEarned;
     S.save.caps = cleanCount(S.caps);
     S.save.bestDays = bestDays;
     S.save.daysPlayed = daysPlayed;
@@ -222,6 +244,8 @@ export function observeSave() {
 
   // --- dirty-check: write only when a persisted value changed ---
   if (cleanCount(S.stash) === snapStash && cleanCount(S.caps) === snapCaps &&
+      (S.firstForageDone === true) === snapFirstForage &&
+      (S.pantryEarned === true) === snapPantryEarned &&
       bestDays === snapBestDays &&
       daysPlayed === snapDaysPlayed && m === snapMuted) return;
   if (futureSchema) return; // preserve unknown newer save verbatim

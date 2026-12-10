@@ -27,7 +27,7 @@ import { S } from '../state.js';
 import { groundHeight } from '../world/world.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
-import { spawnFood } from './food.js';
+import { spawnFood, takeCarriedSnack } from './food.js';
 import { isOnGroundLow, setCarriedVisual } from './player.js';
 import { parkShift } from './park-shifts.js';
 
@@ -579,9 +579,7 @@ export function updateCrows(dt) {
         if (c.pos.distanceTo(_chest) < SNATCH_DIST) {
           if (S.carried) {
             // SUCCESS. the lunch changes management.
-            const type = S.carried;
-            S.carried = null;
-            setCarriedVisual(null);
+            const type = takeCarriedSnack();
             c.stolenType = type;
             u.proxyMat.color.setHex(FOOD_COLORS[type] || 0x999999);
             u.proxy.visible = true;

@@ -5,13 +5,42 @@
 // and instantly teleport a squirrel from 6–10 metres high to ground level.
 export function mayTransferToCanopy(climbFeetY, supportY, canopyY) {
   return Number.isFinite(climbFeetY) && Number.isFinite(supportY) &&
-    Number.isFinite(canopyY) && supportY >= canopyY - 1.0 &&
+    Number.isFinite(canopyY) && supportY >= Math.max(climbFeetY, canopyY - 1.0) &&
     supportY <= climbFeetY + 1.6;
 }
 
 export function mayAttachToTrunk(player, tree, approach) {
   if (!tree || player.climbing || player.climbRegrab > 0) return false;
-  if (player.pos.y >= tree.trunkTop - 0.5) return false;
+  if (player.pos.y + 0.25 <= tree.gy - 0.2 || player.pos.y >= tree.trunkTop - 0.5) return false;
   if (!player.grounded && player.pos.y <= tree.gy + 0.3) return false;
-  return approach > (player.grounded ? 0.45 : 0.3);
+  return approach > (player.grounded ? 0.65 : 0.5);
+}
+
+export function trunkContactRadius(tree, bodyRadius) {
+  return tree.trunkRadius + bodyRadius;
+}
+
+export function findTrunkGrip(player, trees, wx, wz, bodyRadius) {
+  const speed = Math.hypot(wx, wz);
+  if (speed < 0.25 || player.climbing || player.climbRegrab > 0) return null;
+  let nearest = null, gap = 0.08;
+  for (const tree of trees) {
+    if (tree === player.climbDismount) continue;
+    const dx = tree.x - player.pos.x, dz = tree.z - player.pos.z;
+    const distance = Math.hypot(dx, dz);
+    const clearance = Math.abs(distance - trunkContactRadius(tree, bodyRadius));
+    if (!(clearance < gap) || !distance) continue;
+    const approach = (dx * wx + dz * wz) / (distance * speed);
+    if (mayAttachToTrunk(player, tree, approach)) {
+      nearest = tree;
+      gap = clearance;
+    }
+  }
+  return nearest;
+}
+
+export function climbJumpHeading(climbAngle, yaw) {
+  // A jump aimed into the trunk still dismounts cleanly away from the bark.
+  const lookingOut = -Math.cos(yaw - climbAngle);
+  return lookingOut >= 0.3 ? yaw + Math.PI : climbAngle;
 }

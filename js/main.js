@@ -8,8 +8,9 @@ import { buildTrees } from './world/trees.js';
 import { buildLandmarks } from './world/landmarks.js';
 import { buildProps } from './world/props.js';
 import { initDaycycle, updateDaycycle, setSunShadows, setShadowSize } from './systems/daycycle.js';
-import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput } from './systems/player.js';
-import { buildHumans, updateHumans } from './systems/humans.js';
+import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput, playerTrunkContact } from './systems/player.js';
+import { buildHumans, updateHumans, passerbyDebugState } from './systems/humans.js';
+import { leavePerch, seatSlots } from './systems/seating.js';
 import { initFood, updateFood, nearestFoodAction, buryAction } from './systems/food.js';
 import { buildDogs, updateDogs, biteDogs, nearestDogThreatDist } from './systems/dogs.js';
 import { buildRanger, updateRanger, biteRanger } from './systems/ranger.js';
@@ -28,13 +29,15 @@ import { initSwanRide, updateSwanRide, qaFinishSwanRide, qaAdvanceSwanRide, swan
 import { buildWildlife, updateWildlife, biteWildlife } from './systems/wildlife.js';
 import { buildMBTA, initMBTA, updateMBTA, mbtaDebugState, qaAdvanceMBTA } from './systems/mbta.js';
 import { initAudio, setMuted, isMuted, setGameAudioPaused, isGameAudioPaused } from './systems/audio.js';
-import { initHUD, updateHUD, toast } from './ui/hud.js';
+import { initHUD, showCatchRecap, updateHUD, toast } from './ui/hud.js';
 import { initTouch } from './ui/touch.js';
-import { initParkMap, updateParkMap } from './ui/park-map.js';
+import { initParkMap, updateParkMap, closeParkMap, isParkMapOpen } from './ui/park-map.js';
+import { startFirstForage, updateFirstForage, dismissFirstForage } from './systems/first-forage.js';
+import { observeSave } from './systems/save.js';
 import { initDiscoveries, updateDiscoveries } from './systems/discoveries.js';
 import { createContactRecorder } from './systems/contact-recorder.js';
 import { boxSurfaceHeight, walkSurface } from './systems/collision.js';
-import { beginRelocation, completeRelocation, advanceRelocation } from './systems/relocation.js';
+import { beginRelocation, completeRelocation, advanceRelocation, catchRecap } from './systems/relocation.js';
 import { createMobileQualityState, advanceMobileQuality } from './systems/mobile-quality.js';
 import { whenModelsSettled } from './systems/models.js';
 import { groundHeight, visibleGroundHeight } from './world/world.js';
@@ -99,7 +102,6 @@ initDaycycle(scene);
 initPlayer(scene, camera);
 initHUD();
 initDiscoveries();
-initParkMap();
 
 // ---------- interaction plumbing ----------
 let currentE = null;   // {label, action}
@@ -130,12 +132,12 @@ function scanInteractions() {
 // Portals, flying food, and rapid multitouch can change world state between
 // the last requestAnimationFrame and the next E/F/ACT/BURY action.
 function interactNow() {
-  if (!S.started || S.paused) return;
+  if (!S.started || S.paused || S.relocating || isParkMapOpen()) return;
   scanInteractions();
   if (currentE) currentE.action();
 }
 function buryNow() {
-  if (!S.started || S.paused) return;
+  if (!S.started || S.paused || S.relocating || isParkMapOpen()) return;
   scanInteractions();
   if (currentF) currentF.action();
 }
@@ -149,31 +151,28 @@ document.addEventListener('keydown', (e) => {
 // bite: boop whatever is in range
 S.onBite = () => { biteDogs() || biteRanger() || biteHawk() || biteCrow() || biteWildlife(); };
 
-// ranger net catch: fade, relocate to the bandstand roof, stash raided.
-// Hawk Dua reuses the same fade with opts {pos, message, grounded}: a
-// canopy relocation with its own toast and the stash intact (lost = 0).
-// The ranger call passes no opts and keeps the original behaviour exactly.
-S.fadeCatch = (lost, opts) => {
+S.fadeCatch = (lost, opts = {}) => {
   if (!beginRelocation(S)) return false;
   // Input and physics are frozen while the fade is pending; no second
   // attacker can deduct more stash or queue another relocation.
   clearPlayerInput();
+  resetTouchInput();
   const fade = document.getElementById('fade');
   fade.style.opacity = 1;
-  const dest = (opts && opts.pos) ? opts.pos : S.respawnPoint;
+  const dest = opts.pos || S.respawnPoint;
   setTimeout(() => {
     const P = S.player;
     P.pos.copy(dest);
     P.vel.set(0, 0, 0);
     P.climbing = null; P.climbRegrab = 0;
-    P.begging = 0; P.moving = false; P.sprinting = false;
-    P.grounded = (opts && typeof opts.grounded === 'boolean') ? opts.grounded : false;
+    P.begging = 0; P.scramble = 0;
+    P.grounded = opts.grounded ?? false;
+    clearPlayerInput();
+    resetTouchInput();
     completeRelocation(S, 1.5);
     syncPlayerCamera(camera);
     fade.style.opacity = 0;
-    toast((opts && opts.message) ? opts.message : (lost > 0
-      ? 'NETTED. relocated to the bandstand roof. the ranger took ' + lost + ' from your stash.'
-      : 'NETTED. relocated to the bandstand roof. undignified, but free.'), 4.5);
+    showCatchRecap(opts.message || catchRecap(opts.cause, { lost, dropped: opts.dropped, landing: opts.landing }));
   }, 650);
   return true;
 };
@@ -181,64 +180,115 @@ S.fadeCatch = (lost, opts) => {
 // ---------- title / pause ----------
 const titleEl = document.getElementById('title');
 const pauseEl = document.getElementById('pause');
+const playButton = document.getElementById('play-game');
+const resumeButton = document.getElementById('resume-game');
+const finishEl = document.getElementById('winter-finish');
+const exploreButton = document.getElementById('keep-exploring');
+let resetTouchInput = () => {};
+function requestMouseLook() {
+  if (S.isTouch || (qaLocal && Q.has('nolock')) || !renderer.domElement.requestPointerLock) return;
+  try {
+    renderer.domElement.requestPointerLock()?.catch(() => {});
+  } catch (e) { /* Mouse-drag look remains available. */ }
+}
 function startGame() {
   // Starting/resuming is a new input session: no keys held behind overlays.
   clearPlayerInput();
+  resetTouchInput();
   initAudio();
   setGameAudioPaused(false);
+  if (!S.started) startFirstForage();
   S.started = true;
   S.paused = false;
   titleEl.style.display = 'none';
   pauseEl.style.display = 'none';
-  // pointer lock is desktop-only; touch devices play without it (and iOS
-  // Safari / in-app browsers would throw or silently fail the request)
-  if (!S.isTouch && !(qaLocal && Q.has('nolock')) && renderer.domElement.requestPointerLock) {
-    try {
-      const p = renderer.domElement.requestPointerLock();
-      if (p && p.catch) p.catch(() => {});
-    } catch (e) { /* no lock, no problem - mouse still works via click-drag fallback */ }
-  }
+  finishEl.hidden = true;
+  document.body.classList.add('playing');
+  syncPlayerCamera(camera);
+  renderer.domElement.focus({ preventScroll: true });
+  requestMouseLook();
 }
-titleEl.addEventListener('click', startGame);
-pauseEl.addEventListener('click', startGame);
+renderer.domElement.tabIndex = -1;
+playButton.addEventListener('click', startGame);
+resumeButton.addEventListener('click', startGame);
+exploreButton.addEventListener('click', startGame);
 // Only *losing a lock we actually held* pauses desktop play. Browsers
 // can deny requestPointerLock (privacy, embedded tabs, automation). An
 // unsuccessful request must keep play alive with mouse-drag camera fallback.
 let previouslyLocked = false;
+let reengageLookAfterAtlas = false;
 document.addEventListener('pointerlockchange', () => {
   if (S.debugShot || S.isTouch) return;
   const locked = document.pointerLockElement === renderer.domElement;
   if (locked) {
+    if (S.paused || document.hidden || isParkMapOpen()) {
+      document.exitPointerLock();
+      return;
+    }
     previouslyLocked = true;
-    S.paused = false;
-    setGameAudioPaused(false);
-    pauseEl.style.display = 'none';
   } else if (previouslyLocked) {
     previouslyLocked = false;
-    if (S.started) {
-      clearPlayerInput();
-      S.paused = true;
-      setGameAudioPaused(true);
-      pauseEl.style.display = 'flex';
-    }
+    suspendGame();
   }
+});
+initParkMap({
+  onOpen: () => {
+    clearPlayerInput();
+    resetTouchInput();
+    reengageLookAfterAtlas = document.pointerLockElement === renderer.domElement;
+    if (reengageLookAfterAtlas) {
+      previouslyLocked = false;
+      document.exitPointerLock();
+    }
+  },
+  onReturn: () => {
+    clearPlayerInput();
+    resetTouchInput();
+    if (!S.isTouch) renderer.domElement.focus({ preventScroll: true });
+    if (reengageLookAfterAtlas) requestMouseLook();
+    reengageLookAfterAtlas = false;
+  },
 });
 
 // Safari sometimes background-suspends without a blur or pointer-lock event.
 // Pause physics; each input module separately releases its held controls.
-const suspendGame = () => {
-  if (!S.started || S.debugShot) return;
+function suspendAt(button) {
+  if (!S.started || S.paused || S.debugShot) return;
   clearPlayerInput();
+  resetTouchInput();
   S.paused = true;
+  closeParkMap();
   setGameAudioPaused(true);
-  pauseEl.style.display = 'flex';
+  document.body.classList.remove('playing');
+  if (button === exploreButton) finishEl.hidden = false;
+  else pauseEl.style.display = 'flex';
+  if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+  if (!document.hidden) button.focus({ preventScroll: true });
+}
+const suspendGame = () => suspendAt(resumeButton);
+S.onPantryEarned = () => {
+  observeSave();
+  suspendAt(exploreButton);
 };
+finishEl.addEventListener('keydown', e => {
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    exploreButton.focus();
+  }
+});
+document.getElementById('pause-game').addEventListener('click', suspendGame);
+document.addEventListener('keydown', (e) => {
+  if (!S.started || S.paused || e.repeat || e.altKey || e.metaKey || e.ctrlKey) return;
+  if (e.code === 'KeyP') suspendGame();
+  if (e.code === 'Escape' && !closeParkMap(true) && !document.pointerLockElement) suspendGame();
+  if (e.code === 'KeyH') dismissFirstForage();
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) suspendGame(); });
 window.addEventListener('pagehide', suspendGame);
 
 // ---------- touch controls (mobile requirement) ----------
 if (S.isTouch) {
-  initTouch({
+  resetTouchInput = initTouch({
     onInteract: interactNow,
     onBury: buryNow,
     onToggleMute: () => {
@@ -249,16 +299,6 @@ if (S.isTouch) {
     },
     isMuted,
   });
-  titleEl.querySelector('.go').textContent = 'TAP TO PLAY';
-  pauseEl.querySelector('.go').textContent = 'TAP TO RESUME';
-  const ctl = titleEl.querySelector('.controls');
-  if (ctl) ctl.innerHTML = '<b>LEFT STICK</b> scurry &nbsp; <b>DRAG</b> right side to look &nbsp; <b>SPRINT</b> toggle to run<br>' +
-    '<b>push into a trunk</b> to climb - canopy tops are walkable, leap tree to tree<br>' +
-    '<b>ACT</b> beg / take / snatch / slip through knot-holes &nbsp; <b>BURY</b> stash food (+1)<br>' +
-    '<b>BITE</b> - a comic boop for dog noses and ranger ankles<br>' +
-    'no fall damage. squirrels do not take fall damage. this is science.';
-  const help = document.getElementById('hud-help');
-  if (help) help.innerHTML = 'left stick: move - drag right side: look<br>jump / bite / act / bury buttons - sprint toggles - sound button';
 }
 
 // ---------- debug screenshot mode: ?shot=<pose>&t=<hour> ----------
@@ -274,6 +314,7 @@ if (Q.has('shot')) {
   const eye = Number(Q.get('eye'));
   if (Q.has('eye') && Number.isFinite(eye) && eye >= 0.15 && eye <= 2) S.debugEye = eye;
   S.started = true;
+  document.body.classList.add('playing');
   titleEl.style.display = 'none';
   pauseEl.style.display = 'none';
   if (Q.get('t')) S.timeHours = parseFloat(Q.get('t'));
@@ -321,6 +362,9 @@ if (Q.has('shot')) {
     case 'bandstand': pose(127, 29, 140, 42); break;
     case 'monument': pose(47, -32, 60, -45); break;
     case 'bench': pose(48.6, -18.6, 52, -22); break;
+    case 'seat-chairs': pose(-88, 40.9, -84, 38, -.10); break;
+    case 'seat-fountain': pose(142.2, -65.6, 145.1, -66.6, -.09); break;
+    case 'seat-picnic': pose(34, 33.8, 36, 30, -.24); break;
     case 'cart': pose(122.5, 50.5, 128, 56); break;
     case 'lamps': pose(58, -8, 150, 44); break;
     case 'canopy': {
@@ -412,6 +456,7 @@ if (qaLocal) {
         started: S.started, paused: S.paused,
         gardenAssetStatus:S.gardenAssetStatus??'idle',
         relocating: S.relocating, catchGrace: S.catchGrace,
+        rangerPosition: S.ranger?.pos.toArray(),
         pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z },
         floor: p.inFenway ? S.realmGround.fenway?.(p.pos.x,p.pos.z) :
           p.inGarden ? S.realmGround.garden?.(p.pos.x,p.pos.z) :
@@ -424,6 +469,7 @@ if (qaLocal) {
         inHollow: p.inHollow, inBurrow: p.inBurrow, inFenway: p.inFenway,
         inGarden: p.inGarden, inCityHall: p.inCityHall, inEsplanade: p.inEsplanade, inMBTA:p.inMBTA,
         prompt: currentE?.label || null, bury: currentF?.label || null,
+        perch: p.perch?.id ?? null, begging: p.begging,
         touch: { ...S.touch }, audioPaused: isGameAudioPaused(),
       };
     },
@@ -437,20 +483,26 @@ if (qaLocal) {
       if (p.inHollow||p.inBurrow||p.inFenway||p.inGarden||p.inCityHall||p.inEsplanade)
         throw new Error('terrain walk must start in home park');
       clearPlayerInput();
+      leavePerch(p);
       p.pos.set(x,visibleGroundHeight(x,z),z);p.vel.set(0,0,0);
       p.grounded=true;p.climbing=null;p.climbRegrab=0;
       p.yaw=yaw;p.pitch=0;syncPlayerCamera(camera);
     },
-    traceTerrainWalk: (steps = 540) => {
+    hollowClimbTarget: () => {
+      const tree = S.trees.find(t => t.hollow);
+      return { x: tree.x, z: tree.z, canopyY: tree.canopyY, contact: playerTrunkContact(tree) };
+    },
+    traceTerrainWalk: (steps = 540, onBranch = false) => {
       if (!S.started||S.paused||S.relocating) throw new Error('not playing');
       if (!Number.isInteger(steps)||steps<1||steps>1200)throw new RangeError('steps');
-      const terrain=scene.children.find(o=>o.userData.scurryTerrainMesh);
-      if (!terrain) throw new Error('missing rendered terrain mesh');
+      const surfaces=scene.children.filter(o=>onBranch
+        ? o.userData.scurryCanopyBranches : o.userData.scurryTerrainMesh);
+      if (!surfaces.length) throw new Error('missing rendered walk surface');
       const ray=new THREE.Raycaster();
       const down=new THREE.Vector3(0,-1,0);
       const rayOrigin=new THREE.Vector3();
       const p=S.player, start={x:p.pos.x,y:p.pos.y,z:p.pos.z};
-      let minClear=Infinity,minMeshClear=Infinity,maxStepY=0;
+      let minClear=Infinity,minMeshClear=Infinity,maxMeshClear=-Infinity,maxStepY=0;
       let nonGround=0,climbs=0,penetrations=0,meshSamples=0;
       const samples=[];
       let prevY=p.pos.y;
@@ -465,9 +517,10 @@ if (qaLocal) {
         if(p.climbing)climbs++;
         if(i%20===0||i===steps-1){
           rayOrigin.set(p.pos.x,60,p.pos.z);ray.set(rayOrigin,down);
-          const hit=ray.intersectObject(terrain,false)[0];
-          if(!hit)throw new Error('walk beyond rendered terrain');
+          const hit=ray.intersectObjects(surfaces,false)[0];
+          if(!hit)throw new Error('walk beyond rendered surface');
           minMeshClear=Math.min(minMeshClear,p.pos.y-hit.point.y);
+          maxMeshClear=Math.max(maxMeshClear,p.pos.y-hit.point.y);
           meshSamples++;
           samples.push({i,x:+p.pos.x.toFixed(2),z:+p.pos.z.toFixed(2),
             feet:+p.pos.y.toFixed(3),mesh:+hit.point.y.toFixed(3),
@@ -476,7 +529,7 @@ if (qaLocal) {
       }
       return {steps,start,end:{x:p.pos.x,y:p.pos.y,z:p.pos.z},
         horizontalDistance:Math.hypot(p.pos.x-start.x,p.pos.z-start.z),
-        minClear,minMeshClear,maxStepY,nonGround,climbs,penetrations,meshSamples,samples};
+        minClear,minMeshClear,maxMeshClear,maxStepY,nonGround,climbs,penetrations,meshSamples,samples};
     },
     // Second independent visual/physics parity: 168 points across both
     // Charles Street sidewalks, including both ramp shoulders. Raycast the
@@ -961,9 +1014,9 @@ if (qaLocal) {
         grounded:p.grounded,yaw:p.yaw,pitch:p.pitch,climbAngle:p.climbAngle,
         climbRegrab:p.climbRegrab,moving:p.moving,sprinting:p.sprinting};
       clearPlayerInput();
-      const tree={x:3000,z:3000,r:.4,gy:0,canopyY:8,trunkTop:8.3};
+      const tree={x:3000,z:3000,trunkRadius:.4,gy:0,canopyY:8,trunkTop:8.3};
       try {
-        p.pos.set(tree.x,7.4,tree.z+.7);
+        p.pos.set(tree.x,7.4,tree.z+.62);
         p.vel.set(0,0,0);
         p.climbing=tree;p.climbAngle=0;p.grounded=false;
         updatePlayer(1/90,camera);
@@ -983,7 +1036,9 @@ if (qaLocal) {
     }),
     finishSwanRide: qaFinishSwanRide,
     advanceSwanRide: qaAdvanceSwanRide,
-    wildlife: () => (S.wildlifeActors||[]).map(a=>({kind:a.kind,underground:!!a.underground,x:a.x,y:a.y,z:a.z,visible:a.mesh.visible})),
+    wildlife: () => (S.wildlifeActors||[]).map(a=>({id:a.index,kind:a.kind,underground:!!a.underground,
+      x:a.x,y:a.y,z:a.z,visible:a.mesh.visible,friendly:a.friendly})),
+    passersby: passerbyDebugState,
     mbta: mbtaDebugState,
     advanceMBTA: qaAdvanceMBTA,
     // Simulation time only, local-only test hook. Never present on live URL.
@@ -993,12 +1048,15 @@ if (qaLocal) {
     },
     population: () => ({
       hour: S.timeHours,
-      bench: S.benchSitters.filter(x=>x.mesh?.visible).length,
+      bench: seatSlots.filter(s=>s.kind!=='blanket'&&s.occupant?.stage==='sitting').length,
       picnics: S.blankets.filter(x=>x.mesh?.visible).length,
       dogs: (S.dogPositions||[]).filter(x=>x.mesh?.visible).length,
       nightWorker: !!S.nightWorker?.visible,
       burrowResidents:(S.wildlifeActors||[]).filter(x=>x.underground&&x.mesh.visible).length,
     }),
+    seats: () => seatSlots.map(({ id, x, y, z, rotY, kind, venue, occupant }) => ({
+      id, x, y, z, rotY, kind, venue, stage: occupant === S.player ? 'perched' : occupant?.stage ?? null,
+    })),
     interactions: () => S.interactables.map(it => ({
       x: it.x, y: it.y, z: it.z, r: it.r, label: it.label(),
     })).filter(it => typeof it.label === 'string'),
@@ -1008,21 +1066,14 @@ if (qaLocal) {
         throw new TypeError('finite feet coordinates required');
       const p = S.player;
       clearPlayerInput();
+      leavePerch(p);
       p.pos.set(x,y,z); p.vel.set(0,0,0);
       if (yaw !== undefined) p.yaw=yaw;
       p.climbing = null; p.grounded = true; p.climbRegrab = 0;
       syncPlayerCamera(camera);
       scanInteractions();
     },
-    suspend: () => {
-      // A real background/visibility transition also exits pointer lock.
-      if (document.pointerLockElement && document.exitPointerLock)
-        document.exitPointerLock();
-      clearPlayerInput();
-      S.paused = true;
-      setGameAudioPaused(true);
-      pauseEl.style.display = 'flex';
-    },
+    suspend: suspendGame,
   });
   // Low-cost software WebGL for the real play loop, not just screenshot mode.
   if (Q.has('lowq') && !S.debugShot) {
@@ -1092,7 +1143,7 @@ const clock = new THREE.Clock();
 const mobileQuality = createMobileQualityState();
 let appliedQualityTier = 0;
 function perfLadder(rawFrameDt) {
-  if (!S.isTouch || S.debugShot || !S.started || S.paused) return;
+  if (!S.isTouch || S.debugShot || S.lowQ || !S.started || S.paused) return;
   const tier = advanceMobileQuality(mobileQuality, rawFrameDt);
   if (tier === appliedQualityTier) return;
   appliedQualityTier = tier;
@@ -1108,6 +1159,7 @@ function perfLadder(rawFrameDt) {
 function warnings() {
   if (S.player.inHollow || S.player.inBurrow || S.player.inFenway || S.player.inGarden || S.player.inCityHall || S.player.inEsplanade || S.player.inMBTA) return '';
   if (S.ranger && S.ranger.state === 'chase') return '! THE RANGER IS AFTER YOU - CLIMB SOMETHING !';
+  if (S.rangerAlert > 0) return 'Spotted at the picnic. Watch for the ranger.';
   if (S.gooseWarn > 0) return '! THE GEESE ARE OBJECTING - WAIT, BRIBE THEM, OR GO AROUND !';
   if (S.hawkFlash > 0) return '! HAWK DUA HAS YOU MARKED - GET UNDER COVER !';
   if (S.spottedFlash > 0) return '! A DOG HAS YOUR SCENT !';
@@ -1120,8 +1172,9 @@ function loop() {
   requestAnimationFrame(loop);
   const rawFrameDt = clock.getDelta();
   const dt = Math.min(0.05, rawFrameDt); // cap simulation step, NOT diagnostic FPS
-  perfLadder(rawFrameDt);
-  if (S.started && !S.paused) {
+  const running = S.started && !S.paused && !isParkMapOpen();
+  if (running) {
+    perfLadder(rawFrameDt);
     advanceRelocation(S,dt);
     if (S.spottedFlash > 0) S.spottedFlash -= dt;
     if (S.hawkFlash > 0) S.hawkFlash -= dt;
@@ -1149,18 +1202,24 @@ function loop() {
     // Realm clamps, catches, and portals may move the feet after physics.
     syncPlayerCamera(camera);
     scanInteractions();
-    const prompt = currentE ? currentE.label : (currentF ? currentF.label : '');
-    updateHUD(prompt, warnings());
-    updateParkMap(dt);
+    updateFirstForage(!!currentF);
+    updateHUD(currentE?.label, currentF?.label, warnings(), dt);
     updateDiagnostics(dt, rawFrameDt);
   }
+  updateParkMap(dt);
   // Title/pause overlays are CSS, while the underlying 3D world is static.
   // Keep a modest 4fps backdrop refresh instead of burning full GPU power
   // behind a pause screen on iOS. Resume returns to full-rate instantly.
-  if (S.started && !S.paused) renderer.render(scene, camera);
+  if (running) renderer.render(scene, camera);
   else if (performance.now() - lastIdleRender >= 250) {
     renderer.render(scene, camera);
     lastIdleRender = performance.now();
   }
 }
+if (!S.started) {
+  camera.position.set(-96, visibleGroundHeight(-96, 6) + 2.4, 6);
+  camera.lookAt(-140, 1.5, 0);
+}
 loop();
+playButton.disabled = false;
+document.getElementById('boot-status').textContent = '';

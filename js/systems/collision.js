@@ -33,7 +33,7 @@ export function createSurfaceIndex(platforms, boxes, segments, cellSize = 8) {
         if (type === 0) {
           minX = shape.x - shape.r; maxX = shape.x + shape.r;
           minZ = shape.z - shape.r; maxZ = shape.z + shape.r;
-        } else if (type === 1) {
+        } else if (type === 1 || shape.branchTop) {
           ({ minX, maxX, minZ, maxZ } = shape);
         } else {
           const r = shape.r || 0;
@@ -103,13 +103,39 @@ function indexedSurfaceCandidate(entry, x, z, refY, ceiling, best) {
     const y=boxSurfaceHeight(s,x);
     return y <= ceiling && y > best ? y : best;
   }
+  return segmentSurfaceCandidate(s, x, z, refY, ceiling, best);
+}
+
+function segmentSurfaceCandidate(s, x, z, refY, ceiling, best) {
+  if (s.disabled) return best;
+  if (s.branchTop) {
+    const y = branchSurfaceHeight(s, x, z);
+    return y !== null && y <= ceiling && y > best ? y : best;
+  }
   const dx = s.x1 - s.x0, dz = s.z1 - s.z0;
-  const t = Math.max(0, Math.min(1, ((x - s.x0) * dx + (z - s.z0) * dz) /
-    (dx * dx + dz * dz || 1)));
+  const projection = ((x - s.x0) * dx + (z - s.z0) * dz) / (dx * dx + dz * dz || 1);
+  if (s.squareEnds && (projection < -1e-9 || projection > 1 + 1e-9)) return best;
+  const t = Math.max(0, Math.min(1, projection));
   const y = segmentHeight(s,t);
-  if (y > ceiling || y <= best || (s.jumpOnly && refY < y - .38)) return best;
+  if (!(y <= ceiling && y > best) || (s.jumpOnly && refY < y - .38)) return best;
   const ex = x - (s.x0 + dx * t), ez = z - (s.z0 + dz * t);
-  return ex * ex + ez * ez <= s.r * s.r ? y : best;
+  return ex * ex + ez * ez <= s.r * s.r + (s.squareEnds ? 1e-9 : 0) ? y : best;
+}
+
+// Each bark strip registers the same upper triangles sent to WebGL.
+export function branchSurfaceHeight(strip, x, z) {
+  if (x < strip.minX || x > strip.maxX || z < strip.minZ || z > strip.maxZ) return null;
+  for (const [a, b, c] of strip.branchTop) {
+    const bx = b.x - a.x, bz = b.z - a.z, cx = c.x - a.x, cz = c.z - a.z;
+    const det = bx * cz - bz * cx;
+    if (!det) continue;
+    const dx = x - a.x, dz = z - a.z;
+    const u = (dx * cz - dz * cx) / det, v = (bx * dz - bz * dx) / det;
+    if (u >= -1e-7 && v >= -1e-7 && u + v <= 1 + 1e-7) {
+      return a.y + u * (b.y - a.y) + v * (c.y - a.y);
+    }
+  }
+  return null;
 }
 
 export function walkSurface(x, z, refY, stepTol, base, platforms, boxes, segments, index = null) {
@@ -134,13 +160,7 @@ export function walkSurface(x, z, refY, stepTol, base, platforms, boxes, segment
     }
   }
   for (const s of segments) {
-    const dx = s.x1 - s.x0, dz = s.z1 - s.z0;
-    const t = Math.max(0, Math.min(1, ((x - s.x0) * dx + (z - s.z0) * dz) / (dx * dx + dz * dz || 1)));
-    const y = segmentHeight(s,t);
-    if (s.jumpOnly && refY < y - .38) continue;
-    const px = s.x0 + t * dx, pz = s.z0 + t * dz;
-    const ex = x - px, ez = z - pz;
-    if (ex * ex + ez * ez <= s.r * s.r && y <= ceiling && y > best) best = y;
+    best = segmentSurfaceCandidate(s, x, z, refY, ceiling, best);
   }
   return best;
 }
@@ -283,4 +303,3 @@ export function resolveHorizontal(pos, circles, boxes, walls, radius, climbing =
   pos.x=x;pos.z=z;
   return settleHorizontal(pos,circles,boxes,walls,radius,climbing);
 }
-

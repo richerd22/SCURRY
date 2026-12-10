@@ -12,15 +12,20 @@ export const WILDLIFE_SPAWNS=Object.freeze([
   ['burrow-squirrel',2977,3000],
 ]);
 // Dogs expose either {pos:Vector3} records or bare position vectors.
-export function nearestThreatDistance(x,z,dogs=[]) {
-  let best=Infinity;
+function nearestDog(x,z,dogs,range=Infinity) {
+  let best=range,nearest=null;
   for(const d of dogs) {
     if(d?.mesh?.visible===false)continue;
     const p=d?.pos||d;
-    if(Number.isFinite(p?.x)&&Number.isFinite(p?.z))
-      best=Math.min(best,Math.hypot(p.x-x,p.z-z));
+    if(!Number.isFinite(p?.x)||!Number.isFinite(p?.z))continue;
+    const distance=Math.hypot(p.x-x,p.z-z);
+    if(distance<best){best=distance;nearest=p;}
   }
-  return best;
+  return nearest;
+}
+export function nearestThreatDistance(x,z,dogs=[]) {
+  const nearest=nearestDog(x,z,dogs);
+  return nearest?Math.hypot(nearest.x-x,nearest.z-z):Infinity;
 }
 // One nocturnal surface rat may investigate loose food, never food being
 // carried, hidden picnic food, or anything outside a short local radius.
@@ -44,4 +49,20 @@ export function wildlifeResponse(kind, distance, pace, dogDistance, carryingFood
   if(kind==='rat'&&distance<4)return 'flee';
   if(kind==='squirrel'&&carryingFood&&distance<5)return 'curious';
   return 'idle';
+}
+
+export function wildlifeEncounter(actor,player,pace,dogs=[],carryingFood=false,out={}) {
+  const distance=Math.hypot(player.x-actor.x,player.z-actor.z);
+  const playerResponse=wildlifeResponse(actor.kind,distance,pace,Infinity,carryingFood);
+  const playerThreat=playerResponse==='flee'&&!actor.calm;
+  const dog=nearestDog(actor.x,actor.z,dogs,
+    playerThreat?Math.min(4.5,distance):4.5);
+  out.response=dog?'flee':playerResponse;
+  out.threat=dog||(playerThreat?player:null);
+  return out;
+}
+
+export function wildlifeEscapeHeading(x,z,threat,fallback) {
+  const dx=x-threat.x,dz=z-threat.z;
+  return Math.hypot(dx,dz)>.001?Math.atan2(dz,dx):fallback;
 }

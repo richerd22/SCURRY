@@ -6,19 +6,20 @@ import { S, MAP } from '../state.js';
 import { visibleGroundHeight, inWater, onRoad } from '../world/world.js';
 import { insideParkLawn } from '../world/ground-rules.js';
 import { TUN } from './burrows.js';
-import { setCarriedVisual } from './player.js';
 import { toast } from '../ui/hud.js';
-import { WILDLIFE_SPAWNS, wildlifeResponse, nearestThreatDistance, nearestRatSnack } from './wildlife-rules.js';
-import { removeFoodItem } from './food.js';
+import { WILDLIFE_SPAWNS, wildlifeEncounter, wildlifeEscapeHeading, nearestRatSnack } from './wildlife-rules.js';
+import { removeFoodItem, takeCarriedSnack } from './food.js';
 import { parkShift } from './park-shifts.js';
 import { createObstacleIndex, resolveHorizontal } from './collision.js';
 import { wildlifeStep } from './wildlife-step-rules.js';
 import { BURROW_PATROLS } from './burrow-patrols.js';
+import { residentBlocksStep } from './resident-yield-rules.js';
 
 const actors=[];
 let wildlifeObstacleIndex=null,moveActor=null;
 const obstacleProbe={x:0,y:0,z:0};
 const moveScratch={x:0,z:0};
+const encounterScratch={response:'idle',threat:null};
 const geo=new THREE.SphereGeometry(1,10,7);
 const geoEar=new THREE.ConeGeometry(1,1,7);
 const tailTube=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
@@ -88,7 +89,7 @@ function usable(x,z) {
 function freeSurfaceStep(nx,nz) {
   if(!usable(nx,nz))return false;
   const a=moveActor;
-  const radius=a.kind==='rabbit'?.19:a.kind==='squirrel'?.15:.12;
+  const radius=a.radius;
   obstacleProbe.x=nx;obstacleProbe.z=nz;
   obstacleProbe.y=visibleGroundHeight(nx,nz);
   resolveHorizontal(obstacleProbe,S.solids,S.solidBoxes,S.walls,
@@ -101,6 +102,9 @@ function freeSurfaceStep(nx,nz) {
     const gap=radius+(b.kind==='rabbit'?.18:b.kind==='squirrel'?.14:.11)+.08;
     if((b.x-nx)**2+(b.z-nz)**2<gap*gap)return false;
   }
+  for(const h of S.humanActors||[]){
+    if(residentBlocksStep(a.x,a.z,nx,nz,h,radius+h.r+.14))return false;
+  }
   return true;
 }
 function act(a) {
@@ -109,8 +113,7 @@ function act(a) {
   a.cooldown=a.kind==='squirrel'?7:5;
   if(a.kind==='squirrel'){
     if(S.carried){
-      const meal=S.carried;
-      S.carried=null;setCarriedVisual(null);
+      const meal=takeCarriedSnack();
       a.friendly=25;a.flee=0;
       toast('shared a '+meal+'. your new squirrel friend follows for a while.',3);
     }else {
@@ -144,8 +147,9 @@ export function buildWildlife(scene) {
     g.position.set(x,y,z);
     scene.add(g);
     const a={kind:role,underground,mesh:g,x,z,y,homeX:x,homeZ:z,
+      radius:role==='rabbit'?.19:role==='squirrel'?.15:.12,
       index,phase:index*2.399,clock:0,heading:index*1.79,roam:1+index%4,
-      cooldown:0,flee:0,calm:0,friendly:0,snackCooldown:0,exposed:false,
+      cooldown:0,flee:0,escapeHeading:index*1.79,calm:0,friendly:0,snackCooldown:0,exposed:false,
       patrol,routeStep:patrol?1:0};
     actors.push(a);
     S.interactables.push({
@@ -172,7 +176,6 @@ export function updateWildlife(dt) {
     const dist=Math.hypot(P.pos.x-a.x,P.pos.z-a.z);
     // Urban rat leaves hiding mostly after dark. A sparse, plausible
     // background character, not evidence of a resident wildlife census.
-    const nocturnal=a.kind==='rat'&&!a.underground;
     const habitatActive=a.underground?true:
       a.kind==='squirrel'?shift.squirrels:
       a.kind==='rabbit'?shift.rabbits:shift.rats;
@@ -185,10 +188,6 @@ export function updateWildlife(dt) {
     a.friendly=Math.max(0,a.friendly-dt);
     a.flee=Math.max(0,a.flee-dt);
     a.snackCooldown=Math.max(0,a.snackCooldown-dt);
-    const pace=P.sprinting?6.6:P.moving?3.3:0;
-    const response=wildlifeResponse(a.underground?'burrow-rat':a.kind,
-      dist,pace,a.underground?100:nearestThreatDistance(a.x,a.z,S.dogPositions),!!S.carried);
-    if(response==='flee'&&a.flee<=0&&a.calm<=0)a.flee=2.8;
     // Underground actors navigate the EXACT player room/corridor union;
     // no more wandering through walls between their home chambers.
     if(a.patrol){
@@ -210,19 +209,29 @@ export function updateWildlife(dt) {
       a.interactable.x=a.x;a.interactable.z=a.z;a.interactable.y=0;
       continue;
     }
+    const pace=P.sprinting?6.6:P.moving?3.3:0;
+    const {response,threat}=wildlifeEncounter(a,P.pos,pace,S.dogPositions,!!S.carried,encounterScratch);
+    if(threat){
+      a.escapeHeading=wildlifeEscapeHeading(a.x,a.z,threat,a.escapeHeading);
+      if(a.flee<=0)a.flee=2.8;
+    }
     let tx=a.homeX+Math.cos(a.clock*.31+a.phase)*a.roam,
       tz=a.homeZ+Math.sin(a.clock*.29+a.phase)*a.roam;
     let speed=a.kind==='rabbit'?.72:.55;
     const snack=a.kind==='rat'&&!a.underground&&a.flee<=0&&a.snackCooldown<=0?
       nearestRatSnack(a.x,a.z,S.foods):null;
     if(snack){tx=snack.x;tz=snack.z;speed=.9;}
-    if(a.friendly>0&&dist>2.1&&dist<16&&a.kind==='squirrel'){
+    if(a.flee>0){
+      tx=a.x+Math.cos(a.escapeHeading)*3;tz=a.z+Math.sin(a.escapeHeading)*3;
+      speed=a.kind==='rabbit'?3.2:2.9;
+    }else if(a.friendly>0&&dist>2.1&&dist<16&&a.kind==='squirrel'){
       tx=P.pos.x;tz=P.pos.z;speed=1.85;
-    }else if(a.flee>0&&!a.underground){
-      const away=Math.atan2(a.z-P.pos.z,a.x-P.pos.x);
-      tx=a.x+Math.cos(away)*3;tz=a.z+Math.sin(away)*3;speed=a.kind==='rabbit'?3.2:2.9;
+    }else if(response==='curious'){
+      const dx=P.pos.x-a.x,dz=P.pos.z-a.z;
+      const approach=Math.max(0,dist-1.45)/Math.max(dist,.001);
+      tx=a.x+dx*approach;tz=a.z+dz*approach;speed=.95;
+      if(dist>.001)a.heading=Math.atan2(-dx,-dz);
     }else if(a.calm>0){speed=0;}
-    if(a.underground&&dist>10)speed=0; // stays in authored chamber, never walks through solid earth
     const dx=tx-a.x,dz=tz-a.z,d=Math.hypot(dx,dz);
     if(d>.1&&speed>0){
       moveActor=a;
@@ -251,6 +260,7 @@ export function biteWildlife() {
     if(!a.mesh.visible||a.underground||a.kind!=='squirrel')continue;
     if(Math.hypot(p.x-a.x,p.z-a.z)<1.2&&Math.abs(p.y-a.y)<1.2){
       a.flee=2;a.friendly=0;
+      a.escapeHeading=wildlifeEscapeHeading(a.x,a.z,p,a.escapeHeading);
       toast('a squirrel scampers away, mildly offended.',1.8);
       return true;
     }

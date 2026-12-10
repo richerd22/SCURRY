@@ -2,19 +2,19 @@
 
 **What is this?**
 A first-person squirrel game on a full model of Boston Common + the Public
-Garden. No missions, no shooting, no winning screen - you are a squirrel,
-winter is coming, and the only score that matters is how much food you
-bury before you get there. Play it at https://scurry.cold.fyi - it runs
+Garden. You’re a squirrel. Fill the winter pantry to earn your winter
+badge, then keep exploring at your own pace. Play it at https://scurry.cold.fyi - it runs
 in the browser on desktop and phones, nothing to install.
 
 **How do I play on my phone?**
-Open the site and tap TAP TO PLAY. Left thumbstick moves, drag the right
+Open the site and tap Play. Left thumbstick moves, drag the right
 side of the screen to look, and the round buttons are JUMP, BITE, ACT
 (beg / take / interact) and BURY, plus a SPRINT toggle. It works in
 Safari and in in-app browsers (the ones inside Instagram, etc.) - no
 pointer lock or special mode needed.
 
 **How do I get food?**
+- **Gather:** open Forage routes for directions to a renewable acorn patch.
 - **Beg:** walk up to someone sitting on a bench and press E / ACT. Look
   cute. Receive snacks.
 - **Steal:** picnics have food on the blanket. The owners look away -
@@ -23,9 +23,10 @@ pointer lock or special mode needed.
 - **The pretzel cart** by the bandstand: the vendor can be begged too.
 
 **What do I do with food?**
-Carry one item at a time. Press F / BURY on grass to bury it: stash +1
-and your winter meter fills. Eating is not simulated. This is a hoarding
-game. We respect it.
+Carry up to three acorns or peanuts in your cheeks, or one prepared
+snack. Press F / BURY on grass to bury everything you’re carrying.
+Nuts are worth one each, pretzels, sandwiches and popcorn are worth two,
+and croissants are worth three.
 
 **The dogs?**
 Off-leash and extremely interested in you. On the ground they'll chase;
@@ -39,8 +40,14 @@ He patrols the paths with a net and a deep personal commitment to the
 rules. He chases squirrels he catches on the ground near him, or any
 squirrel he's seen stealing. Bite his ankle to end a chase. If he nets
 you, you wake up on the bandstand roof and he takes 25% of your stash as
-a fine. Relocated, never harmed. Nobody dies in this game. The geese are
-coming in a later update, and they will be worse.
+a fine. The catch recap tells you how much you lost. Your winter badge
+is permanent. Nobody dies in this game.
+
+**The hawk and geese?**
+Get under cover when the hawk calls. She can knock loose what you're
+carrying and drop you in a tree, but won't touch your pantry. If geese
+block the bridge, offer a snack, wait, or take another route. Getting
+caught puts you back on shore with your pantry intact.
 
 **What's the Hollow?**
 There's a great tree by the Frog Pond with a knot-hole at squirrel
@@ -49,9 +56,10 @@ everything that happens in the park and will tell you, and your vault -
 the pile physically grows with your stash.
 
 **Can I climb trees?**
-Yes - push into any trunk and keep pushing. Canopy tops are walkable.
-Leap tree to tree. There is no fall damage. Squirrels do not take fall
-damage; this is science.
+Move forward into a trunk to grip it. Move up or down to climb, and
+left or right to circle the trunk. You can look around without letting
+go. Keep climbing to step onto the canopy, or look toward open space
+and jump. There is no fall damage.
 
 **Does the time of day change?**
 A full day runs about 13 minutes: morning, midday, a long golden hour,
@@ -59,9 +67,9 @@ dusk, night (lamps on, windows lit, stars out), dawn. The park is best at
 golden hour. The squirrel has opinions about this and so do we.
 
 **Is my progress saved?**
-Not yet. The stash resets when you close the tab. Saving, the canopy
-highway network, burrow tunnels, the hawk (her name is Hawk Dua), geese,
-crows, and multiplayer are all on the roadmap.
+Yes, in your current browser. Your stash, caps, winter badge and Field
+Notes survive a reload. The ranger can still raid your stash, but you
+won’t lose a badge you’ve earned.
 
 **Who made this?**
 Third Polar Arch. The dogs, humans and lamp posts are CC0 models by
