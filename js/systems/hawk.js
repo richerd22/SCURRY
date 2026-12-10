@@ -22,6 +22,7 @@ import { groundHeight } from '../world/world.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { dropCarried } from './food.js';
+import { branchSurfaceHeight } from './collision.js';
 
 const CIRCLE_CENTRE = { x: 95, z: 12 };   // Frog Pond / Mall area
 const CIRCLE_R = 45;                       // 35-55 m band, mid-picked
@@ -66,6 +67,11 @@ function onPlatformOrBox(P) {
   for (const b of S.platformBoxes || []) {
     if (P.pos.x > b.minX && P.pos.x < b.maxX && P.pos.z > b.minZ && P.pos.z < b.maxZ &&
         Math.abs(P.pos.y - b.y) <= 0.75) return true;
+  }
+  for (const strip of S.platformSegments) {
+    if (!strip.branchTop) continue;
+    const y = branchSurfaceHeight(strip, P.pos.x, P.pos.z);
+    if (y !== null && Math.abs(P.pos.y - y) <= 0.75) return true;
   }
   return false;
 }

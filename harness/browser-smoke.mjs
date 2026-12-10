@@ -157,6 +157,88 @@ async function checkScene(pose, mobile = false, eye = 0.25, offlineArena = false
   }
 }
 
+async function checkCanopyWalk(page, touch) {
+  await page.evaluate(async () => {
+    const { surfaceAt } = await import('/js/systems/player.js');
+    // Open-air middle of the Common-to-Charles snag limb, toward the street.
+    const x = -35.8, z = -38.94;
+    const y = surfaceAt(x, z, 10);
+    if (y < 8) throw Error('missing Charles snag branch');
+    window.__scurryQA.place(x, y, z, Math.PI / 2);
+  });
+  if (touch) {
+    await page.evaluate(() => {
+      const stick = document.getElementById('stick-base'), r = stick.getBoundingClientRect();
+      stick.dispatchEvent(new PointerEvent('pointerdown', {
+        bubbles:true, cancelable:true, pointerType:'touch', pointerId:46,
+        clientX:r.left + r.width/2, clientY:r.top + r.height/2 - 52,
+      }));
+    });
+  } else await page.keyboard.down('w');
+  let walk;
+  try {
+    walk = await page.evaluate(() => window.__scurryQA.traceTerrainWalk(100, true));
+  } finally {
+    if (touch) {
+      await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', {
+        bubbles:true, pointerType:'touch', pointerId:46,
+      })));
+    } else await page.keyboard.up('w');
+  }
+  assert.ok(walk.horizontalDistance > 2.5, 'squirrel must run along the branch');
+  assert.ok(walk.start.y - walk.end.y > .2, 'squirrel must follow the sag in the wood');
+  assert.equal(walk.nonGround, 0, 'squirrel must stay grounded on the branch');
+  assert.equal(walk.climbs, 0, 'squirrel must not grab a trunk in the open span');
+  assert.ok(walk.minMeshClear >= -.02 && walk.maxMeshClear <= .02,
+    'squirrel feet must track rendered bark: ' + JSON.stringify(walk));
+  console.log('CANOPY ' + (touch ? 'touch' : 'desktop') + ': PASS ' +
+    walk.horizontalDistance.toFixed(2) + 'm on rendered bark');
+}
+
+async function checkCanopyJoins(page) {
+  const report = await page.evaluate(async () => {
+    const { S } = await import('/js/state.js');
+    const { walkSurface } = await import('/js/systems/collision.js');
+    const strips = S.platformSegments.filter(s => s.branchTop);
+    // Consecutive strips of a limb share their ring vertices.
+    const routes = [];
+    for (const strip of strips) {
+      const last = routes.at(-1)?.at(-1);
+      if (!last || last.branchTop[2][2] !== strip.branchTop[2][0]) routes.push([]);
+      routes.at(-1).push(strip);
+    }
+    let worst = { step:0 };
+    for (const route of routes) {
+      const ends = [route[0].branchTop[2][1], route.at(-1).branchTop[3][2]];
+      const discs = ends.map(p => S.platforms.find(d =>
+        Math.hypot(p.x-d.x,p.z-d.z)<.001 &&
+        Math.abs(p.y-d.y)<.001));
+      if (!discs.every(Boolean)) throw Error('branch has no matching crown discs');
+      for (const shoulder of [-.6,0,.6]) {
+        let prev;
+        for (const { branchTop } of route) {
+          const near = branchTop[2][1], far = branchTop[3][2];
+          const [nearSide,farSide] = shoulder < 0
+            ? [branchTop[2][0],branchTop[3][0]] : [branchTop[4][1],branchTop[5][2]];
+          const mix = (p,q,t) => ({x:p.x+(q.x-p.x)*t,z:p.z+(q.z-p.z)*t});
+          const a = mix(near,nearSide,Math.abs(shoulder)), b = mix(far,farSide,Math.abs(shoulder));
+          const n = Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.065);
+          for (let i=0;i<=n;i++) {
+            const {x,z} = mix(a,b,i/n);
+            const y = walkSurface(x,z,Infinity,0,-100,discs,[],route);
+            const step = prev === undefined ? 0 : Math.abs(y-prev);
+            if (step>worst.step) worst={step,x,z,y,prev,ends,shoulder};
+            prev=y;
+          }
+        }
+      }
+    }
+    return {routes:routes.length,worst};
+  });
+  assert.ok(report.routes > 0 && report.worst.step < .2, 'canopy join step: '+JSON.stringify(report));
+  console.log('CANOPY JOINS: PASS '+report.routes+' limbs, max footstep '+report.worst.step.toFixed(3)+'m');
+}
+
 // Unlike screenshot poses, this scenario clicks PLAY and drives the live
 // squirrel with real keyboard input. Local-only QA data gives a stable
 // assertion surface without exposing player coordinates in production.
@@ -813,6 +895,8 @@ async function checkGameplay() {
         minMeshClear:+walk.minMeshClear.toFixed(3),ungrounded:walk.nonGround}));
     }
     writeFileSync(out+'/terrain-traversal.json',JSON.stringify(traversals,null,2));
+    await checkCanopyJoins(page);
+    await checkCanopyWalk(page, false);
     // Actual climb-controller adversarial case: with no elevated support,
     // reaching canopy height must NOT snap all the way down to the lawn.
     const missingCanopy=await page.evaluate(()=>window.__scurryQA.probeMissingCanopy());
@@ -1081,6 +1165,7 @@ async function checkTouchGameplay() {
         new PointerEvent('pointerup',{bubbles:true,pointerType:'touch',pointerId:45})
       ));
     }
+    await checkCanopyWalk(page, true);
     await page.locator('#btn-sprint').tap();
     assert.equal((await get()).touch.sprint,true,'sprint toggles on');
     await page.locator('#btn-sprint').tap();
