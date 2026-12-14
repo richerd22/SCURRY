@@ -483,10 +483,11 @@ export function buildEsplanade(scene) {
   shell(150, -220, 34, 46, 26, 0);   // one tall tower east
 
   probeDestination(ESP);
-  const {deck,solids}=buildHatch(g,SHELL.cx,PAD.y,SHELL.cz);
-  for(const mesh of deck){
+  const {deck,ledges,solids}=buildHatch(g,SHELL.cx,PAD.y,SHELL.cz);
+  for(const mesh of [...deck,...ledges]){
     const {min,max}=new THREE.Box3().setFromObject(mesh);
     S.platformBoxes.push({minX:min.x,maxX:max.x,minZ:min.z,maxZ:max.z,y:max.y});
+    S.solidBoxes.push({minX:min.x,maxX:max.x,minZ:min.z,maxZ:max.z,minY:min.y,maxY:max.y,stepable:true});
   }
   for(const {min,max} of solids){
     S.solidBoxes.push({minX:min.x,maxX:max.x,minZ:min.z,maxZ:max.z,minY:min.y,maxY:max.y});

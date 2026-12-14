@@ -279,7 +279,8 @@ function collideWalls(pos) {
     pos.z = Math.max(-118, Math.min(118, pos.z));
   } else if (P.inEsplanade) {
     // Trees and the shell in the river realm are also in the registries.
-    resolveHorizontal(pos, S.solids, S.solidBoxes, S.walls, RADIUS, P.climbing, obstacleIndex);
+    resolveHorizontal(pos, S.solids, S.solidBoxes, S.walls, RADIUS, P.climbing, obstacleIndex,
+      P.grounded ? STEP_UP : 0);
   }
 }
 

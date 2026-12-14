@@ -99,6 +99,7 @@ export function buildHatch(group,cx,y,cz) {
     const mesh=part(group,...args);
     solids.push(new THREE.Box3().setFromObject(mesh));
   };
+  const ledges=[];
   const colors=[cream,granite,finish(0xb6a587),finish(0xcbbb9c)];
   const voussoirs=27;
   for(let i=0;i<voussoirs;i++){
@@ -132,11 +133,11 @@ export function buildHatch(group,cx,y,cz) {
   for(const side of [-1,1]){
     solidPart(granite,cx+side*16.57,y+1.98,front+1.15,2.05,3.28,2.3);
     solidPart(cream,cx+side*16.56,y+2.99,front+.95,2.12,.4,2.4);
-    solidPart(shade,cx+side*16,y+.95,front+11,2.6,1.1,20);
+    ledges.push(part(group,shade,cx+side*16,y+.95,front+11,2.6,1.1,20));
   }
   solidPart(shade,cx,y+2.85,cz+11.8,15,4.6,1);
   const sign=enamel(group,{title:'HATCH SHELL',subtitle:'CHARLES RIVER ESPLANADE',
     ink:'#55382a',width:6.5,height:1.03});
   sign.position.set(cx,y+.67,front-.037);sign.rotation.y=Math.PI;
-  return {deck,solids};
+  return {deck,ledges,solids};
 }

@@ -50,16 +50,18 @@ try {
     await page.evaluate(() => window.__scurryCollisionSweep.finish());
   };
 
-  const approach = async (name,x,z,yaw,steps,check,seedY=0) => {
+  const approach = async (name,x,z,yaw,steps,check,seedY=0,jump=false) => {
     await page.evaluate(({x,z,yaw,seedY}) => {
       const qa=window.__scurryQA;
       qa.place(x,seedY,z,yaw);
       window.__scurryCollisionSweep.prepareApproach(x,qa.state().floor,z,yaw);
     },{x,z,yaw,seedY});
     await page.keyboard.down('w');
+    if (jump) await page.keyboard.down(' ');
     let trace;
     try { trace=await page.evaluate(steps=>window.__scurryCollisionSweep.approach(steps),steps); }
     finally {
+      if (jump) await page.keyboard.up(' ');
       await page.keyboard.up('w');
       await page.evaluate(()=>window.__scurryCollisionSweep.finish());
     }
@@ -129,6 +131,14 @@ try {
         assert.ok(end.x>-6035.1 && maxRise<=1.3,'the bowl must block the stride, not lift the player onto the tier');
       },5.46);
       await probeArena();
+    } else if (realm==='esplanade') {
+      await approach('Hatch Shell riser low jump',-3000,-5987.21,Math.PI,6,({end})=>{
+        assert.ok(end.y>1.17 && end.y<1.59 && end.z<=-5987.2,
+          'a low jump must not enter the stage before clearing the riser');
+      },1.17,true);
+      await approach('Hatch Shell side ledge',-2986,-5982,-Math.PI/2,70,({end})=>{
+        assert.ok(end.x>-2985.3 && Math.abs(end.y-2.67)<.01,'the ledge must support the squirrel on top');
+      },1.84);
     }
     await portal('dive back to the burrows','inBurrow');
   }
