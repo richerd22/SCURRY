@@ -62,7 +62,8 @@ export function buildArena(group) {
       }
     }
     if(side<0){
-      add(green,-11,.86,-11.8,42,1.72,.24);
+      add(green,-19.55,.86,-11.8,24.9,1.72,.24);
+      add(green,2.55,.86,-11.8,14.9,1.72,.24);
       add(green,23.2,.86,-11.8,15.6,1.72,.24);
     } else add(green,0,.86,11.8,62,1.72,.24);
     add(green,side*20,.67,1, .25,1.34,25.4);
@@ -79,6 +80,11 @@ export function buildArena(group) {
       add(charcoal,x,10,side*33,5,20,8);
       for (let j=0;j<8;j++) roof.push([x,2+j*2.4,side*28.94,4.5,1.25,.08]);
     }
+  }
+
+  for (let step=1;step<=5;step++) {
+    const y=step*.21;
+    add(concrete,-6,y/2,-9.6-(step-1)*.5,2.2,y,.5);
   }
 
   // The lower-bowl service aisle, its opposite seat wall, and the
