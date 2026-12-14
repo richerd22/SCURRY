@@ -69,6 +69,10 @@ try {
   };
 
   await sweep('park');
+  await approach('State House west foundation',158,-103,Math.PI,160,({start,end,maxRise})=>{
+    assert.ok(end.z>start.z+1.5,'the Beacon Street approach must reach the granite');
+    assert.ok(end.z<=-101.22+1e-6 && maxRise<=1.3,'the squirrel must stop outside the foundation');
+  });
   await portal('dive into the burrow','inBurrow');
   for (const [realm,label,flag] of [
     ['fenway','long west run','inFenway'],['garden','north run','inGarden'],
