@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { S, MAP } from '../state.js';
-import { groundHeight, terrainDisc } from './world.js';
+import { groundHeight, terrainDisc, visibleGroundHeight } from './world.js';
 import { registerSweepTarget } from './sweep-targets.js';
 import { ETHER, etherColliders } from './ether-layout.js';
 import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE, STATE_HOUSE } from './boston-landmark-layout.js';
@@ -445,11 +445,26 @@ function roundelTex() {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+function plinthBottom(x, z, hw, hd) {
+  const nx = Math.ceil(hw * 4), nz = Math.ceil(hd * 4);
+  let bottom = Infinity;
+  for (let i = 0; i <= nx; i++) {
+    const sx = x - hw + 2 * hw * i / nx;
+    for (let j = 0; j <= nz; j++) {
+      const sz = z - hd + 2 * hd * j / nz;
+      bottom = Math.min(bottom, groundHeight(sx, sz), visibleGroundHeight(sx, sz));
+    }
+  }
+  return bottom - 0.1;
+}
+
 function buildParkStStation(scene) {
   const g = new THREE.Group();
   const { x,z } = PARK_ST_HEADHOUSE, gy = groundHeight(x,z);
+  const hw = 3.6, hd = 2.6;
+  const bottom = plinthBottom(x, z, hw, hd) - gy, top = 0.5;
   if (S.cityMats) S.cityMats.push(headhouseGlass);
-  box(7.2, 0.5, 5.2, granite, 0, 0.25, 0, g);                       // stone base
+  box(hw * 2, top - bottom, hd * 2, granite, 0, (top + bottom) / 2, 0, g);
   // the stairwell inside the glass (v0.6.28): was a plain dark mass -
   // now a landing + a short flight descending into a dark pit, an iron
   // handrail over the treads, and a warm ceiling light bar (joins
@@ -556,7 +571,7 @@ function buildParkStStation(scene) {
   box(3.45, 0.05, 0.05, greenMetal, 5.6, 1.16, -2.2, g, false);
   g.position.set(x, gy, z);
   scene.add(g);
-  solidBox(x, z, 3.6, 2.6, gy + 3.65, gy - 0.1);
+  solidBox(x, z, hw, hd, gy + 3.65, gy + bottom);
   const roofPoint=i=>{
     const angle=halfArc*(2*i/roofSegments-1);
     return [x+radius*Math.sin(angle),gy+roofBase+radius*Math.cos(angle),z+.45];
