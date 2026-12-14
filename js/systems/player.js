@@ -265,7 +265,7 @@ function baseHeight(x, z, ceiling = S.player.pos.y + 0.015) {
   return visibleGroundHeight(x, z);
 }
 
-function surfaceAt(x, z, refY, stepTol = 0.55) {
+export function surfaceAt(x, z, refY, stepTol = 0.55) {
   return walkSurface(x, z, refY, stepTol, baseHeight(x, z, refY + stepTol),
     S.platforms, S.platformBoxes, S.platformSegments, surfaceIndex);
 }

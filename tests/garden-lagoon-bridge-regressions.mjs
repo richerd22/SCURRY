@@ -84,7 +84,7 @@ test('old land-based park props and burrow entrances no longer spawn inside resh
  const burrow=readFileSync(new URL('../js/systems/burrows.js',import.meta.url),'utf8');
  const art=readFileSync(new URL('../js/world/landmarks.js',import.meta.url),'utf8');
  const positions=[
-  [-120,-62],[-146,59],[-132,-67],[-132,67],[-168,-43],
+  [-120,-59],[-146,59],[-132,-67],[-132,67],[-168,-43],
   [-168,46],[-95,45],[-163,0],[-101,0],
  ];
  for(const [x,z] of positions){
@@ -92,7 +92,7 @@ test('old land-based park props and burrow entrances no longer spawn inside resh
     'prop inside visible water: '+x+','+z);
  }
  for(const text of [
-  '[-120, -62, 3.1]','[-146, 59, 0.2]',
+  '[-120, -59, 3.1]','[-146, 59, 0.2]',
   '[-132, -67]','[-132, 67]','[-168, -43]'])
     assert.ok(props.includes(text),'missing dry prop '+text);
  assert.match(art,/\[-168, 46\]/);
@@ -121,7 +121,7 @@ test('geese guard only the actual deck, not water below or canopy above',()=>{
 test('dropped bridge snacks land on real raised planks, not submerged soil',()=>{
  const food=readFileSync(new URL('../js/systems/food.js',import.meta.url),'utf8');
  assert.match(food,/gardenBridgeDeck\(P\.x,P\.z,P\.y\)&&gardenBridgeDeck\(x,z\)/);
- assert.match(food,/onDeck\?\{y:gardenBridgeHeight\(x\)\}:\{\}/);
+ assert.match(food,/onDeck\?gardenBridgeHeight\(x\):releasedFoodFloor\(x,z,P\.y\)/);
 });
 
 test('elevated physics smoke selects actual registered 3.20m arch strip, not old flat bridge',()=>{

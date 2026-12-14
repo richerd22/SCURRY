@@ -38,20 +38,22 @@ async function harness() {
     Buffer.from(gardenLayout).toString('base64'));
   globalThis.__foodTest = { THREE, S, audio, toast(){}, setGossip(){},
     setCarriedVisual(){}, groundHeight(){ return 0; },
+    visibleGroundHeight(x,z){ return x === 7 && z === 4 ? 0.058 : 0; },
+    surfaceAt(x,z,y){ return x === 7 && z === 4 ? 0.058 : Math.abs(x-12) < 1 && y > .79 ? .8 : 0; },
     isGrass(x,z){ return x>=0 && z>=0; },
     crossedPantryMilestone(){ return null; }, pantryMilestoneMessage(){ return ''; },
     gardenBridgeDeck:lagoon.gardenBridgeDeck,gardenBridgeHeight:lagoon.gardenBridgeHeight };
   const body = source.replace("import * as THREE from 'three';", 'const THREE = globalThis.__foodTest.THREE;')
     .replace("import { S } from '../state.js';", 'const S = globalThis.__foodTest.S;')
-    .replace("import { groundHeight, isGrass } from '../world/world.js';",
-      'const {groundHeight,isGrass} = globalThis.__foodTest;')
+    .replace("import { groundHeight, visibleGroundHeight, isGrass } from '../world/world.js';",
+      'const {groundHeight,visibleGroundHeight,isGrass} = globalThis.__foodTest;')
     .replace("import { gardenBridgeDeck,gardenBridgeHeight } from '../world/garden-lagoon-layout.js';",
       'const {gardenBridgeDeck,gardenBridgeHeight} = globalThis.__foodTest;')
     .replace("import { sfx } from './audio.js';", 'const sfx = globalThis.__foodTest.audio;')
     .replace("import { toast, setGossip } from '../ui/hud.js';",
       'const {toast,setGossip} = globalThis.__foodTest;')
-    .replace("import { setCarriedVisual } from './player.js';",
-      'const {setCarriedVisual} = globalThis.__foodTest;')
+    .replace("import { setCarriedVisual, surfaceAt } from './player.js';",
+      'const {setCarriedVisual,surfaceAt} = globalThis.__foodTest;')
     .replace("import { crossedPantryMilestone, pantryMilestoneMessage } from './winter-pantry.js';",
       'const {crossedPantryMilestone,pantryMilestoneMessage} = globalThis.__foodTest;');
   assert.ok(!body.includes('import '), 'all dependency imports must be replaced');
@@ -68,6 +70,24 @@ test('explicit raised floor survives updateFood while home food stays on ground'
   assert.ok(Math.abs(raised.mesh.position.y-5.25)<.009,'TD Garden popcorn should stay above parquet');
   assert.ok(Math.abs(ground.mesh.position.y-.05)<.009,'Common acorn should stay on lawn');
   assert.equal(raised.floorY,5.2);
+});
+test('path food and tossed food use the visible surface instead of the analytic ground', async () => {
+  const h = await harness();
+  assert.equal(h.spawnFood('acorn',7,4).floorY,0.058);
+  h.tossFood('pretzel',new Vector3(5,1.2,4),new Vector3(7,0,4));
+  const mesh = [...h.S.scene.meshes].at(-1);
+  h.updateFood(.55);
+  assert.equal(h.S.foods.at(-1).mesh,mesh);
+  assert.equal(h.S.foods.at(-1).floorY,0.058);
+});
+test('food released on a raised park step stays on the reachable surface', async () => {
+  const h = await harness();
+  h.S.player.pos.set(12,.8,0);
+  h.S.carried = 'acorn';
+  assert.equal(h.dropCarried().floorY,.8);
+  h.tossFood('pretzel', new Vector3(11,1.2,0), h.S.player.pos);
+  h.updateFood(.55);
+  assert.equal(h.S.foods.at(-1).floorY,.8);
 });
 test('double-activating a food pickup cannot delete another food', async () => {
   const h=await harness();

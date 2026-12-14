@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { checkParkGrounding } from './park-grounding.mjs';
 
 const base = process.env.SCURRY_BASE_URL || 'http://127.0.0.1:8000';
 const suite = process.env.SCURRY_TEST_MODE || 'all';
@@ -190,6 +191,7 @@ async function checkGameplay() {
       'Common-only entry eagerly downloaded Fenway neighborhood before portal');
     assert.equal(arenaRequests.length,0,
       'Common-only entry eagerly downloaded 6.66 MiB TD Garden arena');
+    await checkParkGrounding(page);
     await page.locator('#title').click({timeout:30000});
     await page.waitForFunction(() => window.__scurryQA.state().started, null, {timeout:15000});
     const start = await get();
@@ -658,11 +660,38 @@ async function checkGameplay() {
     // Elevated topology is part of the same ground-clipping complaint:
     // check real canopy/bridge/fence registries with the same solver.
     const targets=await page.evaluate(()=>window.__scurryQA.supportTargets());
+    await page.evaluate(async () => {
+      const [{ S }, { gardenBridgeDeck }] = await Promise.all([
+        import('/js/state.js'), import('/js/world/garden-lagoon-layout.js'),
+      ]);
+      const fadeCatch = S.fadeCatch;
+      window.supportCatch = null;
+      S.fadeCatch = (lost, opts) => {
+        const accepted = fadeCatch(lost, opts);
+        if (accepted) window.supportCatch = { message: opts?.message ?? 'ranger',
+          pos: S.player.pos.toArray(), lost, carried: S.carried,
+          deckFoods: S.foods.filter(({ mesh: { position: p } }) => gardenBridgeDeck(p.x,p.z,p.y))
+            .map(({ type, x, z, floorY }) => ({ type, x, z, floorY })) };
+        return accepted;
+      };
+    });
     for(const target of targets){
-      await page.evaluate(t=>window.__scurryQA.place(t.x,t.y,t.z,t.yaw),target);
-      await page.keyboard.down('w');
-      const walk=await page.evaluate(n=>window.__scurryQA.traceTerrainWalk(n),target.steps);
-      await page.keyboard.up('w');
+      // Like the shore-to-shore support check, isolate the solver from live
+      // geese. Don't leave the player on a goose's post between CDP calls.
+      const walk=await page.evaluate(({name,x,y,z,yaw,steps})=>{
+        const qa=window.__scurryQA;
+        const before = qa.state();
+        qa.place(x,y,z,yaw);
+        document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW'}));
+        try { return qa.traceTerrainWalk(steps); }
+        catch (error) {
+          const {started,paused,relocating,catchGrace,pos} = qa.state();
+          throw new Error(error.message+' '+JSON.stringify({name,started,paused,relocating,catchGrace,pos,catch:window.supportCatch}));
+        } finally {
+          document.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyW'}));
+          qa.place(before.pos.x,before.pos.y,before.pos.z,before.yaw);
+        }
+      },target);
       traversals.push({name:target.name,kind:'elevated',...walk});
       writeFileSync(out+'/terrain-traversal.json',JSON.stringify(traversals,null,2));
       assert.ok(walk.horizontalDistance>.1,target.name+' was stuck');
