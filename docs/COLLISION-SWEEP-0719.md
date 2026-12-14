@@ -13,15 +13,23 @@ The harness opens `?qa=1&diag=1&lowq=1&nolock=1`, starts at each route's endpoin
 | First full development sweep | 152 | 9 | 14 | 9 | 0 |
 | Expanded inventory, intermediate | 160 | 3 | 2 | 3 | 2 |
 | Before State House footprint fix | 160 | 2 | 0 | 2 | 0 |
-| Final | 160 | 0 | 0 | 0 | 0 |
+| Initial PR | 160 | 0 | 0 | 0 | 0 |
+| After review fixes | 160 | 0 | 0 | 0 | 0 |
 
-The first run used an earlier inventory; it is not a same-inventory baseline. The final run took 34.41 seconds. The gameplay CI worker runs the sweep after gameplay smoke, within its 15-minute job budget.
+The first run used an earlier inventory; it is not a same-inventory baseline. The post-review sweep took 92.28 seconds locally. The gameplay CI worker runs the sweep after gameplay smoke, within its 15-minute job budget.
 
 The fixes align rail ends and roof, field, arena and riverbank collision with the geometry. The perimeter builder clips rails and their colliders at the State House footprint. The nearby Park Street headhouse and its portal now stand clear of that footprint, and the roof support follows the rendered barrel facets.
 
 ## Coverage
 
 All 160 legs completed with rendered surface samples and no failures. Distances are metres measured along the route.
+
+Two additional live-input approaches are tested separately: these routes should stop at a solid surface, not traverse it.
+
+| Approach | Before | After |
+| --- | --- | --- |
+| TD Garden parquet → lower bowl | One stride raised the player from y=0.0004 to y=2.8455 m | Walked 0.92 m to the tier and stopped at parquet height |
+| Beacon Street → State House west foundation | Walked past the granite face at z=−101 to z=−97.13 | Walked 1.78 m and stopped at z=−101.22, outside the granite |
 
 | Route | Forward (m) | Reverse (m) |
 | --- | ---: | ---: |
@@ -108,7 +116,7 @@ All 160 legs completed with rendered surface samples and no failures. Distances 
 
 ## Regression checks
 
-- `node --test tests/*.mjs`: 223 passed, 0 failed.
-- `SCURRY_TEST_MODE=gameplay node harness/browser-smoke.mjs`: desktop gameplay and touch smoke passed in 148.61 seconds.
-- Unchanged terrain parity gate: 651 samples, 0 below the tolerance, minimum gap −0.00000219 m, maximum gap +0.066152 m.
-- `SCURRY_TEST_MODE=visuals node harness/browser-smoke.mjs`: 13 rendered scenes passed in 413.76 seconds, including desktop, mobile and offline TD Garden fallback. Screenshots are browser smoke artifacts, not a physical-device inspection.
+- `node --test tests/*.mjs`: 224 passed, 0 failed after the review fixes.
+- Initial PR `SCURRY_TEST_MODE=gameplay node harness/browser-smoke.mjs`: desktop gameplay and touch smoke passed in 148.61 seconds. Post-review local runs hit Field Notes waits (Duck Island on the first desktop run, Bandstand on both touch runs) and a desktop screenshot timeout on retry; the full local smoke did not pass after review.
+- Unchanged terrain parity gate, including the post-review retry: 651 samples, 0 below the tolerance, minimum gap −0.00000219 m, maximum gap +0.066152 m.
+- Initial PR `SCURRY_TEST_MODE=visuals node harness/browser-smoke.mjs`: 13 rendered scenes passed in 413.76 seconds, including desktop, mobile and offline TD Garden fallback. Screenshots are browser smoke artifacts, not a physical-device inspection.
