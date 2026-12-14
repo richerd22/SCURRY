@@ -1087,7 +1087,8 @@ function updateDiagnostics(dt, rawFrameDt) {
   diagElapsed = 0;
   const P = S.player, v = P.vel, pos = P.pos;
   const realm = P.inHollow ? 'hollow' : P.inBurrow ? 'burrow' : P.inFenway ? 'fenway' :
-    P.inGarden ? 'garden' : P.inCityHall ? 'cityhall' : P.inEsplanade ? 'esplanade' : 'park';
+    P.inGarden ? 'garden' : P.inCityHall ? 'cityhall' : P.inEsplanade ? 'esplanade' :
+    P.inMBTA ? 'mbta' : 'park';
   const sample = S.realmGround[realm];
   const ground = realm === 'park' ? visibleGroundHeight(pos.x, pos.z) :
     (sample ? sample(pos.x, pos.z, pos.y+.015) : 0);

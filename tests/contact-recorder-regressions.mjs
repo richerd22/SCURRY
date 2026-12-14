@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 const raw=readFileSync(new URL('../js/systems/contact-recorder.js',import.meta.url),'utf8');
 const {createContactRecorder}=
  await import('data:text/javascript;base64,'+Buffer.from(raw).toString('base64'));
@@ -34,4 +35,28 @@ test('snapshots cannot mutate internal ring buffer and bounds are validated',()=
  const snap=r.snapshot();snap.samples[0].x=100;
  assert.equal(r.snapshot().samples[0].x,2);
  assert.throws(()=>createContactRecorder(0),RangeError);
+});
+test('MBTA diagnostics display and record the station floor instead of overworld terrain',()=>{
+ const main=readFileSync(new URL('../js/main.js',import.meta.url),'utf8');
+ const diagnostics=main.match(/^function updateDiagnostics\(.*\n[\s\S]*?^}/m)?.[0];
+ assert.ok(diagnostics);
+ const diagRecorder=createContactRecorder(), diagHud={};
+ let floorQueries=0;
+ runInNewContext(diagnostics+'\nupdateDiagnostics(.2,.2);',{
+  diagRecorder,diagHud,diagElapsed:0,
+  S:{started:true,player:{inMBTA:true,pos:{x:186,y:0,z:-92},vel:{y:0},grounded:true},
+   realmGround:{mbta:()=>{floorQueries++;return 0;}}},
+  visibleGroundHeight:()=>8,
+  performance:{now:()=>100},
+  mobileQuality:{fpsEma:5,tier:0},
+ });
+ assert.equal(floorQueries,1);
+ assert.match(diagHud.textContent,/^SCURRY DIAG \| mbta\n/);
+ assert.match(diagHud.textContent,/ground: 0\.00 \| gap: 0\.00/);
+ const {samples,penetrations,minimumGap}=diagRecorder.snapshot();
+ assert.equal(samples.length,1);
+ assert.equal(samples[0].realm,'mbta');
+ assert.equal(samples[0].ground,0);
+ assert.equal(penetrations,0);
+ assert.equal(minimumGap,0);
 });
