@@ -50,7 +50,7 @@ import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { TUN, spawnCapAt } from './burrows.js';
 import { spawnFood } from './food.js';
-import { layeredGroundHeight } from './collision.js';
+import { crossesGroundWall, layeredGroundHeight } from './collision.js';
 
 // ---------------------------------------------------------------- layout
 export const GDN = new THREE.Vector3(-6000, 0, 6000);
@@ -75,6 +75,11 @@ for (let i = 0; i < 24; i++) {
 
 // Ground lookup is installed with the arena model; the fallback floor is flat.
 let modelGround = () => 0;
+let modelWall = () => false;
+
+export function crossesGardenWall(x,y,z,nx,nz) {
+  return modelWall(x-GDN.x,y,z-GDN.z,nx-GDN.x,nz-GDN.z);
+}
 
 // ------------------------------------------------------------- tiny utils
 function makeSign(text, w = 2.0) {
@@ -304,6 +309,7 @@ function sampleHeights(park) {
   const bx0 = -16, bx1 = 15, bz0 = -14, bz1 = 13;
   const nbX = bx1 - bx0 + 1, nbZ = bz1 - bz0 + 1;
   const buckets = new Array(nbX * nbZ);
+  const wallBuckets = new Array(nbX * nbZ);
   const tris = []; // flat world-space verts, 9 per tri
   const _v = new THREE.Vector3();
   park.traverse((o) => {
@@ -322,7 +328,9 @@ function sampleHeights(park) {
       const abx=b[0]-a[0], aby=b[1]-a[1], abz=b[2]-a[2];
       const acx=c[0]-a[0], acy=c[1]-a[1], acz=c[2]-a[2];
       const nx=aby*acz-abz*acy, ny=abz*acx-abx*acz, nz=abx*acy-aby*acx;
-      if (ny <= .2*Math.hypot(nx,ny,nz)) continue;
+      const limit = .2*Math.hypot(nx,ny,nz);
+      const target = ny > limit ? buckets : Math.abs(ny) <= limit ? wallBuckets : null;
+      if (!target) continue;
       const ti = tris.length;
       tris.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
       const mnx = Math.min(a[0], b[0], c[0]), mxx = Math.max(a[0], b[0], c[0]);
@@ -332,7 +340,7 @@ function sampleHeights(park) {
       for (let iz = iz0; iz <= iz1; iz++) {
         for (let ix = ix0; ix <= ix1; ix++) {
           const k = (iz - bz0) * nbX + (ix - bx0);
-          (buckets[k] || (buckets[k] = [])).push(ti);
+          (target[k] || (target[k] = [])).push(ti);
         }
       }
     }
@@ -343,6 +351,18 @@ function sampleHeights(park) {
       if (ix < bx0 || ix > bx1 || iz < bz0 || iz > bz1) return 0;
       const k = (iz - bz0) * nbX + (ix - bx0);
       return buckets[k] ? layeredGroundHeight(T,buckets[k],lx,lz,ceiling,HEIGHT_CAP) : 0;
+  };
+  modelWall = (x,y,z,nx,nz) => {
+    for (let iz = Math.max(bz0,Math.floor(Math.min(z,nz)/CELL)); iz <= Math.min(bz1,Math.floor(Math.max(z,nz)/CELL)); iz++) {
+      for (let ix = Math.max(bx0,Math.floor(Math.min(x,nx)/CELL)); ix <= Math.min(bx1,Math.floor(Math.max(x,nx)/CELL)); ix++) {
+        const bucket = wallBuckets[(iz-bz0)*nbX+ix-bx0];
+        if (!bucket) continue;
+        for (const offset of [.04,.16,.25]) {
+          if (crossesGroundWall(T,bucket,x,y+offset,z,nx-x,0,nz-z)) return true;
+        }
+      }
+    }
+    return false;
   };
 }
 

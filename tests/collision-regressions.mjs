@@ -6,19 +6,21 @@ import { test } from 'node:test';
 // Data URL works even in Node releases that assume .js is CommonJS without package.json.
 const src = readFileSync(new URL('../js/systems/collision.js', import.meta.url), 'utf8');
 const collision = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
-const { meshTerrainHeight, walkSurface, resolveHorizontal, resolveHeightfieldSide, layeredGroundHeight } = collision;
+const { meshTerrainHeight, walkSurface, resolveHorizontal, resolveLayeredStride, layeredGroundHeight, crossesGroundWall } = collision;
 
 test('a heightfield rise above step height blocks entry but permits sliding, steps and downhill travel', () => {
   const heightAt=(x,z)=>x>=0 ? 2.85 : z>=.1 ? .5 : 0;
   const p={x:-.01,y:0,z:0};
-  resolveHeightfieldSide(p,.02,0,1.3,heightAt);
+  const clear=()=>false;
+  resolveLayeredStride(p,.02,0,1.3,heightAt,clear);
   assert.deepEqual(p,{x:-.01,y:0,z:0});
-  resolveHeightfieldSide(p,.02,.12,1.3,heightAt);
+  resolveLayeredStride(p,.02,.12,1.3,heightAt,clear);
   assert.deepEqual(p,{x:-.01,y:0,z:.12});
-  resolveHeightfieldSide(p,.02,.12,2.85,heightAt);
-  assert.deepEqual(p,{x:.02,y:0,z:.12});
-  resolveHeightfieldSide(p,-.01,.12,2.85,heightAt);
-  assert.deepEqual(p,{x:-.01,y:0,z:.12});
+  p.y=1.55;
+  resolveLayeredStride(p,.02,.12,1.3,heightAt,clear);
+  assert.deepEqual(p,{x:.02,y:1.55,z:.12});
+  resolveLayeredStride(p,-.01,.12,1.3,heightAt,clear);
+  assert.deepEqual(p,{x:-.01,y:1.55,z:.12});
 });
 
 test('a layered heightfield follows a ramp onto new triangles but ignores overhead faces', () => {
@@ -30,13 +32,29 @@ test('a layered heightfield follows a ramp onto new triangles but ignores overhe
   ]);
   const floor = (x,z,ceiling) => layeredGroundHeight(tris,[0,9,18,27],x,z,ceiling,19);
   const p = {x:.1,y:0,z:.1};
-  resolveHeightfieldSide(p,.25,.1,1.3,floor);
+  resolveLayeredStride(p,.25,.1,1.3,floor,()=>false);
   assert.equal(p.x,.25);
   assert.equal(floor(p.x,p.z,1.3),0);
-  resolveHeightfieldSide(p,1.8,.1,1.3,floor);
+  resolveLayeredStride(p,1.8,.1,1.3,floor,()=>false);
   assert.equal(p.x,.25);
   assert.equal(floor(1.8,.1,8),7.9);
   assert.equal(floor(2.2,.1,8.5),8.1);
+});
+
+test('a floor behind a wall cannot clear the stride, but a low riser can be stepped', () => {
+  const wall = new Float32Array([0,0,-1, 0,0,1, 0,2,-1, 0,0,1, 0,2,1, 0,2,-1]);
+  const crosses = (x,y,z,nx,nz) => crossesGroundWall(wall,[0,9],x,y+.16,z,nx-x,0,nz-z);
+  for (const side of [-1,1]) {
+    const p = {x:side*.03,y:0,z:0};
+    const target = -p.x;
+    resolveLayeredStride(p,target,0,1.3,()=>0,crosses);
+    assert.equal(p.x,side*.03);
+    assert.equal(resolveLayeredStride(p,target,0,1.3,()=>.7,crosses),.7);
+    assert.equal(p.x,side*.03);
+    const low = (x,y,z,nx,nz) => y < .7 && crosses(x,y,z,nx,nz);
+    assert.equal(resolveLayeredStride(p,target,0,1.3,()=>.7,low),.7);
+    assert.equal(p.x,target);
+  }
 });
 
 test('the ground matches the two triangles of the rendered PlaneGeometry', () => {

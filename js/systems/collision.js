@@ -2,16 +2,6 @@
 // Player.position.y is the squirrel's FEET (not its eye height).
 const BODY_HEIGHT = 0.25;
 
-export function resolveHeightfieldSide(pos, x, z, ceiling, heightAt) {
-  if (heightAt(x, z, ceiling) <= ceiling) {
-    pos.x = x; pos.z = z;
-  } else if (x !== pos.x && heightAt(x, pos.z, ceiling) <= ceiling) {
-    pos.x = x;
-  } else if (z !== pos.z && heightAt(pos.x, z, ceiling) <= ceiling) {
-    pos.z = z;
-  }
-}
-
 export function layeredGroundHeight(tris, bucket, x, z, ceiling, heightCap) {
   let support = -Infinity, side = Infinity;
   for (const i of bucket) {
@@ -30,6 +20,46 @@ export function layeredGroundHeight(tris, bucket, x, z, ceiling, heightCap) {
   }
   if (support !== -Infinity) return support;
   return side === Infinity ? 0 : side;
+}
+
+export function crossesGroundWall(tris, bucket, x, y, z, dx, dy, dz) {
+  for (const i of bucket) {
+    const ax = tris[i], ay = tris[i + 1], az = tris[i + 2];
+    const ux = tris[i + 3] - ax, uy = tris[i + 4] - ay, uz = tris[i + 5] - az;
+    const vx = tris[i + 6] - ax, vy = tris[i + 7] - ay, vz = tris[i + 8] - az;
+    const px = dy*vz-dz*vy, py = dz*vx-dx*vz, pz = dx*vy-dy*vx;
+    const det = ux*px+uy*py+uz*pz;
+    if (Math.abs(det) < 1e-9) continue;
+    const tx = x-ax, ty = y-ay, tz = z-az;
+    const u = (tx*px+ty*py+tz*pz)/det;
+    if (u < -1e-7 || u > 1+1e-7) continue;
+    const qx = ty*uz-tz*uy, qy = tz*ux-tx*uz, qz = tx*uy-ty*ux;
+    const v = (dx*qx+dy*qy+dz*qz)/det;
+    if (v < -1e-7 || u+v > 1+1e-7) continue;
+    const t = (vx*qx+vy*qy+vz*qz)/det;
+    if (t > 1e-7 && t <= 1+1e-7) return true;
+  }
+  return false;
+}
+
+export function resolveLayeredStride(pos, x, z, stepUp, heightAt, crossesWall) {
+  const oldY = pos.y, ceiling = oldY + stepUp;
+  function tryStride(nx, nz) {
+    if (nx === pos.x && nz === pos.z) return;
+    let floor = heightAt(nx, nz, ceiling);
+    if (floor > ceiling) return;
+    const hitsWall = y => crossesWall(pos.x, y, pos.z, nx, nz);
+    const blocked = hitsWall(oldY);
+    if (floor > oldY + BODY_HEIGHT && !blocked) {
+      const lower = heightAt(nx, nz, oldY + BODY_HEIGHT);
+      if (lower <= oldY + BODY_HEIGHT) floor = lower;
+    }
+    if (blocked && (floor <= oldY || hitsWall(floor))) return;
+    pos.x = nx;
+    pos.z = nz;
+    return floor;
+  }
+  return tryStride(x,z) ?? tryStride(x,pos.z) ?? tryStride(pos.x,z) ?? heightAt(pos.x,pos.z,oldY+.015);
 }
 
 export function meshTerrainHeight(grid, x, z, minX, maxX, minZ, maxZ, nx, nz) {

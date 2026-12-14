@@ -8,6 +8,7 @@ const FRACTION = .99;
 export function createCollisionSweep({player, scene, place, step, diag}) {
   const ray = new THREE.Raycaster(), origin = new THREE.Vector3();
   const head = new THREE.Vector3(), down = new THREE.Vector3(0,-1,0);
+  const wallNormal = new THREE.Vector3();
   const normal = new THREE.Vector3(), matrix = new THREE.Matrix4();
   const terrain = scene.children.find(o => o.userData.scurryTerrainMesh);
   const terrainRay = (() => {
@@ -31,7 +32,7 @@ export function createCollisionSweep({player, scene, place, step, diag}) {
     };
   })();
   let route, previous, result, colliders, unitX, unitZ, start, length, stalled, progress;
-  let active = false;
+  let active = false, arenaLeg;
 
   // Expand instanced targets into individual raycast candidates and use
   // world AABBs to avoid testing the entire park's ironwork per substep.
@@ -111,6 +112,27 @@ export function createCollisionSweep({player, scene, place, step, diag}) {
     return false;
   }
 
+  function crossedWall(from,to,y) {
+    const dx=to.x-from.x,dz=to.z-from.z;
+    ray.far=Math.hypot(dx,dz);
+    if (ray.far < 1e-7) return false;
+    head.set(dx,0,dz).normalize();
+    for (const offset of [.04,.16,.25]) {
+      const sy=y+offset;
+      ray.set(origin.set(from.x,sy,from.z),head);
+      for (const {probe,bounds:b} of colliders) {
+        if (sy < b.min.y || sy > b.max.y || b.min.x > Math.max(from.x,to.x) ||
+            b.max.x < Math.min(from.x,to.x) || b.min.z > Math.max(from.z,to.z) ||
+            b.max.z < Math.min(from.z,to.z)) continue;
+        for (const hit of ray.intersectObject(probe)) {
+          wallNormal.copy(hit.face.normal).transformDirection(probe.matrixWorld);
+          if (Math.abs(wallNormal.y) <= .2 && hit.distance > 1e-7) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   return Object.freeze({
     active: () => active,
     finish: () => { active = false; },
@@ -162,6 +184,46 @@ export function createCollisionSweep({player, scene, place, step, diag}) {
       }
       return {...result,completed:result.distance >= length*FRACTION,
         end:{x:player.pos.x,y:player.pos.y,z:player.pos.z},diag:diag().total};
+    },
+    prepareArenaProbe(a,b) {
+      const meshes=sweepTargets.get('garden')[0].meshes;
+      scene.updateMatrixWorld(true);
+      colliders=candidates(meshes,a,b);
+      const dx=b[0]-a[0], dz=b[2]-a[2], len=Math.hypot(dx,dz);
+      const y=floorAt(a[0],a[2],a[1]+.25);
+      if (!Number.isFinite(y)) throw Error('arena probe lacks a rendered starting floor');
+      place(a[0],y,a[2],Math.atan2(-dx,-dz));
+      arenaLeg={a,dx,dz,len};
+      active=true;
+    },
+    arenaProbe() {
+      const {a,dx,dz,len}=arenaLeg;
+      const trace={distance:0,maxRise:0,wallAhead:false,first:{}};
+      const prev=player.pos.clone();
+      let stalled=0;
+      for (let i=0;i<Math.ceil((len/3.3+1)/DT);i++) {
+        step(DT);
+        const p=player.pos, rise=p.y-prev.y;
+        const dist=Math.hypot(p.x-prev.x,p.z-prev.z);
+        trace.distance=Math.max(trace.distance,((p.x-a[0])*dx+(p.z-a[2])*dz)/len);
+        trace.maxRise=Math.max(trace.maxRise,rise);
+        const fail=metric=>{trace.first[metric]??={x:p.x,y:p.y,z:p.z,step:i};};
+        if (rise > 1.3+1e-6) fail('stepUp');
+        if (crossedWall(prev,p,Math.max(prev.y,p.y))) fail('walkThrough');
+        const floor=floorAt(p.x,p.z,Math.max(prev.y,p.y)+.015);
+        if (floor-p.y > PENETRATION) fail('fallThrough');
+        stalled=dist<.002 ? stalled+DT : 0;
+        if (stalled>.45) {
+          const ahead={x:p.x+.35*dx/len,z:p.z+.35*dz/len};
+          trace.wallAhead=crossedWall(p,ahead,p.y);
+          const next=floorAt(ahead.x,ahead.z,p.y+1.35);
+          if (!trace.wallAhead && Math.abs(next-p.y)<.3) fail('snag');
+          break;
+        }
+        if (trace.distance>=len*FRACTION) break;
+        prev.copy(p);
+      }
+      return trace;
     },
   });
 }
