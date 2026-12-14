@@ -1,51 +1,10 @@
-// SCURRY - TD Garden. The burrows run north too, in their way: one
-// older tunnel ends under an arena, and a squirrel pops up through the
-// parquet at centre court. THE Garden, the other one - the expensive
-// one. No game on. Nobody here but the building, the banners, and the
-// big screen watching itself. No dogs here either.
-//
-// The building is a sourced model of the TD Garden interior (Celtics
-// parquet, seating bowl, jumbotron) from Richard's model haul - see
-// assets-library/ATTRIBUTION.md, TD Garden row. LICENSING: that file's
-// terms are UNKNOWN (the haul recorded no author or license), so the
-// converted GLB was HELD in the asset library through v0.6.25 and the
-// load below stayed gated. RELEASED Nov 17 2026 on the project
-// owner's explicit decision: the GLB now ships at
-// assets/models/garden.glb and this file loads it through the
-// standard sourced-model pattern (best-effort - the destination
-// still works, hole/signs/lights/doors, if the file ever fails).
-//
-// It lives far off-map at GDN (-6000, 0, 6000), same trick as the
-// Hollow, the Burrows and Fenway. Reachable the same way Fenway is:
-// a door in the rat market (west wall - NORTHBOUND / THE OTHER
-// GARDEN), "E - take the north run", emergence through the parquet
-// just east of the centre-court logo, "E - dive back to the burrows"
-// to return.
-//
-// Model calibration (from the conversion survey, Nov 17): the DAE was
-// built in inches and measures ~2x the real arena - the parquet is
-// 60.4 x 28.7 model-metres against the real 28.65 x 15.24 m court
-// (apron included; the centre-court logo agrees) - so the GLB goes in
-// at a uniform 0.5. Placement puts the parquet centre on the GDN
-// origin and the parquet surface on y=0: in Garden-local coords the
-// court runs x -15.1..15.1, z -7.2..7.2, the jumbotron hangs over
-// centre court with its screens at y 9.8..14.7, and the bowl footprint
-// spans roughly x -62..60, z -51..53.
-//
-// Ground is a height grid sampled off the loaded model (bucketed
-// triangle rasterization in sampleHeights - Fenway's raycast approach
-// does not scale to 159k tris) - and the arena is a bowl, not a
-// field: the sampler uses upward-facing court and bowl triangles under
-// a 19 m cap (the top rows live ~17.5 m up; the roof starts ~26 m).
-// The clamp is a 24-gon ellipse fitted inside the bowl footprint.
-// Interior lighting is arena lighting: five constant PointLights over
-// the court + emissive jumbotron screens, independent of the park's
-// day cycle (distance-capped, they never reach the Common).
+// TD Garden: parquet, layered lower bowl and overhead scoreboard, authored in metres.
 
 import * as THREE from 'three';
 import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
-import { loadModel } from './models.js';
+import { buildArena } from './arena-craft.js';
+import { probeDestination, readMarker } from './destination-craft.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { TUN, spawnCapAt } from './burrows.js';
@@ -54,18 +13,12 @@ import { crossesGroundWall, layeredGroundHeight } from './collision.js';
 
 // ---------------------------------------------------------------- layout
 export const GDN = new THREE.Vector3(-6000, 0, 6000);
-const SCALE = 0.5;
-// group transform: game = GDN + model * SCALE + T, chosen so the
-// parquet centre (GLB 165.09, 0.02, -91.26) lands on Garden-local (0, 0, 0).
-const T = { x: -165.09 * SCALE, z: 91.26 * SCALE };
 const HOLE_L = { x: 3.2, z: 0 };        // the burrow mouth, just east of the logo
 const COURT_C = { x: 0, z: 0.85 };      // centre court / jumbotron axis
 
 const HEIGHT_CAP = 19;
 
-// the bowl footprint as a 24-gon ellipse (Garden-local), fitted ~2.5 m
-// inside the surveyed building bbox so the clamp keeps squirrels off
-// the outer walls
+// The 24-sided footprint keeps squirrels inside the arena.
 const CLAMP = [];
 const CLAMP_C = { x: -0.95, z: 0.9 };
 for (let i = 0; i < 24; i++) {
@@ -73,7 +26,7 @@ for (let i = 0; i < 24; i++) {
   CLAMP.push([CLAMP_C.x + Math.cos(a) * 58.5, CLAMP_C.z + Math.sin(a) * 49.5]);
 }
 
-// Ground lookup is installed with the arena model; the fallback floor is flat.
+// Ground lookup is installed together with the arena on first access.
 let modelGround = () => 0;
 let modelWall = () => false;
 
@@ -132,8 +85,7 @@ export function buildGarden(scene) {
   g.position.copy(GDN);
 
   // second sky dome, same as Fenway's: the park's is centred on the
-  // Common. Mostly this one is a backstop for gaps in the roof - and
-  // the whole view if the GLB is absent.
+  // Common. This one is a backstop for gaps in the arena roof.
   if (S.skyMat) {
     const sky2 = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 16), S.skyMat);
     sky2.userData.isSky = true;
@@ -162,42 +114,15 @@ export function buildGarden(scene) {
   g.add(holeSign);
 
   scene.add(g);
-  // Visible, physically flush y=0 parquet fallback: when offline or
-  // during a slow first visit the player has a real floor, not a void.
-  // Model's calibrated parquet replaces this, never overlaps it.
-  fallbackCourt=new THREE.Group();
-  // Entire reachable bowl is visibly grounded even when the GLB is
-  // blocked. y=-.012 avoids floating above the analytic y=0 floor.
-  const surround=new THREE.Mesh(new THREE.PlaneGeometry(116,100),
-    new THREE.MeshStandardMaterial({color:0x2b3136,roughness:1}));
-  surround.rotation.x=-Math.PI/2;surround.position.y=-.012;
-  surround.receiveShadow=true;fallbackCourt.add(surround);
-  const floor=new THREE.Mesh(new THREE.BoxGeometry(28.7,.03,15.2),
-    new THREE.MeshStandardMaterial({color:0xb7905f,roughness:.92}));
-  floor.position.set(0,-.015,.85);floor.receiveShadow=true;
-  fallbackCourt.add(floor);
-  const circle=new THREE.Mesh(new THREE.TorusGeometry(2.1,.035,4,48),
-    new THREE.MeshBasicMaterial({color:0xf1ded0}));
-  circle.rotation.x=-Math.PI/2;circle.position.set(0,.015,.85);
-  fallbackCourt.add(circle);
-  g.add(fallbackCourt);
+  arenaRoot=g;
 
-  // arena lighting: constant, day-cycle-independent, distance-capped.
-  // Four banks over the court corners + one high centre light. These
-  // burn whether or not the model loads - an empty lot out here is
-  // still floodlit, which is its own kind of liminal.
+  // Constant, distance-capped arena lighting.
   for (const [lx, ly, lz] of [[-19, 15.5, -10.5], [19, 15.5, -10.5], [-19, 15.5, 10.5], [19, 15.5, 10.5], [0, 17.5, 0]]) {
     const L = new THREE.PointLight(0xfff2dd, 420, 170, 2);
     L.position.set(GDN.x + lx, ly, GDN.z + lz);
     scene.add(L);
   }
 
-  // Garden model is 6.66 MiB / ~159k source triangles. Construct the
-  // procedural arena immediately, but defer the GLB until a real portal
-  // visit or an explicitly requested TD Garden screenshot.
-  gardenScene=scene;
-  S.ensureGardenModel=ensureGardenModel;
-  S.gardenAssetStatus='idle';
 
   // the burrow-side door: a dark mouth on the market's WEST wall
   // (the stall owns the north wall, Fenway owns the east). TUN coords,
@@ -220,91 +145,39 @@ export function buildGarden(scene) {
 }
 
 
-// The model's height grid is inseparable from its visual parquet/tiers.
-// Never enable loaded triangles while the player's feet are grounded on
-// fallback y=0: doing so could snap or bury them on a delayed network.
-// Hold the completed model until exit, then activate for the NEXT E entry.
-// Screenshot-only camera routes deliberately opt into immediate activation.
-let gardenScene=null,gardenLoad=null,gardenWaiting=null,gardenInstalled=false;
-let fallbackCourt=null;
-export function ensureGardenModel({screenshot=false}={}){
- if(!gardenScene)return Promise.resolve(null);
- if(gardenLoad)return gardenLoad;
- S.gardenAssetStatus='loading';
- gardenLoad=loadModel('assets/models/garden.glb').then(tpl=>{
-  if(!tpl){S.gardenAssetStatus='fallback';return null;}
-  gardenWaiting=tpl;
-  if(screenshot||!S.player.inGarden)commitGardenModel();
-  else S.gardenAssetStatus='deferred-floor';
-  return tpl;
- });
- return gardenLoad;
+let arenaRoot, arenaBuilt=false;
+function buildArenaOnce() {
+  if(arenaBuilt)return;
+  const g=arenaRoot;
+  probeDestination(GDN);
+  const arena = buildArena(g);
+  sampleHeights(arena);
+  registerSweepTarget('garden','TD Garden parquet','realm',
+    [GDN.x-13,0,GDN.z+COURT_C.z],[GDN.x+13,0,GDN.z+COURT_C.z],[arena]);
+  registerSweepTarget('garden','TD Garden east backboard','realm',
+    [GDN.x+13,0,GDN.z],[GDN.x+15,0,GDN.z],[arena]);
+  registerSweepTarget('garden','TD Garden northeast lower-bowl ramp','realm',
+    [GDN.x+12.75,7.394,GDN.z-32],[GDN.x+12.75,8.198,GDN.z-34],[arena]);
+  readMarker(g,gridGround,'inGarden',{x:1.5,z:3.9,yaw:1.8,title:'Parquet',
+    subtitle:'BOSTON  /  COURTSIDE',ink:'#154930',
+    text:'Alternating grain makes the famous parquet pattern. Look up: the banners hang above it.'});
+  readMarker(g,(x,z)=>gridGround(x,z,HEIGHT_CAP),'inGarden',{
+    x:12.75,z:-32.8,yaw:.4,title:'Lower Bowl',subtitle:'NORTHEAST AISLE',ink:'#154930',
+    text:'This aisle climbs beside the seats. Follow the brass rail to look back down on the court.'});
+  for (const [x,z,id] of [[0,.85,30],[13.5,0,31],[-13.5,0,32],[-30,-24,33],[12.75,-34,34]]) {
+    probeDestination(GDN,x,z);
+    spawnCapAt(GDN.x+x,GDN.z+z,gridGround(x,z,HEIGHT_CAP)+.04,id);
+  }
+  for (const [kind,x,z] of [['popcorn',6.5,3.4],['popcorn',-2.5,-5.5],['peanut',11,-6.2]]) {
+    probeDestination(GDN,x,z);
+    spawnFood(kind,GDN.x+x,GDN.z+z,{y:gridGround(x,z)+.05});
+  }
+  arenaBuilt=true;
 }
-function commitGardenModel(){
- if(gardenInstalled||!gardenWaiting)return;
- const tpl=gardenWaiting;
- gardenWaiting=null;gardenInstalled=true;
- // Sample the physical arena BEFORE exposing its corresponding model.
- // A single fixed fallback plane remains in use during any live visit.
- const park = tpl.scene;
- park.scale.setScalar(SCALE);
- park.position.set(GDN.x + T.x, -0.02 * SCALE, GDN.z + T.z);
- park.traverse((o) => {
-   if (o.isMesh) {
-     // interior: receive the arena light, don't cast - the roof
-     // would eat the shadow budget and the sun has no business
-     // in here anyway
-     o.castShadow = false;
-     o.receiveShadow = true;
-     // the screens glow like screens, day or night
-     const mn = (o.material && o.material.name) || '';
-     if (mn === 'Celtics_Jumbotron' || mn === 'celticslogo' || mn === 'celtics') {
-       o.material.emissive = new THREE.Color(0xffffff);
-       if (o.material.map) o.material.emissiveMap = o.material.map;
-       o.material.emissiveIntensity = mn === 'Celtics_Jumbotron' ? 0.55 : 0.3;
-     }
-   }
- });
- gardenScene.add(park);
- sampleHeights(park);
- if(S.debugShot&&S.shotPose==='tdgardenbowl'){
-   S.player.pos.y=gridGround(S.player.pos.x-GDN.x,S.player.pos.z-GDN.z,HEIGHT_CAP);
- }
- const arenaMeshes=[];
- park.traverse(o => {
-   if (o.isMesh) arenaMeshes.push(o);
- });
- registerSweepTarget('garden','TD Garden parquet','realm',
-   [GDN.x-13,0,GDN.z+COURT_C.z],[GDN.x+13,0,GDN.z+COURT_C.z],arenaMeshes);
- registerSweepTarget('garden','TD Garden east backboard','realm',
-   [GDN.x+13,0,GDN.z],[GDN.x+15,0,GDN.z],arenaMeshes);
- registerSweepTarget('garden','TD Garden northeast lower-bowl ramp','realm',
-   [GDN.x+12.75,7.394,GDN.z-32],[GDN.x+12.75,8.198,GDN.z-34],arenaMeshes);
- if(fallbackCourt)fallbackCourt.visible=false;
- // a little life: the crowd that isn't here drops things anyway.
- // Caps ride the burrows machinery, food rides food.js - the
- // trophy cap sits on the centre-court logo, because of course.
- spawnCapAt(GDN.x + 0, GDN.z + 0.85, gridGround(0, 0.85) + 0.04, 30);
- spawnCapAt(GDN.x + 13.5, GDN.z + 0, gridGround(13.5, 0) + 0.04, 31);
- spawnCapAt(GDN.x - 13.5, GDN.z + 0, gridGround(-13.5, 0) + 0.04, 32);
- spawnCapAt(GDN.x - 30, GDN.z - 24, gridGround(-30, -24, HEIGHT_CAP) + 0.04, 33);
- spawnCapAt(GDN.x + 24, GDN.z + 30, gridGround(24, 30, HEIGHT_CAP) + 0.04, 34);
- spawnFood('popcorn', GDN.x + 6.5, GDN.z + 3.4, { y: gridGround(6.5, 3.4) + 0.05 });
- spawnFood('popcorn', GDN.x - 2.5, GDN.z - 5.5, { y: gridGround(-2.5, -5.5) + 0.05 });
- spawnFood('peanut', GDN.x + 11, GDN.z - 6.2, { y: gridGround(11, -6.2) + 0.05 });
 
- S.gardenAssetStatus='ready';
-}
-// Sample a height grid over the bowl off the loaded arena: gives the
-// player a ground to stand on, from the parquet up the seating tiers.
-// Fenway raycasts its grid with three.js - fine at 4.7k tris, hopeless
-// at this model's 159k (a Raycaster pass per column is minutes). So
-// this buckets the model's triangles on a coarse XZ grid once, then
-// answers each column with 2D barycentric tests on its bucket only.
-// Keep all upward-facing layers. A reachable floor takes precedence over
-// overhead geometry; a column with only a higher surface presents a side.
+// The rendered support meshes also supply the layered floor and wall queries.
 function sampleHeights(park) {
-  park.updateMatrixWorld(true);
+  park.updateWorldMatrix(true,true);
   const CELL = 4;
   const bx0 = -16, bx1 = 15, bz0 = -14, bz1 = 13;
   const nbX = bx1 - bx0 + 1, nbZ = bz1 - bz0 + 1;
@@ -368,11 +241,7 @@ function sampleHeights(park) {
 
 // ------------------------------------------------------------------ init
 function enterGarden() {
-  ensureGardenModel();
-  // When an earlier visit completed the download, activate the model
-  // before calculating entrance foot elevation. An initial cold visit
-  // remains on the stable flat procedural fallback floor.
-  if(gardenWaiting)commitGardenModel();
+  buildArenaOnce();
   const P = S.player;
   P.pos.set(GDN.x + HOLE_L.x + 2.2,
     gridGround(HOLE_L.x + 2.2, HOLE_L.z - 1.0), GDN.z + HOLE_L.z - 1.0);
@@ -398,7 +267,6 @@ function exitGarden() {
   P.yaw = -Math.PI / 2; P.pitch = 0; // facing into the market
   P.climbing = null; P.grounded = true;
   P.inGarden = false; P.inBurrow = true;
-  if(gardenWaiting)commitGardenModel();
   if (sfx.dig) sfx.dig();
   toast('back underground. the cheap seats were free after all.', 2.4);
 }
@@ -444,16 +312,17 @@ export function updateGarden(dt) {
 // ------------------------------------------------------------ debug poses
 // which: 'court' | 'bowl' | 'jumbo'
 export function debugEnterGarden(which) {
-  ensureGardenModel({screenshot:true});
+  buildArenaOnce();
   const P = S.player;
   P.inHollow = false; P.inBurrow = false; P.inFenway = false; P.inGarden = true;
   P.climbing = null; P.vel.set(0, 0, 0); P.grounded = true;
   discovered = true;
   if (which === 'bowl') {
-    // Lower bowl, south-west seats. The model may still be loading.
-    P.pos.set(GDN.x - 26, gridGround(-26,-24,HEIGHT_CAP), GDN.z - 24);
-    P.yaw = Math.atan2(-(0 - -26), -(0 - -24));
-    P.pitch = -0.06; // across the court, screen at the frame's top edge
+    // Lower bowl service aisle.
+    const x = -34.2, z = -24;
+    P.pos.set(GDN.x + x, gridGround(x,z,HEIGHT_CAP), GDN.z + z);
+    P.yaw = Math.atan2(x,z);
+    P.pitch = -0.10;
   } else if (which === 'jumbo') {
     // back at the free-throw line, tilted up: the screens are vertical
     // faces - from directly underneath you only get the housing's dark

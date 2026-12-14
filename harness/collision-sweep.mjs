@@ -120,14 +120,6 @@ try {
     ['cityhall','east run','inCityHall'],['esplanade','river run','inEsplanade'],
   ]) {
     await portal(label,flag);
-    if (realm === 'garden') {
-      await page.waitForFunction(() => ['ready','deferred-floor'].includes(window.__scurryQA.state().gardenAssetStatus),
-        null,{timeout:120000});
-      if (await page.evaluate(() => window.__scurryQA.state().gardenAssetStatus === 'deferred-floor')) {
-        await portal('dive back to the burrows','inBurrow');
-        await portal(label,flag);
-      }
-    }
     await sweep(realm);
     if (realm==='garden') {
       await approach('TD Garden lower bowl',-6034.2,5976,Math.PI/2,90,({start,end,maxRise})=>{
@@ -143,6 +135,7 @@ try {
   const incomplete = results.filter(row => !row.completed || row.meshSamples === 0).length;
   writeFileSync(out+'/collision-sweep.json',JSON.stringify({counts,incomplete,results,approaches,arenaGrid,errors},null,2));
   console.log('COLLISION SWEEP '+JSON.stringify({legs:results.length,incomplete,...counts}));
+  assert.equal(results.length,164,'all routes from PR #47 must remain covered');
   assert.deepEqual(errors,[]);
   assert.deepEqual({incomplete,...counts},{incomplete:0,penetration:0,snag:0,fallThrough:0});
 } finally {

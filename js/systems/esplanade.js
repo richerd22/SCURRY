@@ -1,57 +1,10 @@
-// SCURRY - the Esplanade + Hatch Shell. The burrows run north too:
-// one old tunnel climbs the riverbank and lets out in a mulched tree
-// bed on the Charles River Esplanade - the Hatch Shell on its lawn,
-// the path, the granite seawall, and the whole grey-green river
-// sliding past toward the Longfellow Bridge. Cambridge watches from
-// across the water and keeps its opinions over there.
-//
-// The shell is the BPDA / City of Boston 3D model of the Hatch
-// Memorial Shell (tile BOS_H_4, CyberCity 3D LOD 1.5 photogrammetry
-// shell - see assets-library/ATTRIBUTION.md, Hatch Memorial Shell
-// row). Terms are PDDL (City of Boston open data) - clean to ship,
-// attributed. It is a massing model - exterior only, one untextured
-// material, a CLOSED solid (there is no hollow conch to stand in) -
-// so it stands on its granite pad as scenery and the Esplanade
-// around it is composed in code: lawn, oval, gravel path, seawall
-// bank, stepping stones, elms, benches, lamps, backdrop skylines.
-//
-// It lives far off-map at ESP (-3000, 0, -6000), north-west - clear
-// of the Common, the Hollow (1000, 0, 1000), the Burrows (3000, 0,
-// 3000), Fenway (6000, 0, 6000), TD Garden (-6000, 0, 6000) and City
-// Hall (6000, 0, 3000). The anchor was PROBED before committing
-// (harness/espprobe.js): groundHeight() over the whole 640 m grid
-// answers exactly 0 at every one of 1681 points. Due north (0, 0,
-// -6000) was rejected: its grid's east columns (world x > 172) catch
-// the State House terrace term (8.0 * smooth01((x-146)/26) *
-// smooth01((-z-50)/22), which extends infinitely over the x > 172,
-// z < -72 quadrant - the same phantom plateau that moved City Hall.
-// At x = -3000 the entire zone sits west of the term's reach.
-//
-// Heights here are an embankment, deliberately: the land stands at
-// LAND_Y 1.05, the riverbed at 0, the water plane at 0.5. The bed
-// MUST be 0 - player.js surfaceAt() starts from groundHeight(),
-// which answers 0 out here, so any destination floor below 0 is
-// unwalkable (the physics would snap the squirrel back up to 0).
-// With the bed at 0 the wade is honest physics, and the land rides
-// the same raise-to-ground pattern City Hall's podium proved.
-//
-// The river uses the park's own water: the shared S.waterMat
-// (DoubleSide since v0.6.28, daycycle-driven sheen) on the river
-// plane, and the zone registers its water body in S.waterBodiesExtra
-// so daycycle's v0.6.28 submerge read (murk fog + tint) covers the
-// Charles too. Wading the deep part puts a 25 cm squirrel's eye
-// under the plane - that is the read working, not a bug.
-//
-// Reachable like the others: a door in the rat market (NORTH wall,
-// west of the Exchange stall - Fenway owns the east wall, TD Garden
-// the west, City Hall the south), signed RIVERBOUND / THE
-// ESPLANADE, "E - take the river run" -> emergence in the tree bed,
-// "E - dive back to the burrows" returns to the market.
+// Esplanade: Charles River embankment, lawn, elm route and a hand-built Hatch Shell.
 
 import * as THREE from 'three';
 import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
-import { loadModel } from './models.js';
+import { buildHatch } from './civic-craft.js';
+import { probeDestination, readMarker } from './destination-craft.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { TUN, spawnCapAt } from './burrows.js';
@@ -399,8 +352,7 @@ export function buildEsplanade(scene) {
     g.add(b);
   }
 
-  // ---- the shell is scenery with a solid footprint: you stand in
-  // front of it, not in it (the massing is a closed solid anyway)
+  // The raised stage has a solid footprint; approach it from the lawn.
   S.solidBoxes.push({
     minX: ESP.x + SHELL.cx - 17.6, maxX: ESP.x + SHELL.cx + 17.6,
     minZ: ESP.z + SHELL.cz - 13.2, maxZ: ESP.z + SHELL.cz + 13.2,
@@ -537,44 +489,31 @@ export function buildEsplanade(scene) {
   shell(-96, -206, 30, 58, 26, 0);   // one tall tower west (the MIT dome stays implied)
   shell(150, -220, 34, 46, 26, 0);   // one tall tower east
 
-  scene.add(g);
+  probeDestination(ESP);
+  buildHatch(g,SHELL.cx,PAD.y,SHELL.cz);
+  readMarker(g,espGround,'inEsplanade',{x:0,z:2.9,yaw:Math.PI,title:'The Hatch Shell',
+    subtitle:'CONCERT OVAL  /  ESPLANADE',ink:'#563825',
+    text:'The Hatch Shell opened in 1940. Its arch faces the river; the lawn is the audience’s seat.'});
+  readMarker(g,espGround,'inEsplanade',{x:19,z:-34,yaw:0,title:'The Charles',
+    subtitle:'RIVER WALK  /  STONE LANDING',ink:'#264852',
+    text:'The path gap leads to two stepping stones. The outer stone is high enough to keep your paws dry.'});
+  const ct=TREE_SPOTS[3];
+  if (ct) {
+    probeDestination(ESP,ct.lx,ct.lz);
+    spawnCapAt(ESP.x+ct.lx,ESP.z+ct.lz,ct.canopyY-.51,51);
+  }
+  probeDestination(ESP,STONE_B.x,STONE_B.z);
+  spawnCapAt(ESP.x+STONE_B.x,ESP.z+STONE_B.z,STONE_B.y+.04,50);
+  for (const [x,z,id] of [[0,9,52],[-150,-35,53],[64,22,54]]) {
+    probeDestination(ESP,x,z);
+    spawnCapAt(ESP.x+x,ESP.z+z,espGround(x,z)+.04,id);
+  }
+  for (const [kind,x,z] of [['pretzel',33,-27],['peanut',-23,-27],['popcorn',10,-4]]) {
+    probeDestination(ESP,x,z);
+    spawnFood(kind,ESP.x+x,ESP.z+z,{y:espGround(x,z)+.05});
+  }
 
-  // the shell itself: async, best-effort, like every sourced model.
-  // The zone works (lawn, hole, river, signs) even if it never lands.
-  loadModel('assets/models/hatchshell.glb').then((tpl) => {
-    if (!tpl) return;
-    const shellMesh = tpl.scene;
-    // measured massing (raycast + slice probe, this round): the
-    // tall arch face is the model's +z side, the dome terraces down
-    // toward -z. The real shell opens north, to the river - so the
-    // model turns 180 degrees: +z (face) -> -z (river).
-    shellMesh.rotation.y = Math.PI;
-    shellMesh.position.set(ESP.x + SHELL.cx, PAD.y, ESP.z + SHELL.cz);
-    shellMesh.traverse((o) => {
-      if (o.isMesh) {
-        // the source material is an untextured photogrammetry grey;
-        // the real shell is warm stone - one warm tone is the
-        // honest LOD read at lawn distance
-        o.material = new THREE.MeshStandardMaterial({ color: 0xb3a189, roughness: 0.95 });
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
-    scene.add(shellMesh);
-    // a little life, in the established pattern. The trophy cap
-    // sits on the outer stepping stone - wade out, hop up, the
-    // whole river behind you. One more waits in a path elm's
-    // canopy for climbers.
-    spawnCapAt(ESP.x + STONE_B.x, ESP.z + STONE_B.z, STONE_B.y + 0.04, 50);
-    const ct = TREE_SPOTS[3]; // the (48, -28) path elm
-    if (ct) spawnCapAt(ESP.x + ct.lx, ESP.z + ct.lz, ct.canopyY - 0.55 + 0.04, 51);
-    spawnCapAt(ESP.x + 0, ESP.z + 9, PAD.y + 0.04, 52);
-    spawnCapAt(ESP.x - 150, ESP.z - 35, LAND_Y + 0.04, 53);
-    spawnCapAt(ESP.x + 64, ESP.z + 22, LAND_Y + 0.04, 54);
-    spawnFood('pretzel', ESP.x + 33, ESP.z - 27, { y: LAND_Y + 0.05 });
-    spawnFood('peanut', ESP.x - 23, ESP.z - 27, { y: LAND_Y + 0.05 });
-    spawnFood('popcorn', ESP.x + 10, ESP.z - 4, { y: LAND_Y + 0.05 });
-  });
+  scene.add(g);
 
   // the burrow-side door: a dark mouth on the market's NORTH wall,
   // west of the Exchange stall (Fenway owns the east wall, TD
