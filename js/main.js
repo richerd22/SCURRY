@@ -416,7 +416,7 @@ if (qaLocal) {
         relocating: S.relocating, catchGrace: S.catchGrace,
         pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z },
         floor: p.inFenway ? S.realmGround.fenway?.(p.pos.x,p.pos.z) :
-          p.inGarden ? S.realmGround.garden?.(p.pos.x,p.pos.z) :
+          p.inGarden ? S.realmGround.garden?.(p.pos.x,p.pos.z,p.pos.y+.015) :
           p.inCityHall ? S.realmGround.cityhall?.(p.pos.x,p.pos.z) :
           p.inEsplanade ? S.realmGround.esplanade?.(p.pos.x,p.pos.z) :
           p.inHollow || p.inBurrow || p.inMBTA ? 0 : visibleGroundHeight(p.pos.x,p.pos.z),
@@ -1090,7 +1090,7 @@ function updateDiagnostics(dt, rawFrameDt) {
     P.inGarden ? 'garden' : P.inCityHall ? 'cityhall' : P.inEsplanade ? 'esplanade' : 'park';
   const sample = S.realmGround[realm];
   const ground = realm === 'park' ? visibleGroundHeight(pos.x, pos.z) :
-    (sample ? sample(pos.x, pos.z) : 0);
+    (sample ? sample(pos.x, pos.z, pos.y+.015) : 0);
   diagRecorder.record({t:performance.now(),x:pos.x,y:pos.y,z:pos.z,
     ground,grounded:P.grounded,climbing:!!P.climbing,realm,vy:v.y,
     fps:1/Math.max(rawFrameDt,.001)});

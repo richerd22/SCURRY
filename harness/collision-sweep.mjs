@@ -49,12 +49,12 @@ try {
     await page.evaluate(() => window.__scurryCollisionSweep.finish());
   };
 
-  const approach = async (name,x,z,yaw,steps,check) => {
-    await page.evaluate(({x,z,yaw}) => {
+  const approach = async (name,x,z,yaw,steps,check,seedY=0) => {
+    await page.evaluate(({x,z,yaw,seedY}) => {
       const qa=window.__scurryQA;
-      qa.place(x,0,z,yaw);
+      qa.place(x,seedY,z,yaw);
       window.__scurryCollisionSweep.prepareApproach(x,qa.state().floor,z,yaw);
-    },{x,z,yaw});
+    },{x,z,yaw,seedY});
     await page.keyboard.down('w');
     let trace;
     try { trace=await page.evaluate(steps=>window.__scurryCollisionSweep.approach(steps),steps); }
@@ -92,7 +92,7 @@ try {
       await approach('TD Garden lower bowl',-6034.2,5976,Math.PI/2,90,({start,end,maxRise})=>{
         assert.ok(end.x<start.x-.5,'the bowl approach must reach the tier');
         assert.ok(end.x>-6035.1 && maxRise<=1.3,'the bowl must block the stride, not lift the player onto the tier');
-      });
+      },5.46);
     }
     await portal('dive back to the burrows','inBurrow');
   }

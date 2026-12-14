@@ -50,6 +50,7 @@ import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { TUN, spawnCapAt } from './burrows.js';
 import { spawnFood } from './food.js';
+import { layeredGroundHeight } from './collision.js';
 
 // ---------------------------------------------------------------- layout
 export const GDN = new THREE.Vector3(-6000, 0, 6000);
@@ -60,17 +61,6 @@ const T = { x: -165.09 * SCALE, z: 91.26 * SCALE };
 const HOLE_L = { x: 3.2, z: 0 };        // the burrow mouth, just east of the logo
 const COURT_C = { x: 0, z: 0.85 };      // centre court / jumbotron axis
 
-// The GLB groups render meshes by material. Select court and bowl geometry
-// rather than treating upward faces on baskets, screens or the rig as floor.
-const FLOOR_MATS = new Set([
-  'ID601', 'Wood_Floor_Parquet', 'ID4042', 'ID4067', 'ID4145', 'ID4237',
-  'ID4341', 'ID4698', 'ID1051',
-  'ID220', 'ID230', 'celtics', 'ID275', 'ID293', 'ID355', 'ID361', 'ID501',
-  'material_11', 'material_12', 'material_13', 'material_14', 'material_15',
-  'material_16', 'material_17', 'material_18', 'material_19', 'material_20',
-  'material_21', 'material_22', 'material_23', 'material_24', 'material_25',
-  'material_25_2', 'material_25_3', 'material_26', 'material_27', 'material_46',
-]);
 const HEIGHT_CAP = 19;
 
 // the bowl footprint as a 24-gon ellipse (Garden-local), fitted ~2.5 m
@@ -122,8 +112,8 @@ function nearestOnPoly(x, z, poly) {
   return [bx, bz];
 }
 
-function gridGround(lx, lz) {
-  return modelGround(lx, lz);
+function gridGround(lx, lz, ceiling = 1.3) {
+  return modelGround(lx, lz, ceiling);
 }
 
 // ------------------------------------------------------------------ build
@@ -131,7 +121,7 @@ let discovered = false;
 
 export function buildGarden(scene) {
   // Give the controller the destination's true ground BEFORE motion occurs.
-  Object.assign(S.realmGround, { garden: (x, z) => gridGround(x - GDN.x, z - GDN.z) });
+  Object.assign(S.realmGround, { garden: (x, z, ceiling) => gridGround(x - GDN.x, z - GDN.z, ceiling) });
   if (typeof S.player.inGarden !== 'boolean') S.player.inGarden = false;
   const g = new THREE.Group();
   g.position.copy(GDN);
@@ -273,7 +263,7 @@ function commitGardenModel(){
  gardenScene.add(park);
  sampleHeights(park);
  if(S.debugShot&&S.shotPose==='tdgardenbowl'){
-   S.player.pos.y=gridGround(S.player.pos.x-GDN.x,S.player.pos.z-GDN.z);
+   S.player.pos.y=gridGround(S.player.pos.x-GDN.x,S.player.pos.z-GDN.z,HEIGHT_CAP);
  }
  const arenaMeshes=[];
  park.traverse(o => {
@@ -283,6 +273,8 @@ function commitGardenModel(){
    [GDN.x-13,0,GDN.z+COURT_C.z],[GDN.x+13,0,GDN.z+COURT_C.z],arenaMeshes);
  registerSweepTarget('garden','TD Garden east backboard','realm',
    [GDN.x+13,0,GDN.z],[GDN.x+15,0,GDN.z],arenaMeshes);
+ registerSweepTarget('garden','TD Garden northeast lower-bowl ramp','realm',
+   [GDN.x+12.75,7.394,GDN.z-32],[GDN.x+12.75,8.198,GDN.z-34],arenaMeshes);
  if(fallbackCourt)fallbackCourt.visible=false;
  // a little life: the crowd that isn't here drops things anyway.
  // Caps ride the burrows machinery, food rides food.js - the
@@ -290,8 +282,8 @@ function commitGardenModel(){
  spawnCapAt(GDN.x + 0, GDN.z + 0.85, gridGround(0, 0.85) + 0.04, 30);
  spawnCapAt(GDN.x + 13.5, GDN.z + 0, gridGround(13.5, 0) + 0.04, 31);
  spawnCapAt(GDN.x - 13.5, GDN.z + 0, gridGround(-13.5, 0) + 0.04, 32);
- spawnCapAt(GDN.x - 30, GDN.z - 24, gridGround(-30, -24) + 0.04, 33);
- spawnCapAt(GDN.x + 24, GDN.z + 30, gridGround(24, 30) + 0.04, 34);
+ spawnCapAt(GDN.x - 30, GDN.z - 24, gridGround(-30, -24, HEIGHT_CAP) + 0.04, 33);
+ spawnCapAt(GDN.x + 24, GDN.z + 30, gridGround(24, 30, HEIGHT_CAP) + 0.04, 34);
  spawnFood('popcorn', GDN.x + 6.5, GDN.z + 3.4, { y: gridGround(6.5, 3.4) + 0.05 });
  spawnFood('popcorn', GDN.x - 2.5, GDN.z - 5.5, { y: gridGround(-2.5, -5.5) + 0.05 });
  spawnFood('peanut', GDN.x + 11, GDN.z - 6.2, { y: gridGround(11, -6.2) + 0.05 });
@@ -304,7 +296,8 @@ function commitGardenModel(){
 // at this model's 159k (a Raycaster pass per column is minutes). So
 // this buckets the model's triangles on a coarse XZ grid once, then
 // answers each column with 2D barycentric tests on its bucket only.
-// The highest upward-facing floor surface under the cap wins.
+// Keep all upward-facing layers. A reachable floor takes precedence over
+// overhead geometry; a column with only a higher surface presents a side.
 function sampleHeights(park) {
   park.updateMatrixWorld(true);
   const CELL = 4;
@@ -315,8 +308,6 @@ function sampleHeights(park) {
   const _v = new THREE.Vector3();
   park.traverse((o) => {
     if (!o.isMesh) return;
-    const mn = (o.material && o.material.name) || '';
-    if (!FLOOR_MATS.has(mn)) return;
     const geo = o.geometry;
     const pos = geo.attributes.position;
     const idx = geo.index;
@@ -328,7 +319,11 @@ function sampleHeights(park) {
     for (let i = 0; i + 2 < n; i += 3) {
       const a = get(i), b = get(i + 1), c = get(i + 2);
       if (a[1] > HEIGHT_CAP && b[1] > HEIGHT_CAP && c[1] > HEIGHT_CAP) continue; // roof & rig
-      const ti = tris.length / 9;
+      const abx=b[0]-a[0], aby=b[1]-a[1], abz=b[2]-a[2];
+      const acx=c[0]-a[0], acy=c[1]-a[1], acz=c[2]-a[2];
+      const nx=aby*acz-abz*acy, ny=abz*acx-abx*acz, nz=abx*acy-aby*acx;
+      if (ny <= .2*Math.hypot(nx,ny,nz)) continue;
+      const ti = tris.length;
       tris.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
       const mnx = Math.min(a[0], b[0], c[0]), mxx = Math.max(a[0], b[0], c[0]);
       const mnz = Math.min(a[2], b[2], c[2]), mxz = Math.max(a[2], b[2], c[2]);
@@ -343,31 +338,11 @@ function sampleHeights(park) {
     }
   });
   const T = new Float32Array(tris);
-  modelGround = (lx,lz) => {
+  modelGround = (lx,lz,ceiling) => {
       const ix = Math.floor(lx / CELL), iz = Math.floor(lz / CELL);
       if (ix < bx0 || ix > bx1 || iz < bz0 || iz > bz1) return 0;
       const k = (iz - bz0) * nbX + (ix - bx0);
-      const bucket = buckets[k];
-      let y = 0;
-      if (bucket) {
-        for (const ti of bucket) {
-          const o9 = ti * 9;
-          const ax = T[o9], ay = T[o9 + 1], az = T[o9 + 2];
-          const bx = T[o9 + 3], by = T[o9 + 4], bz = T[o9 + 5];
-          const cx = T[o9 + 6], cy = T[o9 + 7], cz = T[o9 + 8];
-          const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-          const abx=bx-ax, aby=by-ay, abz=bz-az, acx=cx-ax, acy=cy-ay, acz=cz-az;
-          const nx=aby*acz-abz*acy, nz=abx*acy-aby*acx;
-          if (-d <= .2*Math.hypot(nx,d,nz)) continue;
-          const w0 = ((bz - cz) * (lx - cx) + (cx - bx) * (lz - cz)) / d;
-          const w1 = ((cz - az) * (lx - cx) + (ax - cx) * (lz - cz)) / d;
-          const w2 = 1 - w0 - w1;
-          if (w0 < -0.001 || w1 < -0.001 || w2 < -0.001) continue;
-          const hy = w0 * ay + w1 * by + w2 * cy;
-          if (hy <= HEIGHT_CAP && hy > y) y = hy;
-        }
-      }
-      return y;
+      return buckets[k] ? layeredGroundHeight(T,buckets[k],lx,lz,ceiling,HEIGHT_CAP) : 0;
   };
 }
 
@@ -456,7 +431,7 @@ export function debugEnterGarden(which) {
   discovered = true;
   if (which === 'bowl') {
     // Lower bowl, south-west seats. The model may still be loading.
-    P.pos.set(GDN.x - 26, gridGround(-26,-24), GDN.z - 24);
+    P.pos.set(GDN.x - 26, gridGround(-26,-24,HEIGHT_CAP), GDN.z - 24);
     P.yaw = Math.atan2(-(0 - -26), -(0 - -24));
     P.pitch = -0.06; // across the court, screen at the frame's top edge
   } else if (which === 'jumbo') {

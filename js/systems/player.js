@@ -254,18 +254,18 @@ const STEP_UP = 1.3;       // preserve the original scramble onto stage steps
 const SNAP_DOWN = 0.25;    // regular lawn, kerbs and low furniture
 const BRANCH_SNAP_DOWN = 0.9; // canopy links can intentionally descend ~0.75m
 
-function baseHeight(x, z) {
+function baseHeight(x, z, ceiling = S.player.pos.y + 0.015) {
   const P = S.player;
   if (P.inHollow || P.inBurrow || P.inMBTA) return 0;
   if (P.inFenway && S.realmGround.fenway) return S.realmGround.fenway(x, z);
-  if (P.inGarden && S.realmGround.garden) return S.realmGround.garden(x, z);
+  if (P.inGarden && S.realmGround.garden) return S.realmGround.garden(x, z, ceiling);
   if (P.inCityHall && S.realmGround.cityhall) return S.realmGround.cityhall(x, z);
   if (P.inEsplanade && S.realmGround.esplanade) return S.realmGround.esplanade(x, z);
   return visibleGroundHeight(x, z);
 }
 
 function surfaceAt(x, z, refY, stepTol = 0.55) {
-  return walkSurface(x, z, refY, stepTol, baseHeight(x, z),
+  return walkSurface(x, z, refY, stepTol, baseHeight(x, z, refY + stepTol),
     S.platforms, S.platformBoxes, S.platformSegments, surfaceIndex);
 }
 
@@ -306,7 +306,7 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
   }
   const wishX = P.pos.x + P.vel.x * dt, wishZ = P.pos.z + P.vel.z * dt;
   if (P.inGarden && S.realmGround.garden) {
-    resolveHeightfieldSide(P.pos,wishX,wishZ,oldY+(wasGrounded ? STEP_UP : 0),S.realmGround.garden);
+    resolveHeightfieldSide(P.pos,wishX,wishZ,oldY+(wasGrounded ? STEP_UP : 0.015),S.realmGround.garden);
   } else {
     P.pos.x = wishX; P.pos.z = wishZ;
   }
@@ -314,7 +314,7 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
 
   // Ground first, then walls: standing ON a bench/roof must not trigger its
   // lower wall collider. Descending uses previous feet Y (a swept landing).
-  let support = surfaceAt(P.pos.x, P.pos.z, oldY, wasGrounded ? STEP_UP : 0.08);
+  let support = surfaceAt(P.pos.x, P.pos.z, oldY, wasGrounded ? STEP_UP : P.inGarden ? 0.015 : 0.08);
   const snapDown = oldY - baseHeight(P.pos.x, P.pos.z) > 2 ? BRANCH_SNAP_DOWN : SNAP_DOWN;
   if (wasGrounded) {
     if (support >= oldY - snapDown && support <= oldY + STEP_UP) {

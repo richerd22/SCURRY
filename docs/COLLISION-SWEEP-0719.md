@@ -16,23 +16,24 @@ The harness opens `?qa=1&diag=1&lowq=1&nolock=1`, starts at each route's endpoin
 | Initial PR | 160 | 0 | 0 | 0 | 0 |
 | After review fixes | 160 | 0 | 0 | 0 | 0 |
 | With east backboard coverage and floor fix | 162 | 0 | 0 | 0 | 0 |
+| With northeast ramp coverage and layered support | 164 | 0 | 0 | 0 | 0 |
 
-The first run used an earlier inventory; it is not a same-inventory baseline. The post-review sweep took 92.28 seconds locally. The gameplay CI worker runs the sweep after gameplay smoke, within its 15-minute job budget.
+The first run used an earlier inventory; it is not a same-inventory baseline. The final sweep took 94.72 seconds locally. The gameplay CI worker runs the sweep after gameplay smoke, within its 15-minute job budget.
 
 The fixes align rail ends and roof, field, arena and riverbank collision with the geometry. The perimeter builder clips rails and their colliders at the State House footprint. The nearby Park Street headhouse and its portal now stand clear of that footprint, and the roof support follows the rendered barrel facets.
 
 ## Coverage
 
-All 162 legs completed with rendered surface samples and no failures. Distances are metres measured along the route.
+All 164 legs completed with rendered surface samples and no failures. Distances are metres measured along the route.
 
 Two additional live-input approaches are tested separately: these routes should stop at a solid surface, not traverse it.
 
 | Approach | Before | After |
 | --- | --- | --- |
-| TD Garden lower bowl, facing west at z=5976 | A heightfield rise above the step limit could snap the player upward | Walked 0.81 m to the tier and stopped at x=−6035.01 with no upward snap |
+| TD Garden lower bowl, facing west at z=5976 | A heightfield rise above the step limit could snap the player upward | Walked 0.84 m to the tier and stopped at x=−6035.04 with no upward snap |
 | Beacon Street → State House west foundation | Walked past the granite face at z=−101 to z=−97.13 | Walked 1.78 m and stopped at z=−101.22, outside the granite |
 
-The original TD Garden tier probe crossed a basket projection, not a tier. At the east backboard, the sampler read y=3.927 m over parquet at y=0.0004 m, and W input stopped after 0.33 m. Restricting support to upward-facing court and bowl geometry lets the squirrel walk under the basket without lifting it or relaxing the step limit. The sweep now verifies the backboard in both directions and checks a real tier separately.
+The original TD Garden tier probe crossed a basket projection, not a tier. At the east backboard, the sampler read y=3.927 m over parquet at y=0.0004 m, and W input stopped after 0.33 m. A material filter fixed that blockage but removed part of the northeast ramp: at x=−5987.25, walking from z=5968 dropped the player from y=7.394 m to y=0. The sampler now keeps upward-facing triangles without filtering by material. It selects support within reach of the player's feet, while a higher surface without a reachable floor beneath still blocks the stride. The sweep verifies the backboard and ramp in both directions and checks a real tier separately.
 
 | Route | Forward (m) | Reverse (m) |
 | --- | ---: | ---: |
@@ -113,6 +114,7 @@ The original TD Garden tier probe crossed a basket projection, not a tier. At th
 | Fenway diamond and outfield | 124.15 | 124.15 |
 | TD Garden parquet | 25.74 | 25.74 |
 | TD Garden east backboard | 1.98 | 1.98 |
+| TD Garden northeast lower-bowl ramp | 1.98 | 1.98 |
 | City Hall Plaza and podium steps | 82.17 | 82.20 |
 | City Hall fountain rim and basin | 17.85 | 17.85 |
 | Esplanade lawn and shell pad | 63.36 | 63.36 |
@@ -120,7 +122,7 @@ The original TD Garden tier probe crossed a basket projection, not a tier. At th
 
 ## Regression checks
 
-- `node --test tests/*.mjs`: 224 passed, 0 failed after the review fixes.
+- `node --test tests/*.mjs`: 225 passed, 0 failed after the review fixes.
 - Initial PR `SCURRY_TEST_MODE=gameplay node harness/browser-smoke.mjs`: desktop gameplay and touch smoke passed in 148.61 seconds. Post-review local runs hit Field Notes waits (Duck Island on the first desktop run, Bandstand on both touch runs) and a desktop screenshot timeout on retry; the full local smoke did not pass after review.
 - Unchanged terrain parity gate, including the post-review retry: 651 samples, 0 below the tolerance, minimum gap −0.00000219 m, maximum gap +0.066152 m.
 - Initial PR `SCURRY_TEST_MODE=visuals node harness/browser-smoke.mjs`: 13 rendered scenes passed in 413.76 seconds, including desktop, mobile and offline TD Garden fallback. Screenshots are browser smoke artifacts, not a physical-device inspection.

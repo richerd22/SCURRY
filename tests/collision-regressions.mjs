@@ -6,7 +6,7 @@ import { test } from 'node:test';
 // Data URL works even in Node releases that assume .js is CommonJS without package.json.
 const src = readFileSync(new URL('../js/systems/collision.js', import.meta.url), 'utf8');
 const collision = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
-const { meshTerrainHeight, walkSurface, resolveHorizontal, resolveHeightfieldSide } = collision;
+const { meshTerrainHeight, walkSurface, resolveHorizontal, resolveHeightfieldSide, layeredGroundHeight } = collision;
 
 test('a heightfield rise above step height blocks entry but permits sliding, steps and downhill travel', () => {
   const heightAt=(x,z)=>x>=0 ? 2.85 : z>=.1 ? .5 : 0;
@@ -19,6 +19,24 @@ test('a heightfield rise above step height blocks entry but permits sliding, ste
   assert.deepEqual(p,{x:.02,y:0,z:.12});
   resolveHeightfieldSide(p,-.01,.12,2.85,heightAt);
   assert.deepEqual(p,{x:-.01,y:0,z:.12});
+});
+
+test('a layered heightfield follows a ramp onto new triangles but ignores overhead faces', () => {
+  const tris = new Float32Array([
+    0,0,0, 0,0,1, 1,0,0,
+    0,3,0, 0,3,1, 1,3,0,
+    1,7.5,0, 1,7.5,1, 2,8,0,
+    2,8,0, 2,8,1, 3,8.5,0,
+  ]);
+  const floor = (x,z,ceiling) => layeredGroundHeight(tris,[0,9,18,27],x,z,ceiling,19);
+  const p = {x:.1,y:0,z:.1};
+  resolveHeightfieldSide(p,.25,.1,1.3,floor);
+  assert.equal(p.x,.25);
+  assert.equal(floor(p.x,p.z,1.3),0);
+  resolveHeightfieldSide(p,1.8,.1,1.3,floor);
+  assert.equal(p.x,.25);
+  assert.equal(floor(1.8,.1,8),7.9);
+  assert.equal(floor(2.2,.1,8.5),8.1);
 });
 
 test('the ground matches the two triangles of the rendered PlaneGeometry', () => {

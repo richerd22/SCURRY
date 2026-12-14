@@ -3,13 +3,33 @@
 const BODY_HEIGHT = 0.25;
 
 export function resolveHeightfieldSide(pos, x, z, ceiling, heightAt) {
-  if (heightAt(x, z) <= ceiling) {
+  if (heightAt(x, z, ceiling) <= ceiling) {
     pos.x = x; pos.z = z;
-  } else if (x !== pos.x && heightAt(x, pos.z) <= ceiling) {
+  } else if (x !== pos.x && heightAt(x, pos.z, ceiling) <= ceiling) {
     pos.x = x;
-  } else if (z !== pos.z && heightAt(pos.x, z) <= ceiling) {
+  } else if (z !== pos.z && heightAt(pos.x, z, ceiling) <= ceiling) {
     pos.z = z;
   }
+}
+
+export function layeredGroundHeight(tris, bucket, x, z, ceiling, heightCap) {
+  let support = -Infinity, side = Infinity;
+  for (const i of bucket) {
+    const ax = tris[i], ay = tris[i + 1], az = tris[i + 2];
+    const bx = tris[i + 3], by = tris[i + 4], bz = tris[i + 5];
+    const cx = tris[i + 6], cy = tris[i + 7], cz = tris[i + 8];
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    const a = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+    const b = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+    const c = 1 - a - b;
+    if (a < -.001 || b < -.001 || c < -.001) continue;
+    const y = a * ay + b * by + c * cy;
+    if (y > heightCap) continue;
+    if (y <= ceiling) support = Math.max(support, y);
+    else side = Math.min(side, y);
+  }
+  if (support !== -Infinity) return support;
+  return side === Infinity ? 0 : side;
 }
 
 export function meshTerrainHeight(grid, x, z, minX, maxX, minZ, maxZ, nx, nz) {
