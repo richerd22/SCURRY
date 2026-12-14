@@ -63,6 +63,9 @@ jobs:
           echo $! > /tmp/scurry-server.pid
           trap 'kill $(cat /tmp/scurry-server.pid) || true' EXIT
           node harness/browser-smoke.mjs
+          if [ "$SCURRY_TEST_MODE" = gameplay ]; then
+            node harness/collision-sweep.mjs
+          fi
       - name: Preserve screenshot and console evidence
         if: always()
         uses: actions/upload-artifact@v4

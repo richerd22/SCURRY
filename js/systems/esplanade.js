@@ -49,6 +49,7 @@
 // "E - dive back to the burrows" returns to the market.
 
 import * as THREE from 'three';
+import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
 import { loadModel } from './models.js';
 import { sfx } from './audio.js';
@@ -83,7 +84,7 @@ function espGround(lx, lz) {
   if (lz < SLOPE.zBot) return BED_Y;
   if (lz < SLOPE.zTop) {
     const s = (lz - SLOPE.zBot) / (SLOPE.zTop - SLOPE.zBot); // 0 at bed, 1 at verge
-    return BED_Y + (LAND_Y - BED_Y) * (s * s * (3 - 2 * s));
+    return BED_Y + (LAND_Y - BED_Y) * s;
   }
   return LAND_Y;
 }
@@ -302,7 +303,7 @@ export function buildEsplanade(scene) {
   const slopeLen = Math.hypot(SLOPE.zTop - SLOPE.zBot, LAND_Y - BED_Y);
   const slope = new THREE.Mesh(new THREE.PlaneGeometry(380, slopeLen),
     new THREE.MeshStandardMaterial({ color: 0x5a564c, roughness: 1 }));
-  slope.rotation.x = -Math.PI / 2 + Math.atan2(LAND_Y - BED_Y, SLOPE.zTop - SLOPE.zBot);
+  slope.rotation.x = -Math.PI / 2 - Math.atan2(LAND_Y - BED_Y, SLOPE.zTop - SLOPE.zBot);
   slope.position.set(0, (LAND_Y + BED_Y) / 2, (SLOPE.zTop + SLOPE.zBot) / 2);
   slope.receiveShadow = true;
   g.add(slope);
@@ -312,6 +313,10 @@ export function buildEsplanade(scene) {
   bed.position.set(0, BED_Y - 0.02, -114);
   bed.receiveShadow = true;
   g.add(bed);
+  registerSweepTarget('esplanade','Esplanade lawn and shell pad','realm',
+    [ESP.x-32,LAND_Y,ESP.z+10],[ESP.x+32,LAND_Y,ESP.z+10],[lawn,pad]);
+  registerSweepTarget('esplanade','Esplanade bank and riverbed','realm',
+    [ESP.x-57,LAND_Y,ESP.z-32],[ESP.x-57,BED_Y,ESP.z-55],[lawn,slope,bed]);
   // riprap: instanced stones scattered on the slope, seeded
   {
     let seed = 4711;

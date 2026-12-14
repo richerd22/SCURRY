@@ -27,6 +27,7 @@
 // not from groundHeight().
 
 import * as THREE from 'three';
+import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
 import { loadModel } from './models.js';
 import { sfx } from './audio.js';
@@ -53,6 +54,7 @@ const FIELD = [
   [88, -36], [104, -8], [100, 20], [76, 26], [30, 33], [-25, 34],
 ];
 const FIELD_C = { x: 22, z: -10 }; // rough centroid, for clamp nudges
+const FIELD_OVERLAY_LIFT = 0.045;
 
 // The Monster (v0.6.23): the wall in left field is climbable now. Surveyed
 // from the GLB (Nov 17): the facade mesh runs x -30.9..5.5, face plane
@@ -131,7 +133,7 @@ function fenGround(lx, lz) {
     const s = t * t * (3 - 2 * t);
     return MONSTER.topY * s;
   }
-  return gridGround(lx, lz);
+  return gridGround(lx, lz) + (insidePoly(lx, lz, FIELD) ? FIELD_OVERLAY_LIFT : 0);
 }
 
 // nearest point on any of the three walkable zones, for the clamp
@@ -410,7 +412,9 @@ export function buildFenway(scene) {
     for (const m of sheets) if (m.parent) m.parent.remove(m);
     scene.add(park);
     sampleHeights(park);
-    buildOverlay(scene, park);
+    const overlay = buildOverlay(scene, park);
+    registerSweepTarget('fenway','Fenway diamond and outfield','realm',
+      [FEN.x+HOME_L.x,0,FEN.z+HOME_L.z],[FEN.x+87,0,FEN.z-19],[overlay]);
     buildNightRig(scene, park);
     // a little life (v0.6.23): the crowd drops things and squirrels find
     // things. Caps ride the burrows machinery (surface realm; out here
@@ -478,7 +482,7 @@ function buildOverlay(scene, park) {
   for (let i = 0; i < pos.count; i++) {
     const lx = pos.getX(i) + (G.minX + G.maxX) / 2;
     const lz = pos.getZ(i) + (G.minZ + G.maxZ) / 2;
-    pos.setY(i, gridGround(lx, lz) + 0.045);
+    pos.setY(i, gridGround(lx, lz) + FIELD_OVERLAY_LIFT);
   }
   geo.computeVertexNormals();
   const mat = new THREE.MeshStandardMaterial({
@@ -489,6 +493,7 @@ function buildOverlay(scene, park) {
   mesh.position.set(FEN.x + (G.minX + G.maxX) / 2, 0, FEN.z + (G.minZ + G.maxZ) / 2);
   mesh.receiveShadow = true;
   scene.add(mesh);
+  return mesh;
 }
 
 // ------------------------------------------------------------------ init

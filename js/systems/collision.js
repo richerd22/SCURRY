@@ -2,6 +2,66 @@
 // Player.position.y is the squirrel's FEET (not its eye height).
 const BODY_HEIGHT = 0.25;
 
+export function layeredGroundHeight(tris, bucket, x, z, ceiling, heightCap) {
+  let support = -Infinity, side = Infinity;
+  for (const i of bucket) {
+    const ax = tris[i], ay = tris[i + 1], az = tris[i + 2];
+    const bx = tris[i + 3], by = tris[i + 4], bz = tris[i + 5];
+    const cx = tris[i + 6], cy = tris[i + 7], cz = tris[i + 8];
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    const a = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+    const b = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+    const c = 1 - a - b;
+    if (a < -.001 || b < -.001 || c < -.001) continue;
+    const y = a * ay + b * by + c * cy;
+    if (y > heightCap) continue;
+    if (y <= ceiling) support = Math.max(support, y);
+    else side = Math.min(side, y);
+  }
+  if (support !== -Infinity) return support;
+  return side === Infinity ? 0 : side;
+}
+
+export function crossesGroundWall(tris, bucket, x, y, z, dx, dy, dz) {
+  for (const i of bucket) {
+    const ax = tris[i], ay = tris[i + 1], az = tris[i + 2];
+    const ux = tris[i + 3] - ax, uy = tris[i + 4] - ay, uz = tris[i + 5] - az;
+    const vx = tris[i + 6] - ax, vy = tris[i + 7] - ay, vz = tris[i + 8] - az;
+    const px = dy*vz-dz*vy, py = dz*vx-dx*vz, pz = dx*vy-dy*vx;
+    const det = ux*px+uy*py+uz*pz;
+    if (Math.abs(det) < 1e-9) continue;
+    const tx = x-ax, ty = y-ay, tz = z-az;
+    const u = (tx*px+ty*py+tz*pz)/det;
+    if (u < -1e-7 || u > 1+1e-7) continue;
+    const qx = ty*uz-tz*uy, qy = tz*ux-tx*uz, qz = tx*uy-ty*ux;
+    const v = (dx*qx+dy*qy+dz*qz)/det;
+    if (v < -1e-7 || u+v > 1+1e-7) continue;
+    const t = (vx*qx+vy*qy+vz*qz)/det;
+    if (t > 1e-7 && t <= 1+1e-7) return true;
+  }
+  return false;
+}
+
+export function resolveLayeredStride(pos, x, z, stepUp, heightAt, crossesWall) {
+  const oldY = pos.y, ceiling = oldY + stepUp;
+  function tryStride(nx, nz) {
+    if (nx === pos.x && nz === pos.z) return;
+    let floor = heightAt(nx, nz, ceiling);
+    if (floor > ceiling) return;
+    const hitsWall = y => crossesWall(pos.x, y, pos.z, nx, nz);
+    const blocked = hitsWall(oldY);
+    if (floor > oldY + BODY_HEIGHT && !blocked) {
+      const lower = heightAt(nx, nz, oldY + BODY_HEIGHT);
+      if (lower <= oldY + BODY_HEIGHT) floor = lower;
+    }
+    if (blocked && (floor <= oldY || hitsWall(floor))) return;
+    pos.x = nx;
+    pos.z = nz;
+    return floor;
+  }
+  return tryStride(x,z) ?? tryStride(x,pos.z) ?? tryStride(pos.x,z) ?? heightAt(pos.x,pos.z,oldY+.015);
+}
+
 export function meshTerrainHeight(grid, x, z, minX, maxX, minZ, maxZ, nx, nz) {
   if (!grid || x < minX || x > maxX || z < minZ || z > maxZ) return null;
   const fx = (x - minX) * nx / (maxX - minX);
@@ -249,7 +309,9 @@ function settleHorizontal(pos, circles, boxes, walls, radius, climbing, sameCell
     for (const w of walls) {
       const dx = w.x1 - w.x0, dz = w.z1 - w.z0;
       const length2 = dx * dx + dz * dz;
-      const t = Math.max(0, Math.min(1, ((pos.x - w.x0) * dx + (pos.z - w.z0) * dz) / (length2 || 1)));
+      const projection = ((pos.x - w.x0) * dx + (pos.z - w.z0) * dz) / (length2 || 1);
+      if ((projection < 0 && w.joinStart) || (projection > 1 && w.joinEnd)) continue;
+      const t = Math.max(0, Math.min(1, projection));
       const top = segmentHeight(w,t,'maxY0','maxY1','maxY');
       if (pos.y + BODY_HEIGHT <= (w.minY ?? -Infinity) ||
           pos.y >= (top ?? Infinity) - .005) continue;
@@ -283,4 +345,3 @@ export function resolveHorizontal(pos, circles, boxes, walls, radius, climbing =
   pos.x=x;pos.z=z;
   return settleHorizontal(pos,circles,boxes,walls,radius,climbing);
 }
-

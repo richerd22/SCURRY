@@ -38,6 +38,20 @@ test('legacy flat-height colliders retain behavior',()=>{
   resolveHorizontal(p,[],[],[{x0:0,z0:0,x1:10,z1:0,r:.055,maxY:1.2}],.22);
   assert.ok(p.z>.26);
 });
+test('a graded join does not project an invisible round wall cap along the lower rail',()=>{
+ const walls=[
+  {x0:0,z0:0,x1:2,z1:0,r:.055,maxY0:1,maxY1:1.2,joinEnd:true},
+  {x0:2,z0:0,x1:4,z1:0,r:.055,maxY0:1.2,maxY1:1.4,joinStart:true},
+ ];
+ for(const index of [null,createObstacleIndex([],[],walls,.22)]){
+  const onRail={x:1.8,y:1.18,z:0};
+  resolveHorizontal(onRail,[],[],walls,.22,null,index);
+  assert.deepEqual(onRail,{x:1.8,y:1.18,z:0});
+  const exposedEnd={x:4.1,y:1,z:.03};
+  resolveHorizontal(exposedEnd,[],[],walls,.22,null,index);
+  assert.ok(exposedEnd.x>4.2);
+ }
+});
 test('indexed and full queries agree across 2000 seeded graded contacts',()=>{
  const si=createSurfaceIndex([],[],[rail]), wi=createObstacleIndex([],[],[wall],.22);
  let seed=8001;const rnd=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);

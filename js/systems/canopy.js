@@ -24,6 +24,7 @@
 import * as THREE from 'three';
 import { S, MAP } from '../state.js';
 import { groundHeight } from '../world/world.js';
+import { registerSweepTarget } from '../world/sweep-targets.js';
 import { barkTex } from '../world/textures.js';
 import { spawnFood } from './food.js';
 import { toast } from '../ui/hud.js';
@@ -188,6 +189,7 @@ function buildBridgeLimb(scene, a, b, yAt, d) {
     tw.castShadow = true;
     scene.add(tw);
   }
+  return mesh;
 }
 
 // One walkable route between trees a and b: stepping boxes + a sagged limb.
@@ -219,7 +221,11 @@ function buildBridge(scene, a, b) {
     });
   }
   // visible limb: one swept organic tube under the stepping boxes (v0.6)
-  buildBridgeLimb(scene, a, b, yAt, d);
+  const mesh = buildBridgeLimb(scene, a, b, yAt, d);
+  const point = t => [a.x + (b.x - a.x) * t, yAt(t), a.z + (b.z - a.z) * t];
+  const margin = Math.min(.5 / d, .2);
+  registerSweepTarget('park', `Link ${a.x.toFixed(2)},${a.z.toFixed(2)} → ${b.x.toFixed(2)},${b.z.toFixed(2)}`,
+    'canopy', point(margin), point(1 - margin), [mesh]);
   return d;
 }
 

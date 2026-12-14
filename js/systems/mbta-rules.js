@@ -9,7 +9,7 @@ export const MBTA_STATIONS = Object.freeze([
   Object.freeze({id:'boylston',name:'BOYLSTON',line:'GREEN LINE',x:0,z:10,
     surfaceX:189,surfaceZ:91}),
   Object.freeze({id:'park',name:'PARK STREET',line:'GREEN / RED',x:76,z:10,
-    surfaceX:165.6,surfaceZ:-85}),
+    surfaceX:165.6,surfaceZ:-79}),
 ]);
 export const MBTA_ROOMS = Object.freeze([
   Object.freeze({id:'green-walk',minX:-104,maxX:103,minZ:-2,maxZ:9}),

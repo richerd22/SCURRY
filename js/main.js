@@ -33,6 +33,7 @@ import { initTouch } from './ui/touch.js';
 import { initParkMap, updateParkMap } from './ui/park-map.js';
 import { initDiscoveries, updateDiscoveries } from './systems/discoveries.js';
 import { createContactRecorder } from './systems/contact-recorder.js';
+import { createCollisionSweep } from './world/qa-collision-sweep.js';
 import { boxSurfaceHeight, walkSurface } from './systems/collision.js';
 import { beginRelocation, completeRelocation, advanceRelocation } from './systems/relocation.js';
 import { createMobileQualityState, advanceMobileQuality } from './systems/mobile-quality.js';
@@ -47,6 +48,7 @@ import {swanRidePose,SWAN_RIDE_SECONDS} from './systems/swan-ride-rules.js';
 const Q = new URLSearchParams(location.search);
 // Diagnostic placement controls must never appear on the public site.
 const qaLocal = Q.has('qa') && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+const sweepLocal = qaLocal && Q.has('diag');
 S.isTouch = (window.matchMedia && matchMedia('(pointer: coarse)').matches)
   || 'ontouchstart' in window || Q.has('touch');
 
@@ -414,7 +416,7 @@ if (qaLocal) {
         relocating: S.relocating, catchGrace: S.catchGrace,
         pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z },
         floor: p.inFenway ? S.realmGround.fenway?.(p.pos.x,p.pos.z) :
-          p.inGarden ? S.realmGround.garden?.(p.pos.x,p.pos.z) :
+          p.inGarden ? S.realmGround.garden?.(p.pos.x,p.pos.z,p.pos.y+.015) :
           p.inCityHall ? S.realmGround.cityhall?.(p.pos.x,p.pos.z) :
           p.inEsplanade ? S.realmGround.esplanade?.(p.pos.x,p.pos.z) :
           p.inHollow || p.inBurrow || p.inMBTA ? 0 : visibleGroundHeight(p.pos.x,p.pos.z),
@@ -1042,6 +1044,17 @@ window.addEventListener('resize', () => {
 // Opt-in field telemetry: ?diag=1. Ordinary play pays no history cost.
 const diagHud = Q.has('diag') ? document.createElement('pre') : null;
 const diagRecorder = diagHud ? createContactRecorder(180) : null;
+if (sweepLocal) {
+  window.__scurryCollisionSweep = createCollisionSweep({
+    player:S.player, scene, place:window.__scurryQA.place,
+    diag:() => diagRecorder.snapshot(),
+    step(dt, observe) {
+      updatePlayer(dt,camera,observe);
+      updateFenway(dt); updateGarden(dt); updateCityHall(dt); updateEsplanade(dt);
+      updateDiagnostics(dt,dt);
+    },
+  });
+}
 if (diagHud) {
   diagHud.id = 'scurry-diag';
   diagHud.style.cssText = 'position:fixed;z-index:9;left:calc(8px + env(safe-area-inset-left));top:calc(95px + env(safe-area-inset-top));margin:0;padding:8px 10px;border:1px solid #ffffff60;border-radius:6px;background:#09100ce8;color:#eaffca;font:11px/1.4 ui-monospace,monospace;pointer-events:none;white-space:pre;max-width:80vw';
@@ -1074,10 +1087,11 @@ function updateDiagnostics(dt, rawFrameDt) {
   diagElapsed = 0;
   const P = S.player, v = P.vel, pos = P.pos;
   const realm = P.inHollow ? 'hollow' : P.inBurrow ? 'burrow' : P.inFenway ? 'fenway' :
-    P.inGarden ? 'garden' : P.inCityHall ? 'cityhall' : P.inEsplanade ? 'esplanade' : 'park';
+    P.inGarden ? 'garden' : P.inCityHall ? 'cityhall' : P.inEsplanade ? 'esplanade' :
+    P.inMBTA ? 'mbta' : 'park';
   const sample = S.realmGround[realm];
   const ground = realm === 'park' ? visibleGroundHeight(pos.x, pos.z) :
-    (sample ? sample(pos.x, pos.z) : 0);
+    (sample ? sample(pos.x, pos.z, pos.y+.015) : 0);
   diagRecorder.record({t:performance.now(),x:pos.x,y:pos.y,z:pos.z,
     ground,grounded:P.grounded,climbing:!!P.climbing,realm,vy:v.y,
     fps:1/Math.max(rawFrameDt,.001)});
@@ -1119,6 +1133,7 @@ let lastIdleRender = -Infinity;
 function loop() {
   requestAnimationFrame(loop);
   const rawFrameDt = clock.getDelta();
+  if (sweepLocal && window.__scurryCollisionSweep.active()) return;
   const dt = Math.min(0.05, rawFrameDt); // cap simulation step, NOT diagnostic FPS
   perfLadder(rawFrameDt);
   if (S.started && !S.paused) {

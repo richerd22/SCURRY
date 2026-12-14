@@ -3,9 +3,10 @@
 
 import * as THREE from 'three';
 import { S, MAP } from '../state.js';
-import { groundHeight, terrainDisc } from './world.js';
+import { groundHeight, terrainDisc, visibleGroundHeight } from './world.js';
+import { registerSweepTarget } from './sweep-targets.js';
 import { ETHER, etherColliders } from './ether-layout.js';
-import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE } from './boston-landmark-layout.js';
+import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE, STATE_HOUSE } from './boston-landmark-layout.js';
 import { toast } from '../ui/hud.js';
 import { SWAN_SEATS } from './swan-passengers.js';
 import { GARDEN_ART } from './garden-art-facts.js';
@@ -64,15 +65,14 @@ const drumMat = new THREE.MeshStandardMaterial({ map: drumTex(), roughness: 0.75
 const arcadeMat = new THREE.MeshStandardMaterial({ map: arcadeTex(), roughness: 0.9 });
 function buildStateHouse(scene) {
   const g = new THREE.Group();
-  const x = 186, z = -92, gy = groundHeight(x, z);
+  const {x,z,halfWidth,halfDepth}=STATE_HOUSE, gy = groundHeight(x, z);
   box(56, 13, 16, brick, 0, 6.5, 0, g);                       // main block
-  box(60, 2, 19, white, 0, 1, 0, g);                          // base trim
+  box(halfWidth*2, 2, 19, white, 0, 1, 0, g);                 // base trim
   // foundation steps (v0.6.20): the terrace plateau falls away west and
   // the block floated up to 5.4 m over the slope at its SW corner. Each
   // 10 m band whose ground dips below the plateau gets a granite plinth
   // from 0.7 m under its lowest sampled ground up into the base trim.
-  // Steps stay inside the trim outline (18 deep vs 19) and the
-  // footprint/solidBox do not move.
+  // Steps and their colliders stay inside the trim outline (18 deep vs 19).
   for (let bx = -30; bx < 30; bx += 10) {
     let mn = Infinity;
     for (let sx = bx; sx <= bx + 10; sx += 1.25)
@@ -81,6 +81,7 @@ function buildStateHouse(scene) {
     if (mn < gy - 0.05) {
       const bot = mn - gy - 0.7, top = 1.0;
       box(10, top - bot, 18, granite, bx + 5, (top + bot) / 2, 0, g);
+      solidBox(x + bx + 5, z, 5, 9, gy + top, gy + bot);
     }
   }
   box(56, 1.9, 0.25, arcadeMat, 0, 1.0, 9.56, g, false);      // ground-floor arcade on the plinth face
@@ -95,7 +96,7 @@ function buildStateHouse(scene) {
     box(15, top, 0.9, granite, 0, top / 2, zf + 0.45, g);
     S.platformBoxes.push({ minX: x - 7.5, maxX: x + 7.5, minZ: z + zf, maxZ: z + zf + 0.9, y: gy + top });
   }
-  box(58, 1.6, 18, white, 0, 13.6, 0, g);                     // cornice
+  const cornice = box(58, 1.6, 18, white, 0, 13.6, 0, g);
   for (const px of [-27.6, 27.6]) box(0.9, 11, 0.3, white, px, 7.2, 8.08, g, false); // corner pilasters
   // balustrade along the front cornice
   box(58, 0.38, 0.3, white, 0, 14.62, 8.2, g, false);
@@ -137,10 +138,12 @@ function buildStateHouse(scene) {
   // (windows live in the facade texture now - they glow at dusk via emissiveMap)
   g.position.set(x, gy, z);
   scene.add(g);
-  solidBox(x, z, 29, 10, gy + 14.4, gy - 1);
+  solidBox(x, z, halfWidth-1, halfDepth, gy + 14.4, gy - 1);
   // The main-block roof is walkable; tower geometry has its own collision.
   S.platformBoxes.push({ minX: x - 27.8, maxX: x + 27.8, minZ: z - 7.8, maxZ: z + 7.8, y: gy + 14.4 });
   S.solids.push({ x, z, r: 5.2, minY: gy + 14.4, maxY: gy + 21.55 });
+  registerSweepTarget('park','State House cornice','roof',
+    [x-26,gy+14.4,z-7],[x+21,gy+14.4,z-7],[cornice]);
   S.stateHouseMat = brick; // daycycle raises the window glow at dusk
 }
 
@@ -259,6 +262,8 @@ function buildBandstand(scene) {
     dome.position.y = 5.33;
     dome.castShadow = true;
     g.add(dome);
+    registerSweepTarget('park','Bandstand dome','roof',
+      [x-4,gy+9.1,z],[x+4,gy+9.1,z],[dome]);
   }
   cyl(0.1, 0.15, 0.9, gold, 0, 9.45, 0, g, 6);
   const finial = new THREE.Mesh(new THREE.SphereGeometry(0.23, 8, 7), gold);
@@ -440,11 +445,26 @@ function roundelTex() {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+function plinthBottom(x, z, hw, hd) {
+  const nx = Math.ceil(hw * 4), nz = Math.ceil(hd * 4);
+  let bottom = Infinity;
+  for (let i = 0; i <= nx; i++) {
+    const sx = x - hw + 2 * hw * i / nx;
+    for (let j = 0; j <= nz; j++) {
+      const sz = z - hd + 2 * hd * j / nz;
+      bottom = Math.min(bottom, groundHeight(sx, sz), visibleGroundHeight(sx, sz));
+    }
+  }
+  return bottom - 0.1;
+}
+
 function buildParkStStation(scene) {
   const g = new THREE.Group();
   const { x,z } = PARK_ST_HEADHOUSE, gy = groundHeight(x,z);
+  const hw = 3.6, hd = 2.6;
+  const bottom = plinthBottom(x, z, hw, hd) - gy, top = 0.5;
   if (S.cityMats) S.cityMats.push(headhouseGlass);
-  box(7.2, 0.5, 5.2, granite, 0, 0.25, 0, g);                       // stone base
+  box(hw * 2, top - bottom, hd * 2, granite, 0, (top + bottom) / 2, 0, g);
   // the stairwell inside the glass (v0.6.28): was a plain dark mass -
   // now a landing + a short flight descending into a dark pit, an iron
   // handrail over the treads, and a warm ceiling light bar (joins
@@ -505,9 +525,10 @@ function buildParkStStation(scene) {
       box(0.07, mh, 0.08, greenMetal, mx, 3.44 + mh / 2, sz, g, false);
   }
   // shallow arched glass roof + iron ribs (arc radius 6.6, half-angle 0.558)
+  const radius=6.6,halfArc=.558,roofSegments=16,roofBase=-2.1;
   const roof = new THREE.Mesh(
-    new THREE.CylinderGeometry(6.6, 6.6, 5.0, 16, 1, true, Math.PI - 0.558, 1.116), headhouseGlass);
-  roof.rotation.x = Math.PI / 2; roof.position.set(0, -2.1, 0);
+    new THREE.CylinderGeometry(radius,radius,5,roofSegments,1,true,Math.PI-halfArc,2*halfArc), headhouseGlass);
+  roof.rotation.x = Math.PI / 2; roof.position.set(0,roofBase,0);
   g.add(roof);
   for (const rz of [-2.4, 0, 2.4]) {
     const rib = new THREE.Mesh(new THREE.TorusGeometry(6.6, 0.05, 6, 24, 1.116), greenMetal);
@@ -550,12 +571,16 @@ function buildParkStStation(scene) {
   box(3.45, 0.05, 0.05, greenMetal, 5.6, 1.16, -2.2, g, false);
   g.position.set(x, gy, z);
   scene.add(g);
-  solidBox(x, z, 3.6, 2.6, gy + 3.65, gy - 0.1);
-  // Approximate the visible barrel roof in seven thin, walkable strips.
-  for (let i = -3; i <= 3; i++) {
-    const rx = i * 0.9, roofY = gy - 2.1 + Math.sqrt(6.6 * 6.6 - rx * rx);
-    S.platformBoxes.push({ minX: x + rx - 0.46, maxX: x + rx + 0.46,
-      minZ: z - 2.3, maxZ: z + 2.3, y: roofY });
+  solidBox(x, z, hw, hd, gy + 3.65, gy + bottom);
+  const roofPoint=i=>{
+    const angle=halfArc*(2*i/roofSegments-1);
+    return [x+radius*Math.sin(angle),gy+roofBase+radius*Math.cos(angle),z+.45];
+  };
+  registerSweepTarget('park','Park Street headhouse','roof',
+    roofPoint(2),roofPoint(roofSegments-2),[roof]);
+  for (let i=0;i<roofSegments;i++) {
+    const [minX,y0]=roofPoint(i),[maxX,y1]=roofPoint(i+1);
+    S.platformBoxes.push({minX,maxX,minZ:z-2.5,maxZ:z+2.5,y0,y1});
   }
 }
 
@@ -696,6 +721,7 @@ function buildBridge(scene) {
   // a correspondingly graded contact wall and jump-only top support.
   const railInstances=new THREE.InstancedMesh(
     new THREE.BoxGeometry(.05,.83,.05),railMat,2*(n+1));
+  const PI=GARDEN_BRIDGE_PIER, railTop=.972;
   const m=new THREE.Object3D();let railIndex=0;
   for(const zSide of [-2.6,2.6]){
     for(const heightAboveDeck of [.5,.92]){
@@ -707,6 +733,16 @@ function buildBridge(scene) {
       const tube=new THREE.Mesh(new THREE.TubeGeometry(
         new THREE.CatmullRomCurve3(points),n*2,.052,6,false),railMat);
       tube.castShadow=true;scene.add(tube);
+      if (heightAboveDeck === .92) {
+        const clearance=PI.width*Math.SQRT2/2+.26;
+        const leftPier=c-PI.offset,rightPier=c+PI.offset;
+        const runs=[[c-h+.08,leftPier-clearance],[leftPier+clearance,rightPier-clearance],
+          [rightPier+clearance,c+h-.08]];
+        for(const [i,[a,d]] of runs.entries()){
+          registerSweepTarget('park',`Garden bridge rail ${zSide} section ${i+1}`,'rail',
+            [a,gardenBridgeHeight(a)+railTop,zSide],[d,gardenBridgeHeight(d)+railTop,zSide],[tube]);
+        }
+      }
     }
     for(let i=0;i<=n;i++){
       const x=c-h+i*(2*h/n);
@@ -717,10 +753,11 @@ function buildBridge(scene) {
       const a=c-h+i*(2*h/n),d=a+2*h/n;
       const y0=gardenBridgeHeight(a),y1=gardenBridgeHeight(d);
       S.walls.push({x0:a,z0:zSide,x1:d,z1:zSide,r:.05,
-        minY:Math.min(y0,y1),maxY:Math.max(y0,y1)+.92,
+        minY:Math.min(y0,y1),maxY:Math.max(y0,y1)+railTop,
+        maxY0:y0+railTop,maxY1:y1+railTop,joinStart:i>0,joinEnd:i<n-1,
         isGardenBridgeRail:true});
       S.platformSegments.push({x0:a,z0:zSide,x1:d,z1:zSide,
-        r:.18,y0:y0+.92,y1:y1+.92,jumpOnly:true});
+        r:.18,y0:y0+railTop,y1:y1+railTop,jumpOnly:true});
     }
   }
   railInstances.count=railIndex;
@@ -760,7 +797,6 @@ function buildBridge(scene) {
   // bed through the deck, rather than tall white poles floating on it.
   // Their visible rectangular corners are backed by full-height indexed
   // squirrel solids; existing bridge rails remain the passage limits.
-  const PI=GARDEN_BRIDGE_PIER;
   for(const offset of [-PI.offset,PI.offset]){
     const x=c+offset,base=gardenBridgeHeight(x),top=base+PI.topAboveDeck;
     for(const zSide of [-PI.z,PI.z]){

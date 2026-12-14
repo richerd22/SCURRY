@@ -22,7 +22,7 @@ from CDN via the import map in `index.html` (pinned: three@0.160.0).
 - [CI](.github/workflows/ci.yml): syntax checks, pure Node physics/input regressions, and static no-build/mobile invariants on every push/PR.
 - [Headless WebGL smoke](.github/workflows/browser-smoke.yml): Chromium/SwiftShader runtime boot, still screenshots, real desktop PLAY/WALK/JUMP/PORTAL round trips, simulated mobile dual-touch controls, optional map/notes checks, and screenshots/console artifacts on pushes to main.
 
-**Current version: v0.7.18.** The existing stash bar is now a clear, soft game goal: fill a **60-snack winter pantry** by burying food. The HUD says exactly where you stand, celebrates 25/50/75% moments, and marks the pantry ready at 60—then lets you keep freely exploring Boston. (v0.7.17: touch players gained a safe-area-aware SOUND button with explicit on/off state.) Existing dog UX, resident courtesy, mobile cold boot, real Garden geography, living schedules, MBTA, humans, wildlife and Swan Boats remain intact. Physical iPhone Safari FPS/thermals remain unverified.
+**Current version: v0.7.19.** Collision verification adds a repeatable browser sweep of canopy links, roofs, rails and the four destinations. (v0.7.18: fill a **60-snack winter pantry** by burying food. The HUD celebrates 25/50/75% and marks the pantry ready at 60, then lets you keep freely exploring Boston.) Physical iPhone Safari FPS/thermals remain unverified.
 
 ## Controls
 

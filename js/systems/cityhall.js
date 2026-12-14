@@ -44,6 +44,7 @@
 // scenery you stand in front of, not a floor.
 
 import * as THREE from 'three';
+import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
 import { loadModel } from './models.js';
 import { sfx } from './audio.js';
@@ -283,6 +284,8 @@ export function buildCityHall(scene) {
   step1.position.set(0, 0.5, -5); step1.castShadow = true; step1.receiveShadow = true; g.add(step1);
   const step2 = new THREE.Mesh(new THREE.BoxGeometry(156, 0.5, 2), granite);
   step2.position.set(0, 0.25, -3); step2.castShadow = true; step2.receiveShadow = true; g.add(step2);
+  registerSweepTarget('cityhall','City Hall Plaza and podium steps','realm',
+    [CH.x-13,0,CH.z+72],[CH.x-13,PODIUM_Y,CH.z-11],[plaza,step2,step1,podiumTop]);
 
   // ---- the fountain: rim ring, wading water, a modest jet
   const rimMat = granite;
@@ -296,6 +299,8 @@ export function buildCityHall(scene) {
   const basin = new THREE.Mesh(new THREE.PlaneGeometry(13.6, 7.6),
     new THREE.MeshStandardMaterial({ color: 0x27333a, roughness: 1 }));
   basin.rotation.x = -Math.PI / 2; basin.position.set(FOUNTAIN.cx, 0.06, FOUNTAIN.cz); g.add(basin);
+  registerSweepTarget('cityhall','City Hall fountain rim and basin','realm',
+    [CH.x+FOUNTAIN.cx,0,CH.z+36],[CH.x+FOUNTAIN.cx,0,CH.z+54],[plaza,rimN,rimS,basin]);
   const water = new THREE.Mesh(new THREE.PlaneGeometry(13.6, 7.6),
     new THREE.MeshStandardMaterial({
       color: 0x2e5f6e, roughness: 0.15, metalness: 0.1,

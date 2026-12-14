@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import {runInNewContext} from 'node:vm';
 const from=(path)=>import('data:text/javascript;base64,'+
  Buffer.from(readFileSync(new URL(path,import.meta.url),'utf8')).toString('base64'));
-const {BREWER_FOUNTAIN,PARK_ST_HEADHOUSE,PARK_ST_ENTRY,BOYLSTON_ENTRY,ARLINGTON_ENTRY}=
+const {BREWER_FOUNTAIN,PARK_ST_HEADHOUSE,PARK_ST_ENTRY,BOYLSTON_ENTRY,ARLINGTON_ENTRY,STATE_HOUSE}=
   await from('../js/world/boston-landmark-layout.js');
 const {MBTA_STATIONS}=await from('../js/systems/mbta-rules.js');
 const {LANDMARKS}=await from('../js/systems/discovery-rules.js');
@@ -27,6 +28,28 @@ test('all three surface station E spots match actual neighborhoods',()=>{
  assert.ok(ARLINGTON_ENTRY.x<-170&&ARLINGTON_ENTRY.z>70);
  assert.ok(Math.abs(PARK_ST_HEADHOUSE.x+PARK_ST_HEADHOUSE.openStairDX-
   PARK_ST_ENTRY.x)<.01,'real open staircase is the actual E trigger');
+});
+test('Park Street headhouse and stair clear the State House foundation',()=>{
+ const south=STATE_HOUSE.z+STATE_HOUSE.halfDepth;
+ assert.ok(PARK_ST_HEADHOUSE.z-2.6>south);
+ assert.ok(PARK_ST_ENTRY.z-2.2>south);
+});
+test('Park Street headhouse plinth reaches downhill terrain without moving its top',()=>{
+ const art=readFileSync(new URL('../js/world/landmarks.js',import.meta.url),'utf8');
+ const groundHeight=(x,z)=>6+(x-PARK_ST_HEADHOUSE.x)*.4+(z-PARK_ST_HEADHOUSE.z)*.1;
+ const visibleGroundHeight=(x,z)=>groundHeight(x,z)-.05;
+ const foundation=art.slice(art.indexOf('function plinthBottom('),art.indexOf('  // the stairwell inside the glass'));
+ let plinth;
+ runInNewContext(foundation+'\n}\nbuildParkStStation();',{
+  THREE:{Group:class{}}, PARK_ST_HEADHOUSE, S:{}, granite:{},
+  groundHeight, visibleGroundHeight,
+  box:(w,h,d,mat,x,y,z)=>{plinth={w,h,d,x,y,z};},
+ });
+ const {x,z}=PARK_ST_HEADHOUSE, gy=groundHeight(x,z);
+ assert.equal(plinth.y+plinth.h/2,.5);
+ assert.equal(plinth.w,7.2);
+ assert.equal(plinth.d,5.2);
+ assert.ok(gy+plinth.y-plinth.h/2<=visibleGroundHeight(x-plinth.w/2,z-plinth.d/2));
 });
 test('Brewer atlas discovery follows the moved physical fountain',()=>{
  const b=LANDMARKS.find(l=>l.id==='fountain');

@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { visibleGroundHeight, inWater } from '../world/world.js';
-import { walkSurface, resolveHorizontal, createSurfaceIndex, createObstacleIndex } from './collision.js';
+import { walkSurface, resolveHorizontal, resolveLayeredStride, createSurfaceIndex, createObstacleIndex } from './collision.js';
+import { crossesGardenWall } from './garden.js';
 import { advanceJumpIntent, resetJumpIntent } from './jump.js';
 import { targetFov, stepFov } from './camera-feel.js';
 import { mayAttachToTrunk, mayTransferToCanopy } from './climb-gate.js';
@@ -254,18 +255,18 @@ const STEP_UP = 1.3;       // preserve the original scramble onto stage steps
 const SNAP_DOWN = 0.25;    // regular lawn, kerbs and low furniture
 const BRANCH_SNAP_DOWN = 0.9; // canopy links can intentionally descend ~0.75m
 
-function baseHeight(x, z) {
+function baseHeight(x, z, ceiling = S.player.pos.y + 0.015) {
   const P = S.player;
   if (P.inHollow || P.inBurrow || P.inMBTA) return 0;
   if (P.inFenway && S.realmGround.fenway) return S.realmGround.fenway(x, z);
-  if (P.inGarden && S.realmGround.garden) return S.realmGround.garden(x, z);
+  if (P.inGarden && S.realmGround.garden) return S.realmGround.garden(x, z, ceiling);
   if (P.inCityHall && S.realmGround.cityhall) return S.realmGround.cityhall(x, z);
   if (P.inEsplanade && S.realmGround.esplanade) return S.realmGround.esplanade(x, z);
   return visibleGroundHeight(x, z);
 }
 
 function surfaceAt(x, z, refY, stepTol = 0.55) {
-  return walkSurface(x, z, refY, stepTol, baseHeight(x, z),
+  return walkSurface(x, z, refY, stepTol, baseHeight(x, z, refY + stepTol),
     S.platforms, S.platformBoxes, S.platformSegments, surfaceIndex);
 }
 
@@ -305,12 +306,18 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
     P.vel.y -= 15.5 * dt;
   }
   const wishX = P.pos.x + P.vel.x * dt, wishZ = P.pos.z + P.vel.z * dt;
-  P.pos.x = wishX; P.pos.z = wishZ;
+  const layered = P.inGarden && S.realmGround.garden;
+  let support;
+  if (layered) {
+    support = resolveLayeredStride(P.pos,wishX,wishZ,wasGrounded ? STEP_UP : .015,layered,crossesGardenWall);
+  } else {
+    P.pos.x = wishX; P.pos.z = wishZ;
+  }
   if (!wasGrounded) P.pos.y += P.vel.y * dt;
 
   // Ground first, then walls: standing ON a bench/roof must not trigger its
   // lower wall collider. Descending uses previous feet Y (a swept landing).
-  let support = surfaceAt(P.pos.x, P.pos.z, oldY, wasGrounded ? STEP_UP : 0.08);
+  if (!layered) support = surfaceAt(P.pos.x, P.pos.z, oldY, wasGrounded ? STEP_UP : 0.08);
   const snapDown = oldY - baseHeight(P.pos.x, P.pos.z) > 2 ? BRANCH_SNAP_DOWN : SNAP_DOWN;
   if (wasGrounded) {
     if (support >= oldY - snapDown && support <= oldY + STEP_UP) {
@@ -324,16 +331,18 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
     if (P.vel.y < -9) sfx.splash();
     P.pos.y = support; P.vel.y = 0; P.grounded = true;
   }
-  collideWalls(P.pos);
-  // A collision push may move the feet OFF the surface they first touched.
-  if (P.grounded) {
-    support = surfaceAt(P.pos.x, P.pos.z, P.pos.y, STEP_UP);
-    if (support >= P.pos.y - snapDown && support <= P.pos.y + STEP_UP) {
-      P.pos.y = support; P.vel.y = 0;
-    } else P.grounded = false;
-  } else {
-    const floor = baseHeight(P.pos.x, P.pos.z);
-    if (P.pos.y < floor) { P.pos.y = floor; P.vel.y = 0; P.grounded = true; }
+  if (!layered) {
+    collideWalls(P.pos);
+    // A collision push may move the feet OFF the surface they first touched.
+    if (P.grounded) {
+      support = surfaceAt(P.pos.x, P.pos.z, P.pos.y, STEP_UP);
+      if (support >= P.pos.y - snapDown && support <= P.pos.y + STEP_UP) {
+        P.pos.y = support; P.vel.y = 0;
+      } else P.grounded = false;
+    } else {
+      const floor = baseHeight(P.pos.x, P.pos.z);
+      if (P.pos.y < floor) { P.pos.y = floor; P.vel.y = 0; P.grounded = true; }
+    }
   }
   // Stop inertial air acceleration into an impassable wall.
   if (!P.grounded) {
@@ -342,7 +351,7 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
   }
 }
 
-export function updatePlayer(dt, camera) {
+export function updatePlayer(dt, camera, observeSubstep) {
   const P = S.player;
   if (P.onSwanBoat) { syncPlayerCamera(camera); animatePaws(dt,camera); return; }
   if (P.biteCooldown > 0) P.biteCooldown -= dt;
@@ -382,7 +391,8 @@ export function updatePlayer(dt, camera) {
       const t = nearestTrunk(P.pos);
       if (t) {
         const toward = ((t.x - P.pos.x) * wx + (t.z - P.pos.z) * wz) / wl;
-        if (mayAttachToTrunk(P, t, toward)) {
+        const side = Math.abs((t.x - P.pos.x) * wz - (t.z - P.pos.z) * wx) / wl;
+        if (side < t.r + RADIUS && mayAttachToTrunk(P, t, toward)) {
           P.climbing = t;
           P.grounded = false; // climbing is not standing on the lawn
           P.climbAngle = Math.atan2(P.pos.x - t.x, P.pos.z - t.z);
@@ -394,7 +404,10 @@ export function updatePlayer(dt, camera) {
     else {
       const steps = Math.max(1, Math.ceil(dt / PHYSICS_DT));
       const subDt = dt / steps;
-      for (let i = 0; i < steps; i++) moveSubstep(subDt, wx, wz, wl, mag, speed);
+      for (let i = 0; i < steps; i++) {
+        moveSubstep(subDt, wx, wz, wl, mag, speed);
+        observeSubstep?.(subDt);
+      }
     }
   }
   if (P.grounded && P.moving) runPhase += dt * (P.sprinting ? 16 : 10);

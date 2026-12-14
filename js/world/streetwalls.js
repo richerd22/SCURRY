@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { S } from '../state.js';
 import { brownstoneFacade, storefrontFacade, tremontFacade } from './textures.js';
 import { makeCharlesSidewalkLayout } from './sidewalk-layout.js';
+import { registerSweepTarget } from './sweep-targets.js';
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -553,7 +554,7 @@ export function buildCharlesStreet(scene, groundHeight) {
     S.solidBoxes.push({ minX: FRONT - DEPTH, maxX: FRONT, minZ: z0, maxZ: z1,
       minY: segBase, maxY: segBase + H });
     S.platformBoxes.push({ minX: FRONT - DEPTH + 0.3, maxX: FRONT - 0.3,
-      minZ: z0 + 0.3, maxZ: z1 - 0.3, y: segBase + H });
+      minZ: z0 + 0.3, maxZ: z1 - 0.3, y: segBase + H + 0.35 });
     parapets.push({ p: [FRONT - DEPTH / 2, segBase + H + 0.18, (z0 + z1) / 2], s: [DEPTH + 0.3, 0.34, z1 - z0 + 0.3] });
     for (let z = z0; z + 6.2 <= z1 + 0.01; z += 6.2) {
       const cz = z + 3.1, v = (R() * 3) | 0;
@@ -579,7 +580,13 @@ export function buildCharlesStreet(scene, groundHeight) {
   }
   shopBodies.forEach((items, i) => { if (items.length) scene.add(instanced(boxGeo(), shopMats[i], items)); });
   scene.add(instanced(boxGeo(), awnMat, awnings));
-  scene.add(instanced(boxGeo(), parapetMat, parapets));
+  const roofs = instanced(boxGeo(), parapetMat, parapets);
+  scene.add(roofs);
+  for (const [i,{p,s}] of parapets.entries()) {
+    registerSweepTarget('park',`Charles Street roof ${i+1}`,'roof',
+      [p[0],p[1]+s[1]/2,p[2]-s[2]/2+.7],
+      [p[0],p[1]+s[1]/2,p[2]+s[2]/2-.7],[roofs]);
+  }
   if (crelLintels.length) scene.add(instanced(boxGeo(), trimMat, crelLintels));
   if (crelSills.length) scene.add(instanced(boxGeo(), trimMat, crelSills));
   if (cpanesDark.length) scene.add(instanced(boxGeo(), glassDarkC, cpanesDark));

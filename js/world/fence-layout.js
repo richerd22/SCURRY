@@ -11,6 +11,28 @@ export const PARK_FENCE_RUNS = Object.freeze([
   [-62,-96,-62,-76], [-62,-56,-62,20], [-62,44,-62,96]
 ]);
 
+export function trimFenceRuns(runs,{minX,maxX,minZ,maxZ}) {
+  return runs.flatMap(run => {
+    const [x0,z0,x1,z1]=run, dx=x1-x0,dz=z1-z0;
+    let enter=0,exit=1;
+    for (const [p,d,lo,hi] of [[x0,dx,minX,maxX],[z0,dz,minZ,maxZ]]) {
+      if (!d) {
+        if (p<lo || p>hi) return [run];
+        continue;
+      }
+      const a=(lo-p)/d,b=(hi-p)/d;
+      enter=Math.max(enter,Math.min(a,b));
+      exit=Math.min(exit,Math.max(a,b));
+      if (enter>=exit) return [run];
+    }
+    const at=t=>[x0+dx*t,z0+dz*t];
+    const visible=[];
+    if (enter>0) visible.push([...at(0),...at(enter)]);
+    if (exit<1) visible.push([...at(exit),...at(1)]);
+    return visible;
+  });
+}
+
 // Sample every panel independently and walk the actual terrain height
 // function at every post and picket, rather than placing a full-length
 // straight fence at one inaccurate midpoint height.
