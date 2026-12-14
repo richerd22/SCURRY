@@ -328,7 +328,12 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
       P.pos.y = oldY + P.vel.y * dt;
     }
   } else if (P.vel.y <= 0 && oldY + 0.015 >= support && P.pos.y <= support) {
-    if (P.vel.y < -9) sfx.splash();
+    if (P.vel.y < -9) {
+      const wet = (support <= 0.06 && inWater(P.pos.x, P.pos.z)) ||
+        S.waterBodiesExtra?.some(([e, y]) => support <= y &&
+          ((P.pos.x - e.x) / e.rx) ** 2 + ((P.pos.z - e.z) / e.rz) ** 2 < 1);
+      sfx.land(wet, -P.vel.y);
+    }
     P.pos.y = support; P.vel.y = 0; P.grounded = true;
   }
   if (!layered) {
@@ -428,7 +433,8 @@ export function syncPlayerCamera(camera) {
     const next = stepFov(camera.fov, targetFov(P), dt);
     if (Math.abs(next - camera.fov) > 0.001) { camera.fov = next; camera.updateProjectionMatrix(); }
   }
-  const bob = P.grounded && P.moving ? Math.sin(runPhase * 2) * 0.02 : 0;
+  const sway = P.grounded && P.moving;
+  const bob = sway ? Math.sin(runPhase * 2) * (S.isTouch ? 0.009 : 0.02) : 0;
   const eye = S.debugShot && Number.isFinite(S.debugEye) ? S.debugEye : EYE;
   camera.position.set(P.pos.x, P.pos.y + eye + bob, P.pos.z);
   // A human-height *inspection camera* should not display squirrel paws
@@ -437,7 +443,7 @@ export function syncPlayerCamera(camera) {
   camera.rotation.order = 'YXZ';
   camera.rotation.y = P.yaw + (P.scramble > 0 ? Math.sin(P.scramble * 40) * 0.03 : 0);
   camera.rotation.x = P.pitch;
-  camera.rotation.z = P.grounded && P.moving ? Math.sin(runPhase) * 0.006 : 0;
+  camera.rotation.z = sway && !S.isTouch ? Math.sin(runPhase) * 0.006 : 0;
 }
 
 function updateClimb(dt, fwd, str, wantsJump) {

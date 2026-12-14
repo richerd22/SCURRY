@@ -133,7 +133,7 @@ function buildLamps(scene) {
     }
     g.position.set(x, gy, z);
     scene.add(g);
-    S.lamps.push({ sprite, bulbMat, light, x, z });
+    S.lamps.push({ sprite, bulbMat, light, cone, x, z });
     S.solids.push({ x, z, r: 0.3, minY: gy - 0.1, maxY: gy + 3.45 });
     lampGroups.push({ g, post });
   }

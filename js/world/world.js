@@ -298,14 +298,32 @@ export function buildWorld(scene) {
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       top: { value: new THREE.Color(0x3a6ea8) }, mid: { value: new THREE.Color(0xf2b879) }, bot: { value: new THREE.Color(0xf7d9a8) },
+      haze: { value: new THREE.Color(0xc2a88e) }, warmHaze: { value: 0.5 },
       sunDir: { value: new THREE.Vector3(0.5, 0.3, 0.2) }, sunTint: { value: new THREE.Color(0xffc98a) }, sunAmt: { value: 1 },
+      moonDir: { value: new THREE.Vector3() }, moonAmt: { value: 0 },
     },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 mid; uniform vec3 bot; uniform vec3 sunDir; uniform vec3 sunTint; uniform float sunAmt; varying vec3 vP;' +
-      'void main(){ vec3 d = normalize(vP); float h = d.y; vec3 c = h > 0.12 ? mix(mid, top, smoothstep(0.12, 0.65, h)) : mix(bot, mid, smoothstep(-0.08, 0.12, h));' +
-      ' float sd = max(dot(d, normalize(sunDir)), 0.0);' +
-      ' c += sunTint * (pow(sd, 600.0) * 1.6 + pow(sd, 18.0) * 0.22) * sunAmt;' +
-      ' gl_FragColor = vec4(c, 1.0); }',
+    fragmentShader: `
+      uniform vec3 top, mid, bot, haze, sunDir, sunTint, moonDir;
+      uniform float sunAmt, warmHaze, moonAmt;
+      varying vec3 vP;
+      void main(){
+        vec3 d = normalize(vP);
+        float h = d.y;
+        vec3 c = mix(mix(bot, mid, smoothstep(-0.17, 0.11, h)), top, smoothstep(0.09, 0.68, h));
+        c = mix(c, haze, (1.0 - smoothstep(0.0, 0.28, abs(h))) * 0.58);
+        if (sunAmt > 0.001) {
+          float sd = max(dot(d, sunDir), 0.0);
+          c += sunTint * (pow(sd, 8.0) * warmHaze * 0.33 + pow(sd, 48.0) * sunAmt * 0.11);
+          c += sunTint * smoothstep(0.99945, 0.99985, sd) * sunAmt * 2.1;
+        }
+        if (moonAmt > 0.001) {
+          float md = max(dot(d, moonDir), 0.0);
+          c += vec3(0.55, 0.67, 0.91) * (pow(md, 90.0) * 0.035 + smoothstep(0.99962, 0.99991, md) * 0.62) * moonAmt;
+        }
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
   });
   const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 16), skyMat);
   sky.userData.isSky = true;

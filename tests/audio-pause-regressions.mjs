@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import {sampleAudioZones} from '../js/systems/audio-zones.js';
 const src=readFileSync(new URL('../js/systems/audio.js',import.meta.url),'utf8');
 test('park ambience has distinct, clock-wrapping quiet profiles',async()=>{
   const m=await import('data:text/javascript;base64,'+Buffer.from(src+'\n// ambience rules instance').toString('base64'));
@@ -80,4 +81,23 @@ test('touch UI exposes a separate accessible sound control and main wires it to 
   assert.match(touch,/muteButton\.textContent = muted \? 'SOUND OFF' : 'SOUND ON'/);
   assert.match(main,/onToggleMute: \(\) =>/);
   assert.match(main,/isMuted,/);
+});
+test('ambience follows shore distance, ear direction, street edges and station portals',()=>{
+  const sample=(x,z,flags={},yaw=0,y=0)=>sampleAudioZones({pos:{x,y,z},yaw,...flags},6,true);
+  const bank=sample(-103,0), around=sample(-103,0,{},Math.PI);
+  assert.ok(bank.water>.8 && bank.waterPan<-.8);
+  assert.ok(around.waterPan>.8);
+  assert.equal(sample(-86,0).water<bank.water,true);
+  assert.equal(sample(-103,0,{},0,45).water,0);
+  assert.ok(sample(-46,0).street>.9);
+  assert.equal(sample(54,0).street,0);
+  assert.ok(sample(165.6,-79).transit>.5);
+  assert.equal(sample(54,0).transit,0);
+  for(const realm of ['inFenway','inGarden','inCityHall','inEsplanade','inBurrow','inHollow']){
+    const z=sample(-103,0,{[realm]:true});
+    assert.equal(z.water+z.street+z.transit,0,realm);
+  }
+  const t=sample(8076,-7990,{inMBTA:true});
+  assert.ok(t.enclosed>.5 && t.transit>.8 && t.wind===0);
+  assert.equal(sample(0,0,{inBurrow:true}).enclosed,1);
 });

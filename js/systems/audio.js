@@ -5,6 +5,9 @@ let ctx = null;
 let master = null;
 let muted = false;
 let gameAudioPaused = false;
+let sampleZones = null;
+let landscape = null;
+let room = null;
 
 function changeContextState(action) {
   if (!ctx || typeof ctx[action] !== 'function') return;
@@ -13,19 +16,23 @@ function changeContextState(action) {
     if (operation && operation.catch) operation.catch(() => {});
   } catch (_) { /* browser audio policy cannot break movement */ }
 }
+function resumeAudio() {
+  if (ctx?.state === 'suspended' || ctx?.state === 'interrupted') changeContextState('resume');
+}
 export function isGameAudioPaused() { return gameAudioPaused; }
 export function setGameAudioPaused(paused) {
   gameAudioPaused = !!paused;
   if (gameAudioPaused) stopAmbience();
   if (!ctx) return;
   if (gameAudioPaused && ctx.state === 'running') changeContextState('suspend');
-  if (!gameAudioPaused && ctx.state === 'suspended') changeContextState('resume');
+  if (!gameAudioPaused) resumeAudio();
   if (!gameAudioPaused && !muted) startAmbience();
 }
 
-export function initAudio() {
+export function initAudio(readZones) {
+  if (readZones) sampleZones = readZones;
   if (ctx) {
-    if (!gameAudioPaused && ctx.state === 'suspended') changeContextState('resume');
+    if (!gameAudioPaused) resumeAudio();
     if (!gameAudioPaused && !muted) startAmbience();
     return;
   }
@@ -34,8 +41,11 @@ export function initAudio() {
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 0.5;
     master.connect(ctx.destination);
-    if (!gameAudioPaused && !muted) startAmbience();
     if (gameAudioPaused) changeContextState('suspend');
+    else {
+      resumeAudio();
+      if (!muted) startAmbience();
+    }
   } catch (e) { ctx = null; }
 }
 
@@ -54,7 +64,7 @@ function env(gainNode, t0, a, peak, d) {
   g.exponentialRampToValueAtTime(0.0001, t0 + a + d);
 }
 
-function tone(freqA, freqB, dur, type, peak, when = 0) {
+function tone(freqA, freqB, dur, type, peak, when = 0, output = room?.filter || master) {
   if (!ctx || muted || gameAudioPaused) return;
   try {
     const t0 = ctx.currentTime + when;
@@ -64,7 +74,7 @@ function tone(freqA, freqB, dur, type, peak, when = 0) {
     o.frequency.setValueAtTime(freqA, t0);
     o.frequency.exponentialRampToValueAtTime(Math.max(freqB, 1), t0 + dur);
     env(g, t0, 0.012, peak || 0.2, dur);
-    o.connect(g); g.connect(master);
+    o.connect(g); g.connect(output);
     o.start(t0); o.stop(t0 + dur + 0.1);
   } catch (e) {}
 }
@@ -81,7 +91,7 @@ function noiseBurst(dur, filterFreq, peak, when = 0, type = 'bandpass') {
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = filterFreq; f.Q.value = 0.9;
     const g = ctx.createGain();
     env(g, t0, 0.01, peak || 0.15, dur);
-    src.connect(f); f.connect(g); g.connect(master);
+    src.connect(f); f.connect(g); g.connect(room?.filter || master);
     src.start(t0);
   } catch (e) {}
 }
@@ -96,6 +106,16 @@ export const sfx = {
   bark() { noiseBurst(0.09, 800, 0.3); tone(300, 160, 0.09, 'square', 0.18); noiseBurst(0.09, 750, 0.28, 0.16); tone(280, 150, 0.09, 'square', 0.16, 0.16); },
   toss() { tone(600, 900, 0.15, 'sine', 0.06); },
   splash() { noiseBurst(0.25, 1200, 0.12, 0, 'lowpass'); },
+  land(wet, speed) {
+    const force = Math.max(0.45, Math.min(1, speed / 13));
+    if (wet) {
+      noiseBurst(0.19, 1700, 0.16 * force);
+      noiseBurst(0.25, 890, 0.15 * force, 0.045, 'lowpass');
+    } else {
+      tone(105, 48, 0.105, 'triangle', 0.15 * force);
+      noiseBurst(0.09, 710, 0.18 * force, 0, 'lowpass');
+    }
+  },
   caught() { tone(800, 200, 0.5, 'triangle', 0.25); },
   screech() {
     // Hawk Dua: harsh descending FM cry - a carrier screamed down from
@@ -116,7 +136,7 @@ export const sfx = {
       mod.connect(modGain); modGain.connect(carrier.frequency);
       const g = ctx.createGain();
       env(g, t0, 0.015, 0.2, dur);
-      carrier.connect(g); g.connect(master);
+      carrier.connect(g); g.connect(room?.filter || master);
       carrier.start(t0); carrier.stop(t0 + dur + 0.1);
       mod.start(t0); mod.stop(t0 + dur + 0.1);
     } catch (e) {}
@@ -129,10 +149,7 @@ export const sfx = {
   caw() { tone(1150, 700, 0.13, 'sawtooth', 0.13); noiseBurst(0.1, 1800, 0.08); tone(1050, 650, 0.11, 'sawtooth', 0.1, 0.16); },
 };
 
-// --- ambience: sparse synthesized soundscape, keyed to the park clock ---
-// This deliberately stays a small, infrequent foreground detail rather than
-// a looping bed. It keeps the Common quiet enough for footsteps, dogs, geese
-// and people to read, while dawn and night feel meaningfully different.
+// --- ambience: a quiet spatial bed with sparse calls keyed to the park clock ---
 export function ambienceProfile(hour) {
   const h = ((Number.isFinite(hour) ? hour : 17.6) % 24 + 24) % 24;
   if (h >= 5.25 && h < 7.25) return 'dawn';
@@ -153,30 +170,120 @@ export function ambienceDelay(profile, random = Math.random) {
   return range[0] + (range[1] - range[0]) * r;
 }
 
-function playAmbience(profile) {
+function playAmbience(profile, out) {
+  const chirp = (a, b, dur, type, peak, when) => tone(a, b, dur, type, peak, when, out);
   if (profile === 'dawn') {
     // A few high, tentative calls before the busy park wakes up.
     const base = 2500 + Math.random() * 850;
-    for (let i = 0; i < 2; i++) tone(base * (1 + i * 0.07), base * (0.92 + i * 0.08), 0.09, 'sine', 0.028, i * 0.18);
+    for (let i = 0; i < 3; i++) chirp(base * (1 + i * 0.07), base * (0.92 + i * 0.08), 0.09, 'sine', 0.033, i * 0.18);
   } else if (profile === 'day') {
     // Daytime song is present but deliberately not constant.
     const base = 2200 + Math.random() * 1400;
     const n = 2 + (Math.random() * 3 | 0);
-    for (let i = 0; i < n; i++) tone(base, base * (0.8 + Math.random() * 0.5), 0.07, 'sine', 0.035, i * 0.11);
+    for (let i = 0; i < n; i++) chirp(base, base * (0.8 + Math.random() * 0.5), 0.07, 'sine', 0.035, i * 0.11);
   } else if (profile === 'golden') {
     // Fewer, lower calls as the daytime flock settles down.
     const base = 1700 + Math.random() * 900;
-    for (let i = 0; i < 2; i++) tone(base * (1 + i * 0.1), base * (0.76 + i * 0.05), 0.11, 'triangle', 0.024, i * 0.2);
+    for (let i = 0; i < 2; i++) chirp(base * (1 + i * 0.1), base * (0.76 + i * 0.05), 0.11, 'triangle', 0.024, i * 0.2);
   } else if (profile === 'evening') {
     // The first crickets arrive under the last small bird calls.
-    tone(3550, 3550, 0.035, 'sine', 0.012);
-    tone(3720, 3720, 0.035, 'sine', 0.012, 0.09);
-    if (Math.random() < 0.45) tone(1850, 1510, 0.1, 'triangle', 0.018, 0.22);
+    chirp(3550, 3550, 0.035, 'sine', 0.012);
+    chirp(3720, 3720, 0.035, 'sine', 0.012, 0.09);
+    if (Math.random() < 0.45) chirp(1850, 1510, 0.1, 'triangle', 0.018, 0.22);
   } else {
     // Night is intentionally the quietest profile: a sparse insect trio,
     // not an exhausting wall of crickets.
     const base = 3950 + Math.random() * 500;
-    for (let i = 0; i < 3; i++) tone(base * (1 + i * 0.025), base, 0.03, 'sine', 0.014, i * 0.075);
+    for (let i = 0; i < 3; i++) chirp(base * (1 + i * 0.025), base, 0.03, 'sine', 0.014, i * 0.075);
+  }
+}
+
+let bedBuffer = null;
+function buildLandscape() {
+  if (!bedBuffer) {
+    bedBuffer = ctx.createBuffer(1, 36000, 12000);
+    const data = bedBuffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) *
+      Math.min(1, i / 120, (data.length - 1 - i) / 120);
+  }
+  const source = ctx.createBufferSource();
+  source.buffer = bedBuffer;
+  source.loop = true;
+  const bus = ctx.createGain();
+  const wildlife = ctx.createStereoPanner?.() || ctx.createGain();
+  wildlife.connect(bus);
+  const bed = (type, hz, spatial) => {
+    const filter = ctx.createBiquadFilter();
+    filter.type = type; filter.frequency.value = hz; filter.Q.value = 0.55;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    const panner = spatial ? ctx.createStereoPanner?.() : null;
+    source.connect(filter); filter.connect(gain);
+    if (panner) { gain.connect(panner); panner.connect(bus); }
+    else gain.connect(bus);
+    return {filter, gain, panner};
+  };
+  const wind = bed('bandpass', 460, false);
+  const water = bed('bandpass', 1260, true);
+  const street = bed('lowpass', 210, true);
+  const train = bed('lowpass', 100, true);
+  const tunnel = bed('bandpass', 145, false);
+  bus.connect(master);
+  source.start();
+  return {source, bus, wildlife, wind, water, street, train, tunnel,
+    nextCall: ctx.currentTime, trainStart: -16, nextTrain: ctx.currentTime + 2};
+}
+
+function updateRoom(k, lowQ, t) {
+  if (!room && k > 0) {
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass'; filter.frequency.value = 16000;
+    const delay = ctx.createDelay(0.25);
+    delay.delayTime.value = 0.094;
+    const echo = ctx.createGain();
+    echo.gain.value = 0;
+    filter.connect(master);
+    filter.connect(delay); delay.connect(echo); echo.connect(master);
+    room = {filter, echo};
+  }
+  if (!room) return;
+  room.filter.frequency.setTargetAtTime(16000 * 0.12 ** k, t, 0.11);
+  room.echo.gain.setTargetAtTime((lowQ ? 0.12 : 0.21) * k, t, 0.11);
+}
+
+function mixLandscape(zones) {
+  if (!landscape) landscape = buildLandscape();
+  const mix = landscape;
+  const t = ctx.currentTime;
+  const profile = ambienceProfile(zones.hour);
+  const daylight = profile === 'night' ? 0.52 : profile === 'evening' ? 0.72 : 1;
+  const set = (layer, gain, pan = 0) => {
+    layer.gain.gain.setTargetAtTime(gain, t, 0.21);
+    layer.panner?.pan.setTargetAtTime(pan * 0.72, t, 0.16);
+  };
+  const gust = 0.64 + 0.36 * Math.sin(t * 0.41) * Math.sin(t * 0.19 + 1);
+  const ripple = 0.63 + 0.37 * Math.sin(t * 2.1) * Math.sin(t * 0.71 + 0.6);
+  set(mix.wind, zones.wind * gust * daylight * 0.30);
+  set(mix.water, zones.water * ripple * 0.25, zones.waterPan);
+  set(mix.street, zones.street * (0.65 + 0.35 * Math.sin(t * 0.51 + 2)) * daylight * 0.36, zones.streetPan);
+  set(mix.tunnel, zones.enclosed * gust * 0.25);
+
+  if (zones.transit > 0 && t >= mix.nextTrain) {
+    mix.trainStart = t;
+    mix.nextTrain = t + 13 + Math.random() * 9;
+  }
+  const pass = Math.max(0, Math.sin(Math.PI * Math.min(1, (t - mix.trainStart) / 7)));
+  const wheels = 0.82 + 0.18 * Math.sin(t * 8.9);
+  set(mix.train, zones.transit * (0.03 + pass * wheels * 0.60), zones.transitPan);
+  mix.train.filter.frequency.setTargetAtTime((zones.undergroundT ? 155 : 90) + pass * 85, t, 0.16);
+  updateRoom(zones.enclosed, zones.lowQ, t);
+
+  if (t >= mix.nextCall) {
+    mix.nextCall = t + ambienceDelay(profile) / 1000;
+    if (zones.enclosed < 0.5) {
+      mix.wildlife.pan?.setValueAtTime((Math.random() - 0.5) * 1.3, t);
+      playAmbience(profile, mix.wildlife);
+    }
   }
 }
 
@@ -186,24 +293,31 @@ function stopAmbience() {
     clearTimeout(ambienceTimer);
     ambienceTimer = null;
   }
+  if (landscape) {
+    landscape.source.stop();
+    landscape.bus.disconnect();
+    landscape = null;
+  }
 }
 function startAmbience() {
   if (ambienceTimer !== null || !ctx || muted || gameAudioPaused) return;
   const tick = () => {
     ambienceTimer = null;
-    let profile = 'golden';
+    let delay = 250;
     if (ctx && !muted && !gameAudioPaused) {
       try {
-        const hour = window.__scurryHour ? window.__scurryHour() : 17.6;
-        profile = ambienceProfile(hour);
-        playAmbience(profile);
+        if (ctx.state === 'running' && sampleZones) {
+          const zones = sampleZones();
+          mixLandscape(zones);
+          if (zones.lowQ) delay = 350;
+        }
       } catch (e) {}
     }
     // Never leave a recurring timer armed behind a pause/mute. Scheduling is
     // intentionally outside the synthesis try block: one failed oscillator
     // must not silence the rest of the session.
     if (ctx && !muted && !gameAudioPaused)
-      ambienceTimer = setTimeout(tick, ambienceDelay(profile));
+      ambienceTimer = setTimeout(tick, delay);
   };
   ambienceTimer = setTimeout(tick, 1500);
 }

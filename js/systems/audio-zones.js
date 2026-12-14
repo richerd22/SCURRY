@@ -1,0 +1,62 @@
+import { MAP } from '../state.js';
+import { lagoonWaterClearance } from '../world/garden-lagoon-layout.js';
+import { MBTA_ORIGIN, MBTA_STATIONS } from './mbta-rules.js';
+
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const fade = (distance, radius) => {
+  const t = clamp(1 - distance / radius, 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const pan = (p, dx, dz) =>
+  (Math.cos(p.yaw) * dx - Math.sin(p.yaw) * dz) / Math.max(8, Math.hypot(dx, dz));
+
+export function sampleAudioZones(p, hour, lowQ) {
+  const result = { hour, lowQ, wind: 0.7, water: 0, street: 0, transit: 0,
+    waterPan: 0, streetPan: 0, transitPan: 0, enclosed: 0, undergroundT: !!p.inMBTA };
+  if (!p.pos) return result;
+  const {x, y, z} = p.pos;
+  if (p.inMBTA) {
+    result.wind = 0;
+    result.enclosed = 0.78;
+    result.transit = 0.92;
+    result.transitPan = pan(p, 0, MBTA_ORIGIN.z - 6 - z);
+    return result;
+  }
+  if (p.inBurrow || p.inHollow) {
+    result.wind = 0;
+    result.enclosed = p.inBurrow ? 1 : 0.72;
+    return result;
+  }
+  if (p.inFenway || p.inGarden || p.inCityHall || p.inEsplanade) return result;
+
+  const lagoon = MAP.lagoon;
+  if (Math.abs(x - lagoon.x) < lagoon.rx + 39 && Math.abs(z - lagoon.z) < lagoon.rz + 39) {
+    const shore = lagoonWaterClearance(x, z);
+    result.water = fade(Math.hypot(Math.max(0, -shore), Math.max(0, y - 1)), 32);
+    const along = clamp(z, lagoon.z - lagoon.rz * 0.8, lagoon.z + lagoon.rz * 0.8);
+    result.waterPan = pan(p, lagoon.x - x, along - z) * fade(Math.max(0, shore), 13);
+  }
+  const park = x < MAP.charlesMinX ? MAP.garden : MAP.common;
+  const dx = clamp(x, park.minX, park.maxX) - x;
+  const dz = clamp(z, park.minZ, park.maxZ) - z;
+  let roadX = dx, roadZ = dz;
+  if (!dx && !dz) {
+    roadX = x - park.minX < park.maxX - x ? park.minX - x : park.maxX - x;
+    roadZ = z - park.minZ < park.maxZ - z ? park.minZ - z : park.maxZ - z;
+    if (Math.abs(roadX) < Math.abs(roadZ)) roadZ = 0;
+    else roadX = 0;
+  }
+  result.street = fade(Math.hypot(roadX, roadZ), 42);
+  result.streetPan = pan(p, roadX, roadZ);
+  result.wind = 0.48 + Math.min(0.44, Math.max(0, y) * 0.09);
+
+  for (const s of MBTA_STATIONS) {
+    const sx = s.surfaceX - x, sz = s.surfaceZ - z;
+    const amount = fade(Math.hypot(sx, sz, y), 40) * 0.64;
+    if (amount > result.transit) {
+      result.transit = amount;
+      result.transitPan = pan(p, sx, sz);
+    }
+  }
+  return result;
+}

@@ -8,27 +8,9 @@ import * as THREE from 'three';
 import { S, MAP } from '../state.js';
 import { swanPedalPose } from '../world/swan-passengers.js';
 import { lagoonContains } from '../world/garden-lagoon-layout.js';
+import { dayGrade } from './daycycle-grade.js';
 
 const DAY_LENGTH = 780; // seconds per full day (13 min) - a long golden evening
-
-const KEYS = [
-  // hour, sunColor, sunI, sky top/mid/bot, fogColor, amb, lamp 0..1, fogNear, fogFar
-  // grade pass (v0.3): amb is lifted at dawn/golden/dusk/night so the ground
-  // stays readable at squirrel height; midday sun is trimmed a touch so the
-  // exposure lift elsewhere does not blow the highlights out.
-  // v0.6.28: golden keys' amb lifted a step further (1.12->1.24, 1.02->1.10) -
-  // the sky read amber but the lawn stayed murk in the 17:00-18:30 checks.
-  [0.0,  0x8fa8d8, 0.25, 0x0a1428, 0x1a2440, 0x232030, 0x141a2c, 0.3, 1,    26, 230],
-  [5.0,  0x8fa8d8, 0.25, 0x0a1428, 0x1c2440, 0x2a2438, 0x161c30, 0.3, 1,    26, 230],
-  [6.5,  0xffb37a, 0.9,  0x3a5a8c, 0xe8906a, 0xf7cf9a, 0x8a7a72, 0.62, 0.25,  55, 380],
-  [9.0,  0xfff2d8, 1.55, 0x3a6ea8, 0x9fc4e8, 0xd8ecf7, 0xaec6d8, 0.75, 0,   95, 560],
-  [16.0, 0xffeec9, 1.48, 0x3a6ea8, 0xa8c8e8, 0xe4eef2, 0xb2c4d2, 0.78, 0,   90, 540],
-  [17.6, 0xffc98a, 1.5,  0x38649e, 0xf2b879, 0xf7d9a8, 0xc2a88e, 1.24, 0,   70, 440],
-  [18.7, 0xff9a56, 1.3,  0x2c4a78, 0xe87f52, 0xf2b879, 0xa88472, 1.10, 0.55, 48, 320],
-  [19.6, 0x7a86c8, 0.5,  0x141f42, 0x4a4470, 0x8a5a68, 0x4a4054, 0.68, 1,   32, 250],
-  [21.0, 0x8fa8d8, 0.25, 0x0a1428, 0x1a2440, 0x232030, 0x141a2c, 0.3, 1,   26, 230],
-  [24.0, 0x8fa8d8, 0.25, 0x0a1428, 0x1a2440, 0x232030, 0x141a2c, 0.3, 1,   26, 230],
-];
 
 const cA = new THREE.Color(), cB = new THREE.Color();
 function lerpKeyColor(out, a, b, t, idx) {
@@ -49,9 +31,12 @@ const WATER_BODIES = [[MAP.lagoon, 0.02], [MAP.frogPond, 0.06]];
 const SUBMERGE_FOG = new THREE.Color(0x14424e);
 let submergeK = 0;
 let waterTintEl = null;
-const grassBounce = new THREE.Color(0x66744c);
 const envGrass = new THREE.Color(0x4d7c3a);
 const lampWarm = new THREE.Color(0xff9a4d);
+const white = new THREE.Color(0xffffff);
+const moonDir = new THREE.Vector3(-0.27, 0.73, -0.63).normalize();
+const skySunDir = new THREE.Vector3();
+const grade = {};
 
 export function initDaycycle(scene) {
   sun = new THREE.DirectionalLight(0xffc98a, 1.3);
@@ -96,7 +81,7 @@ export function initDaycycle(scene) {
 }
 
 function rebakeEnv(bucket, a, b, t, sunDirV) {
-  if (!pmrem || S.lowQ || bucket === lastEnvBucket) return;
+  if (!pmrem || bucket === lastEnvBucket) return;
   lastEnvBucket = bucket;
   lerpKeyColor(envSkyMat.uniforms.top.value, a, b, t, 3);
   envSkyMat.uniforms.top.value.multiplyScalar(1.1);
@@ -115,7 +100,7 @@ function rebakeEnv(bucket, a, b, t, sunDirV) {
       .multiplyScalar(0.75 + lerpKeyNum(a, b, t, 2) * 0.4);
   }
   lerpKeyColor(envSun.material.color, a, b, t, 1);
-  envSun.material.color.multiplyScalar(2.2);
+  envSun.material.color.multiplyScalar(0.6 + 1.6 * grade.day);
   envSun.position.copy(sunDirV).multiplyScalar(82);
   const rt = pmrem.fromScene(envScene, 0.035);
   if (envRT) envRT.dispose();
@@ -132,23 +117,11 @@ export function setShadowSize(px) {
   sun.shadow.mapSize.set(px, px);
   if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
 }
-export function updateDaycycle(dt) {
-  S.timeHours = (S.timeHours + dt * 24 / DAY_LENGTH) % 24;
-  const h = S.timeHours;
-  window.__scurryHour = () => S.timeHours;
-
-  let a = KEYS[0], b = KEYS[KEYS.length - 1], seg = 0;
-  for (let i = 0; i < KEYS.length - 1; i++) {
-    if (h >= KEYS[i][0] && h <= KEYS[i + 1][0]) { a = KEYS[i]; b = KEYS[i + 1]; seg = i; break; }
-  }
-  const t = (h - a[0]) / Math.max(0.001, b[0] - a[0]);
-
-  // sun path: rises east (+X), sets west; at night it's the moon, high and dim
-  const dayFrac = ((h - 6) / 12 + 1) % 1;
-  const ang = dayFrac * Math.PI;
-  const isNight = h < 5.5 || h > 19.8;
-  if (!isNight) sunDirV.set(Math.cos(ang), Math.max(0.25, Math.sin(ang)), 0.42).normalize();
-  else sunDirV.set(-0.45, 0.85, -0.3).normalize();
+export function updateDaycycle(dt, reducedFx) {
+  if (!S.debugShot) S.timeHours = (S.timeHours + dt * 24 / DAY_LENGTH) % 24;
+  const {a, b, t, segment, day, sunX, sunY, sunZ, sunDisc, warmHaze, stars} = dayGrade(S.timeHours, grade);
+  skySunDir.set(sunX, sunY, sunZ).normalize();
+  sunDirV.set(sunX, Math.max(0.13, sunY), sunZ).normalize().lerp(moonDir, 1 - day).normalize();
 
   // the shadow camera rides with the squirrel (snapped to a 4m grid)
   const P = S.player && S.player.pos;
@@ -159,24 +132,25 @@ export function updateDaycycle(dt) {
   sun.intensity = lerpKeyNum(a, b, t, 2);
   hemi.intensity = lerpKeyNum(a, b, t, 7);
   lerpKeyColor(hemi.color, a, b, t, 3);
-  // grade: blend the hemisphere sky colour halfway toward the horizon (mid)
-  // colour - at golden hour the ambient stops being deep blue and turns
-  // amber, which is what lifts the ground out of the murk; at midday the
-  // horizon is pale blue so the blend is near-neutral there.
   lerpKeyColor(hemiMid, a, b, t, 4);
-  hemi.color.lerp(hemiMid, 0.5);
-  // ground bounce follows the sun tint instead of a fixed grey-green
-  hemi.groundColor.copy(grassBounce).lerp(sun.color, 0.3);
+  hemi.color.lerp(hemiMid, 0.52).lerp(white, 0.12 + 0.12 * day);
+  lerpKeyColor(hemi.groundColor, a, b, t, 11);
+  if (S.renderer) S.renderer.toneMappingExposure = lerpKeyNum(a, b, t, 12);
 
   if (S.skyMat) {
-    lerpKeyColor(S.skyMat.uniforms.top.value, a, b, t, 3);
-    lerpKeyColor(S.skyMat.uniforms.mid.value, a, b, t, 4);
-    lerpKeyColor(S.skyMat.uniforms.bot.value, a, b, t, 5);
-    S.skyMat.uniforms.sunDir.value.copy(sunDirV);
-    lerpKeyColor(S.skyMat.uniforms.sunTint.value, a, b, t, 1);
-    S.skyMat.uniforms.sunAmt.value = isNight ? 0.35 : 1.0;
+    const u = S.skyMat.uniforms;
+    lerpKeyColor(u.top.value, a, b, t, 3);
+    lerpKeyColor(u.mid.value, a, b, t, 4);
+    lerpKeyColor(u.bot.value, a, b, t, 5);
+    lerpKeyColor(u.haze.value, a, b, t, 6);
+    lerpKeyColor(u.sunTint.value, a, b, t, 1);
+    u.sunDir.value.copy(skySunDir);
+    u.moonDir.value.copy(moonDir);
+    u.sunAmt.value = sunDisc;
+    u.warmHaze.value = warmHaze;
+    u.moonAmt.value = stars;
   }
-  rebakeEnv(seg, a, b, t, sunDirV);
+  if (!reducedFx) rebakeEnv(segment, a, b, t, sunDirV);
 
   if (S.scene && S.scene.fog) {
     lerpKeyColor(S.scene.fog.color, a, b, t, 6);
@@ -203,19 +177,20 @@ export function updateDaycycle(dt) {
     S.tuftMat.emissiveIntensity = 0.3;
   }
   for (const L of S.lamps) {
-    L.sprite.material.opacity = lamp * 0.85;
-    L.bulbMat.emissiveIntensity = lamp * 2.2;
-    if (L.light) L.light.intensity = lamp * 16;
+    L.sprite.visible = lamp > .003;
+    L.sprite.material.opacity = lamp * 0.73;
+    L.bulbMat.emissiveIntensity = lamp * 2.6;
+    if (L.light) L.light.intensity = lamp * 19;
+    if (L.cone) L.cone.visible = !reducedFx && lamp > .003;
   }
-  if (S.lampConeMat) S.lampConeMat.uniforms.uOpacity.value = lamp * 0.42;
-  if (S.starMat) S.starMat.opacity = isNight ? 0.9 : Math.max(0, lamp - 0.55) * 1.4;
+  if (S.lampConeMat) S.lampConeMat.uniforms.uOpacity.value = lamp * (0.21 + 0.16 * (1 - day));
+  if (S.starMat) S.starMat.opacity = stars * 0.88;
   if (S.cityMats) for (const m of S.cityMats) m.emissiveIntensity = 0.05 + lamp * 1.25;
   if (S.stateHouseMat) S.stateHouseMat.emissiveIntensity = lamp * 1.5;
   // clouds: tint with the sky, darken at night, drift
   if (S.cloudMat && S.skyMat) {
-    S.cloudMat.color.copy(S.skyMat.uniforms.mid.value).lerp(new THREE.Color(0xffffff), 0.45);
-    if (isNight) S.cloudMat.color.multiplyScalar(0.32);
-    S.cloudMat.opacity = isNight ? 0.3 : 0.5;
+    S.cloudMat.color.copy(hemiMid).lerp(white, 0.06 + 0.57 * day);
+    S.cloudMat.opacity = 0.2 + 0.32 * day;
   }
   if (S.clouds) for (const c of S.clouds) {
     c.sp.position.x += c.speed * dt;
