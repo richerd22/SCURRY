@@ -123,6 +123,12 @@ The original TD Garden tier probe crossed a basket projection, not a tier. At th
 | Esplanade lawn and shell pad | 63.36 | 63.36 |
 | Esplanade bank and riverbed | 22.77 | 22.77 |
 
+## Browser QA
+
+Passed in browser playtesting: the State House foundation approach; the Park Street headhouse plinth and roof, MBTA entry, and underground diagnostics HUD; canopy traversal and the Garden bridge rail; and all four destinations (Fenway, TD Garden, City Hall Plaza, and Esplanade). The TD Garden checks covered both backboards and basket bases, the bowl walls, and the northeast ramp.
+
+Subway exit was not verified in this playtest.
+
 ## Regression checks
 
 - `node --test tests/*.mjs`: 226 passed, 0 failed after the review fixes.
