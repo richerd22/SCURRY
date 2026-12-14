@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {sampleAudioZones} from '../js/systems/audio-zones.js';
+import {MAP} from '../js/state.js';
 const src=readFileSync(new URL('../js/systems/audio.js',import.meta.url),'utf8');
 test('park ambience has distinct, clock-wrapping quiet profiles',async()=>{
   const m=await import('data:text/javascript;base64,'+Buffer.from(src+'\n// ambience rules instance').toString('base64'));
@@ -100,4 +101,21 @@ test('ambience follows shore distance, ear direction, street edges and station p
   const t=sample(8076,-7990,{inMBTA:true});
   assert.ok(t.enclosed>.5 && t.transit>.8 && t.wind===0);
   assert.equal(sample(0,0,{inBurrow:true}).enclosed,1);
+});
+test('Charles Street gain and pan stay continuous across both curbs and the center at both ends',()=>{
+  const at=(x,z=0,yaw=0)=>sampleAudioZones({pos:{x,y:0,z},yaw},12,false);
+  const center=(MAP.charlesMinX+MAP.charlesMaxX)/2;
+  for(const z of [MAP.minZ, MAP.garden.minZ-3, 0, MAP.garden.maxZ+3, MAP.maxZ]){
+    for(const x of [MAP.charlesMinX,center,MAP.charlesMaxX]){
+      for(const yaw of [0,Math.PI/2]){
+        const west=at(x-.001,z,yaw), east=at(x+.001,z,yaw);
+        assert.ok(west.street>.85 && east.street>.85);
+        assert.ok(Math.abs(west.street-east.street)<.001,`gain jump at ${x}, ${z}`);
+        assert.ok(Math.abs(west.streetPan-east.streetPan)<.001,`pan jump at ${x}, ${z}`);
+      }
+    }
+  }
+  assert.ok(at(MAP.charlesMinX).streetPan>.9,'traffic is east at the west curb');
+  assert.equal(at(center).streetPan,0);
+  assert.ok(at(-46).streetPan<0,'traffic is west on the eastern half of the road');
 });

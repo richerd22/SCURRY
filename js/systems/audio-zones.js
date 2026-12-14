@@ -2,6 +2,18 @@ import { MAP } from '../state.js';
 import { lagoonWaterClearance } from '../world/garden-lagoon-layout.js';
 import { MBTA_ORIGIN, MBTA_STATIONS } from './mbta-rules.js';
 
+const charlesCenter = (MAP.charlesMinX + MAP.charlesMaxX) / 2;
+const {garden, common} = MAP;
+const streetSegments = [
+  [charlesCenter, MAP.minZ, charlesCenter, MAP.maxZ],
+  [garden.minX, garden.minZ, garden.minX, garden.maxZ],
+  [garden.minX, garden.minZ, garden.maxX, garden.minZ],
+  [garden.minX, garden.maxZ, garden.maxX, garden.maxZ],
+  [common.maxX, common.minZ, common.maxX, common.maxZ],
+  [common.minX, common.minZ, common.maxX, common.minZ],
+  [common.minX, common.maxZ, common.maxX, common.maxZ],
+];
+
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const fade = (distance, radius) => {
   const t = clamp(1 - distance / radius, 0, 1);
@@ -36,18 +48,17 @@ export function sampleAudioZones(p, hour, lowQ) {
     const along = clamp(z, lagoon.z - lagoon.rz * 0.8, lagoon.z + lagoon.rz * 0.8);
     result.waterPan = pan(p, lagoon.x - x, along - z) * fade(Math.max(0, shore), 13);
   }
-  const park = x < MAP.charlesMinX ? MAP.garden : MAP.common;
-  const dx = clamp(x, park.minX, park.maxX) - x;
-  const dz = clamp(z, park.minZ, park.maxZ) - z;
-  let roadX = dx, roadZ = dz;
-  if (!dx && !dz) {
-    roadX = x - park.minX < park.maxX - x ? park.minX - x : park.maxX - x;
-    roadZ = z - park.minZ < park.maxZ - z ? park.minZ - z : park.maxZ - z;
-    if (Math.abs(roadX) < Math.abs(roadZ)) roadZ = 0;
-    else roadX = 0;
+  let streetWeight = 0;
+  for (const [minX, minZ, maxX, maxZ] of streetSegments) {
+    const dx = clamp(x, minX, maxX) - x, dz = clamp(z, minZ, maxZ) - z;
+    const gain = fade(Math.hypot(dx, dz), 42);
+    if (!gain) continue;
+    const weight = gain * gain;
+    result.street = Math.max(result.street, gain);
+    result.streetPan += weight * pan(p, dx, dz);
+    streetWeight += weight;
   }
-  result.street = fade(Math.hypot(roadX, roadZ), 42);
-  result.streetPan = pan(p, roadX, roadZ);
+  if (streetWeight) result.streetPan /= streetWeight;
   result.wind = 0.48 + Math.min(0.44, Math.max(0, y) * 0.09);
 
   for (const s of MBTA_STATIONS) {
