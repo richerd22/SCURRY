@@ -9,7 +9,7 @@ site with no build step. For local play, run
 `python3 -m http.server 8000 --bind 127.0.0.1` from the checkout and open
 [localhost:8000](http://127.0.0.1:8000/).
 
-**Current version: v0.7.19.** This checkout adds a repeatable collision sweep
+**Current version: v0.7.19.** This build includes a repeatable collision sweep
 of canopy links, roofs, rails and the four destinations. The live version
 tracks `main` and may differ. Native iPhone Safari performance is not yet
 verified.

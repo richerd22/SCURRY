@@ -2,11 +2,11 @@
 
 [Play live](https://scurry.cold.fyi/) · [Repository](https://github.com/richerd22/SCURRY) · [Player controls](../README.md#controls) · [Historical archive](archive/README.md)
 
-SCURRY is a first-person squirrel game in Boston Common and the Public Garden, with a playable tunnel network, transit vignette and four destination realms. This is a static site, not a packaged app: serve the checkout over HTTP, no bundling or dependency install for the game. `index.html` pins Three.js and its addons to **0.160.0** via the import map; a browser needs access to that CDN and the checked-in assets. GitHub Pages serves `main` at the root of **scurry.cold.fyi**. Branch version and live version can differ: collision PR [#47](https://github.com/richerd22/SCURRY/pull/47) declares **v0.7.19**; the live HTML returned **v0.7.18** when this handoff was drafted. v0.7.15 was Richard's kickoff baseline, not the current live value.
+SCURRY is a first-person squirrel game in Boston Common and the Public Garden, with a playable tunnel network, transit vignette and four destination realms. This is a static site, not a packaged app: serve the checkout over HTTP, no bundling or dependency install for the game. `index.html` pins Three.js and its addons to **0.160.0** via the import map; a browser needs access to that CDN and the checked-in assets. GitHub Pages serves `main` at the root of **scurry.cold.fyi**. Collision PR [#47](https://github.com/richerd22/SCURRY/pull/47) merged into `main` at **v0.7.19**. The deployed version can lag a merge; check the live HTML and [compare release bytes](#release-and-live-verification) rather than inferring deployment from GitHub.
 
 ## Next agent: start here
 
-1. **Minutes 0–5:** Read this handoff, then [player controls](../README.md#controls) and the [five-gate status](#finishing-round-status). Check `git status --short --branch` and `git fetch origin`. For this finishing round, work against `devin/1797218081-diag-collision-sweep` (PR #47), not `main`; confirm the base tip again before pushing a stacked PR. Verify the deployed version separately.
+1. **Minutes 0–5:** Read this handoff, then [player controls](../README.md#controls) and the [five-gate status](#finishing-round-status). Check `git status --short --branch` and `git fetch origin`. Start fresh work from `origin/main`, which includes PR #47; confirm the intended base when continuing a parallel stack. Verify the deployed version separately.
 2. **Minutes 5–10:** Run `node --test tests/*.mjs` and `node tools/audit-assets.mjs`. Start the [local server](#run-test-and-playtest) and open the game; establish that you can PLAY, move, jump, interact and pause. Use diagnostics for a reproducible location/feet sample, not just a screenshot.
 3. **Minutes 10–15:** Find the relevant system in the map below and run its matching browser gate. Check the existing evidence before claiming a regression or closing a gate. Parallel finishing-round work owns destination fidelity (3) and sound/day-cycle/game feel (5); the docs stack owns (4). Coordinate with those owners before touching their files. Do not add new features, weaken the collision gates, import haul assets, or ship directly to `main`.
 
@@ -55,7 +55,7 @@ node tools/audit-assets.mjs
 node tools/model-stats.mjs
 ```
 
-[Quality CI](../.github/workflows/ci.yml) also asserts CNAME, import map, matching release metadata, touch DOM and Safari lifecycle hooks. To use the browser tools, install the same Playwright version as [browser CI](../.github/workflows/browser-smoke.yml) if not already provisioned:
+[Quality CI](../.github/workflows/ci.yml) also asserts CNAME, import map, matching release metadata, touch DOM and Safari lifecycle hooks. The merged v0.7.19 baseline has **45 regression files and 228 passing Node tests**. To use the browser tools, install the same Playwright version as [browser CI](../.github/workflows/browser-smoke.yml) if not already provisioned:
 
 ```sh
 npm install --no-save --no-package-lock playwright@1.57.0
@@ -92,8 +92,8 @@ Browser CI runs gameplay (then sweep) and visuals in separate jobs; docs-only PR
 
 ## Release and live verification
 
-1. Review the intended stack/base and scope; run fast CI checks and matching runtime checks, and capture evidence at the tested SHA/build. Keep `CNAME` at `scurry.cold.fyi` and the project static. **Bump each shipped build** in both `index.html`'s `scurry-version` meta and the README's exact `**Current version: vX.Y.Z.**` string. This docs-only stack leaves the base version untouched; it is not a new live release.
-2. Push the feature branch and open its PR against the working base. Re-check the base after fetch; rebase the stacked change if it moved. Verify CI on the pushed SHA. **Do not merge to main in this round**; only the approved release/merge by Richard or the release owner publishes to Pages. On a non-deploying branch push verify live was not changed; don't wait for a feature branch's version to appear on production.
+1. Review the intended branch/base and scope; run fast CI checks and matching runtime checks, and capture evidence at the tested SHA/build. Keep `CNAME` at `scurry.cold.fyi` and the project static. **Bump each shipped build** in both `index.html`'s `scurry-version` meta and the README's exact `**Current version: vX.Y.Z.**` string. The docs-only PR leaves the base version untouched; it does not ship a new game build.
+2. Push the feature branch and open its PR against `main` (or the intended parent if stacking work that has not merged). Re-check the base after fetch; rebase if it moved. Verify CI on the pushed SHA. **Do not merge the docs PR yourself**; only an approved release/merge by Richard or the release owner publishes to Pages. On a non-deploying branch push verify live against the deployed tree, not the unmerged feature branch.
 3. After **every live deploy push**, wait for Pages and byte-compare the public files against the released tree, not an unmerged working branch. Set `RELEASE_SHA` to the commit published on `main`; replace the example JS path with files actually changed by the release and repeat for changed runtime assets. A query string helps bypass cached copies:
 
 ```sh
@@ -118,7 +118,7 @@ done
 | 1 | Real iPhone Safari | **Open, human/device-only.** [Device protocol](#run-test-and-playtest) and [prior QA notes](archive/QA-PLAYTEST.md); no native iPhone 10-minute sign-off there. Record cold boot, Common/Garden route, touch, model/iOS/FPS range; in-app browser and real-GPU review also remain distinct. |
 | 2 | Sustained `?diag=1` collision | **Automated baseline and targeted browser QA recorded; sustained free-play sign-off open.** [PR #47 evidence](COLLISION-SWEEP-0719.md) records the 160-leg and expanded 164-leg zero-failure runs, plus targeted browser playtesting (subway exit was not verified in that playtest). Keep the [651-point parity gate and sweep](#collision-acceptance) green on the final build, then record the free-play route and result. |
 | 3 | Four destination fidelity passes | **In flight on a separate stack.** [Systems map](#codebase-map), [provenance](../assets/model-provenance.json), [asset gate](#public-asset-intake) and [sweep routes](COLLISION-SWEEP-0719.md) are baselines, not new fidelity sign-off. Record comparison views and traversal for each destination; resolve any open author/licensing decisions with the owner. |
-| 4 | Consolidated docs and archive | **Delivered by this docs stack, pending review.** This handoff, [README](../README.md), [agent pointer](../AGENTS.md) and [archive index](archive/README.md) are the entry and evidence. |
+| 4 | Consolidated docs and archive | **Delivered by this docs PR, pending review.** This handoff, [README](../README.md), [agent pointer](../AGENTS.md) and [archive index](archive/README.md) are the entry and evidence. |
 | 5 | Sound/day-cycle depth and game feel | **In flight on a separate stack.** Existing `audio.js` / `daycycle.js` and `tests/audio-pause-regressions.mjs` are baselines. Record listening/play evidence across phases, gesture unlock, saved mute, background/resume and real-device performance; no polish sign-off yet. |
 
 Record final evidence for all five against the actual candidate; don't count automated Chromium as iPhone Safari, a passing asset audit as clearance, or an open parallel PR as accepted. Once the five are signed off in the repo, stop: the finishing round is done.
