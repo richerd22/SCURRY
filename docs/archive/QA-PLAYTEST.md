@@ -42,7 +42,7 @@ find js tests -type f \\( -name '*.js' -o -name '*.mjs' \\) -print0 | xargs -0 -
 python3 -m http.server 8000
 ```
 
-On each GitHub push, the [CI workflow](../.github/workflows/ci.yml) runs pure tests and syntax checks. Manual acceptance remains a distinct, required status. Do not claim browser verification based on CI alone.
+On each GitHub push, the [CI workflow](../../.github/workflows/ci.yml) runs pure tests and syntax checks. Manual acceptance remains a distinct, required status. Do not claim browser verification based on CI alone.
 
 ## Issue report template
 
@@ -131,7 +131,7 @@ The opt-in `?diag=1` FPS line now uses the **uncapped frame interval** instead o
 
 ## Automated browser smoke evidence
 
-New [browser-smoke workflow](../.github/workflows/browser-smoke.yml) launches the real static site in headless Chromium + SwiftShader. Review the run's uploaded `scurry-webgl-smoke` artifact containing PNGs and `report.json` for spawn, Public Garden and mobile-touch spawn; verify no page/console error, live WebGL, screenshot readiness, G key and touch MAP. This is a basic runtime gate, **not** a replacement for longer playable physics checks or real-GPU/iPhone image and performance reviews.
+New [browser-smoke workflow](../../.github/workflows/browser-smoke.yml) launches the real static site in headless Chromium + SwiftShader. Review the run's uploaded `scurry-webgl-smoke` artifact containing PNGs and `report.json` for spawn, Public Garden and mobile-touch spawn; verify no page/console error, live WebGL, screenshot readiness, G key and touch MAP. This is a basic runtime gate, **not** a replacement for longer playable physics checks or real-GPU/iPhone image and performance reviews.
 
 
 ## Browser screenshot review — 18 November 2026, v0.6.44 → 0.6.45
