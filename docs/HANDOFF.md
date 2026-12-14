@@ -115,10 +115,27 @@ done
 
 | # | Gate (Richard's order) | Evidence and what remains |
 |---|---|---|
-| 1 | Real iPhone Safari | **Open, human/device-only.** [Device protocol](#run-test-and-playtest) and [prior QA notes](archive/QA-PLAYTEST.md); no native iPhone 10-minute sign-off there. Record cold boot, Common/Garden route, touch, model/iOS/FPS range; in-app browser and real-GPU review also remain distinct. |
+| 1 | Real iPhone Safari | **Played by Richard on 2026-12-14; formal sign-off incomplete.** [Owner report and open issues](#real-device-playtest-notes). The device model, iOS version and measured FPS range were not recorded. Confirm the remaining [device protocol](#run-test-and-playtest) details, including the exact browsers used; real-GPU desktop review remains distinct. |
 | 2 | Sustained `?diag=1` collision | **Automated baseline and targeted browser QA recorded; sustained free-play sign-off open.** [PR #47 evidence](COLLISION-SWEEP-0719.md) records the 160-leg and expanded 164-leg zero-failure runs, plus targeted browser playtesting (subway exit was not verified in that playtest). Keep the [651-point parity gate and sweep](#collision-acceptance) green on the final build, then record the free-play route and result. |
 | 3 | Four destination fidelity passes | **In flight on a separate stack.** [Systems map](#codebase-map), [provenance](../assets/model-provenance.json), [asset gate](#public-asset-intake) and [sweep routes](COLLISION-SWEEP-0719.md) are baselines, not new fidelity sign-off. Record comparison views and traversal for each destination; resolve any open author/licensing decisions with the owner. |
 | 4 | Consolidated docs and archive | **Delivered by this docs PR, pending review.** This handoff, [README](../README.md), [agent pointer](../AGENTS.md) and [archive index](archive/README.md) are the entry and evidence. |
 | 5 | Sound/day-cycle depth and game feel | **In flight on a separate stack.** Existing `audio.js` / `daycycle.js` and `tests/audio-pause-regressions.mjs` are baselines. Record listening/play evidence across phases, gesture unlock, saved mute, background/resume and real-device performance; no polish sign-off yet. |
 
 Record final evidence for all five against the actual candidate; don't count automated Chromium as iPhone Safari, a passing asset audit as clearance, or an open parallel PR as accepted. Once the five are signed off in the repo, stop: the finishing round is done.
+
+### Real-device playtest notes
+
+Richard's 2026-12-14 report:
+
+> i did itttt. its overall good. fps dips whenever something big happens or loads rlly haha. and like some weird things on both like ppl sitting on invisible boxes. objects on weird surfaces. things not fully built out haha. a buncha weird shi haha
+
+This records that he played on device and found it broadly playable, not measured performance or a complete acceptance record. Device model, iOS version and FPS range are still needed; no exact builds, route duration, cold-boot timing or identities for “both” were supplied.
+
+Known issues from the report, still open:
+
+| Observation | Where to start |
+|---|---|
+| FPS hitches when large events occur or assets load | Capture the build, route, event and sustained FPS with `?diag=1`; compare cold and warm runs before attributing the dips to loading. |
+| Seated people look like they float on invisible boxes | Check the exact actor and pose. In `js/systems/humans.js`, both bench and ground roles use the Quaternius `Sitting` animation after the model swap; the chair-height pose on ground-seated picnic actors is a candidate, not a verified cause for the report. Compare with the procedural fallback and actual bench/blanket height. |
+| Objects rest on wrong-looking surfaces | Record the objects and feet/world coordinates; compare authored prop placement to visible terrain, overlays and realm support. |
+| Some areas look unfinished | Capture locations and reference views at squirrel and human eye heights; send destination-specific examples to the realm fidelity pass. |

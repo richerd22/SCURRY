@@ -11,8 +11,8 @@ site with no build step. For local play, run
 
 **Current version: v0.7.19.** This build includes a repeatable collision sweep
 of canopy links, roofs, rails and the four destinations. The live version
-tracks `main` and may differ. Native iPhone Safari performance is not yet
-verified.
+tracks `main` and may differ. A real iPhone playtest was reported; measured
+Safari performance sign-off remains open.
 
 ## Start here
 
