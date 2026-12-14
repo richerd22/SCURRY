@@ -115,7 +115,7 @@ done
 
 | # | Gate (Richard's order) | Evidence and what remains |
 |---|---|---|
-| 1 | Real iPhone Safari | **Played by Richard on 2026-12-14; formal sign-off incomplete.** [Owner report and open issues](#real-device-playtest-notes). The device model, iOS version and measured FPS range were not recorded. Confirm the remaining [device protocol](#run-test-and-playtest) details, including the exact browsers used; real-GPU desktop review remains distinct. |
+| 1 | Real iPhone Safari | **Owner playtest recorded on 2026-12-14.** iPhone 17 Pro Max, iOS 26.7.2, Safari. Richard estimated ~60 FPS normally, drops to ~40–50 and occasional ~20 FPS; visual estimates, not instrumented measurements. See [findings and open issues](#real-device-playtest-notes). In-app browser and real-GPU desktop review remain distinct. |
 | 2 | Sustained `?diag=1` collision | **Automated baseline and targeted browser QA recorded; sustained free-play sign-off open.** [PR #47 evidence](COLLISION-SWEEP-0719.md) records the 160-leg and expanded 164-leg zero-failure runs, plus targeted browser playtesting (subway exit was not verified in that playtest). Keep the [651-point parity gate and sweep](#collision-acceptance) green on the final build, then record the free-play route and result. |
 | 3 | Four destination fidelity passes | **In flight on a separate stack.** [Systems map](#codebase-map), [provenance](../assets/model-provenance.json), [asset gate](#public-asset-intake) and [sweep routes](COLLISION-SWEEP-0719.md) are baselines, not new fidelity sign-off. Record comparison views and traversal for each destination; resolve any open author/licensing decisions with the owner. |
 | 4 | Consolidated docs and archive | **Delivered by this docs PR, pending review.** This handoff, [README](../README.md), [agent pointer](../AGENTS.md) and [archive index](archive/README.md) are the entry and evidence. |
@@ -129,7 +129,7 @@ Richard's 2026-12-14 report:
 
 > i did itttt. its overall good. fps dips whenever something big happens or loads rlly haha. and like some weird things on both like ppl sitting on invisible boxes. objects on weird surfaces. things not fully built out haha. a buncha weird shi haha
 
-This records that he played on device and found it broadly playable, not measured performance or a complete acceptance record. Device model, iOS version and FPS range are still needed; no exact builds, route duration, cold-boot timing or identities for “both” were supplied.
+Richard identified the device as an **iPhone 17 Pro Max** running **iOS 26.7.2** and estimated: “60 with drops to prob 40-50 and 20 at times it seemed like maybe haha”. This is a visual estimate, not an instrumented performance claim. Exact build, route duration, cold-boot timing and the identity of the other browser in “both” were not reported.
 
 Known issues from the report, still open:
 
