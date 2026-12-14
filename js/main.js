@@ -28,6 +28,7 @@ import { initSwanRide, updateSwanRide, qaFinishSwanRide, qaAdvanceSwanRide, swan
 import { buildWildlife, updateWildlife, biteWildlife } from './systems/wildlife.js';
 import { buildMBTA, initMBTA, updateMBTA, mbtaDebugState, qaAdvanceMBTA } from './systems/mbta.js';
 import { initAudio, setMuted, isMuted, setGameAudioPaused, isGameAudioPaused } from './systems/audio.js';
+import { sampleAudioZones } from './systems/audio-zones.js';
 import { initHUD, updateHUD, toast } from './ui/hud.js';
 import { initTouch } from './ui/touch.js';
 import { initParkMap, updateParkMap } from './ui/park-map.js';
@@ -186,7 +187,7 @@ const pauseEl = document.getElementById('pause');
 function startGame() {
   // Starting/resuming is a new input session: no keys held behind overlays.
   clearPlayerInput();
-  initAudio();
+  initAudio(() => sampleAudioZones(S.player, S.timeHours, S.lowQ || appliedQualityTier >= 3));
   setGameAudioPaused(false);
   S.started = true;
   S.paused = false;
@@ -1140,7 +1141,7 @@ function loop() {
     advanceRelocation(S,dt);
     if (S.spottedFlash > 0) S.spottedFlash -= dt;
     if (S.hawkFlash > 0) S.hawkFlash -= dt;
-    updateDaycycle(dt);
+    updateDaycycle(dt, S.lowQ || appliedQualityTier >= 3);
     if (!S.relocating) updatePlayer(dt, camera);
     updateHumans(dt);
     updateFood(dt);

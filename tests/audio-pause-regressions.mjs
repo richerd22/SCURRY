@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import {sampleAudioZones} from '../js/systems/audio-zones.js';
+import {MAP} from '../js/state.js';
 const src=readFileSync(new URL('../js/systems/audio.js',import.meta.url),'utf8');
 test('park ambience has distinct, clock-wrapping quiet profiles',async()=>{
   const m=await import('data:text/javascript;base64,'+Buffer.from(src+'\n// ambience rules instance').toString('base64'));
@@ -80,4 +82,54 @@ test('touch UI exposes a separate accessible sound control and main wires it to 
   assert.match(touch,/muteButton\.textContent = muted \? 'SOUND OFF' : 'SOUND ON'/);
   assert.match(main,/onToggleMute: \(\) =>/);
   assert.match(main,/isMuted,/);
+});
+test('ambience follows shore distance, ear direction, street edges and station portals',()=>{
+  const sample=(x,z,flags={},yaw=0,y=0)=>sampleAudioZones({pos:{x,y,z},yaw,...flags},6,true);
+  const bank=sample(-103,0), around=sample(-103,0,{},Math.PI);
+  assert.ok(bank.water>.8 && bank.waterPan<-.8);
+  assert.ok(around.waterPan>.8);
+  assert.equal(sample(-86,0).water<bank.water,true);
+  assert.equal(sample(-103,0,{},0,45).water,0);
+  assert.ok(sample(-46,0).street>.9);
+  assert.equal(sample(54,0).street,0);
+  assert.ok(sample(165.6,-79).transit>.5);
+  assert.equal(sample(54,0).transit,0);
+  for(const realm of ['inFenway','inGarden','inCityHall','inEsplanade','inBurrow','inHollow']){
+    const z=sample(-103,0,{[realm]:true});
+    assert.equal(z.water+z.street+z.transit,0,realm);
+  }
+  const t=sample(8076,-7990,{inMBTA:true});
+  assert.ok(t.enclosed>.5 && t.transit>.8 && t.wind===0);
+  assert.equal(sample(0,0,{inBurrow:true}).enclosed,1);
+});
+test('Charles Street gain and pan stay continuous across both curbs and the center at both ends',()=>{
+  const at=(x,z=0,yaw=0)=>sampleAudioZones({pos:{x,y:0,z},yaw},12,false);
+  const center=(MAP.charlesMinX+MAP.charlesMaxX)/2;
+  for(const z of [MAP.minZ, MAP.garden.minZ-3, 0, MAP.garden.maxZ+3, MAP.maxZ]){
+    for(const x of [MAP.charlesMinX,center,MAP.charlesMaxX]){
+      for(const yaw of [0,Math.PI/2]){
+        const west=at(x-.001,z,yaw), east=at(x+.001,z,yaw);
+        assert.ok(west.street>.85 && east.street>.85);
+        assert.ok(Math.abs(west.street-east.street)<.001,`gain jump at ${x}, ${z}`);
+        assert.ok(Math.abs(west.streetPan-east.streetPan)<.001,`pan jump at ${x}, ${z}`);
+      }
+    }
+  }
+  assert.ok(at(MAP.charlesMinX).streetPan>.9,'traffic is east at the west curb');
+  assert.equal(at(center).streetPan,0);
+  assert.ok(at(-46).streetPan<0,'traffic is west on the eastern half of the road');
+});
+test('train rumble follows the simulated MBTA maintenance window without muting station enclosure',()=>{
+  const underground={pos:{x:8076,y:0,z:-7990},yaw:0,inMBTA:true};
+  const surface={pos:{x:165.6,y:0,z:-79},yaw:0};
+  for(const hour of [1.5,3,4.99,27]){
+    const station=sampleAudioZones(underground,hour,false);
+    assert.equal(station.transit,0);
+    assert.equal(station.enclosed,.78);
+    assert.equal(sampleAudioZones(surface,hour,false).transit,0);
+  }
+  for(const hour of [1.49,5,12]){
+    assert.ok(sampleAudioZones(underground,hour,false).transit>.8);
+    assert.ok(sampleAudioZones(surface,hour,false).transit>.5);
+  }
 });

@@ -9,16 +9,16 @@ site with no build step. For local play, run
 `python3 -m http.server 8000 --bind 127.0.0.1` from the checkout and open
 [localhost:8000](http://127.0.0.1:8000/).
 
-**Current version: v0.7.19.** This build includes a repeatable collision sweep
-of canopy links, roofs, rails and the four destinations. The live version
-tracks `main` and may differ. A real iPhone playtest was reported; measured
-Safari performance sign-off remains open.
+**Current version: v0.7.20.** The park has directional ambient audio and a
+deeper day/night grade. The live version tracks `main` and may differ. A real
+iPhone playtest was reported; measured Safari performance sign-off remains open.
 
 ## Start here
 
 - **[Developer and agent handoff](docs/HANDOFF.md):** architecture, placement,
   tests, release verification and finishing-round status.
 - [Player FAQ](docs/PLAYER-FAQ.md) · [Collision sweep evidence](docs/COLLISION-SWEEP-0719.md)
+- [Sound and day-cycle evidence](docs/evidence/sound-daycycle.md)
 - [Historical sprint logs and release notes](docs/archive/README.md)
 
 ## Controls
