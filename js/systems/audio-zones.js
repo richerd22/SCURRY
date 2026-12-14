@@ -1,6 +1,6 @@
 import { MAP } from '../state.js';
 import { lagoonWaterClearance } from '../world/garden-lagoon-layout.js';
-import { MBTA_ORIGIN, MBTA_STATIONS } from './mbta-rules.js';
+import { MBTA_ORIGIN, MBTA_STATIONS, transitCrowdLevel } from './mbta-rules.js';
 
 const charlesCenter = (MAP.charlesMinX + MAP.charlesMaxX) / 2;
 const {garden, common} = MAP;
@@ -27,11 +27,14 @@ export function sampleAudioZones(p, hour, lowQ) {
     waterPan: 0, streetPan: 0, transitPan: 0, enclosed: 0, undergroundT: !!p.inMBTA };
   if (!p.pos) return result;
   const {x, y, z} = p.pos;
+  const trainsRunning = transitCrowdLevel(hour) !== 'maintenance';
   if (p.inMBTA) {
     result.wind = 0;
     result.enclosed = 0.78;
-    result.transit = 0.92;
-    result.transitPan = pan(p, 0, MBTA_ORIGIN.z - 6 - z);
+    if (trainsRunning) {
+      result.transit = 0.92;
+      result.transitPan = pan(p, 0, MBTA_ORIGIN.z - 6 - z);
+    }
     return result;
   }
   if (p.inBurrow || p.inHollow) {
@@ -61,6 +64,7 @@ export function sampleAudioZones(p, hour, lowQ) {
   if (streetWeight) result.streetPan /= streetWeight;
   result.wind = 0.48 + Math.min(0.44, Math.max(0, y) * 0.09);
 
+  if (!trainsRunning) return result;
   for (const s of MBTA_STATIONS) {
     const sx = s.surfaceX - x, sz = s.surfaceZ - z;
     const amount = fade(Math.hypot(sx, sz, y), 40) * 0.64;

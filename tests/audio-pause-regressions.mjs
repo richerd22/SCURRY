@@ -119,3 +119,17 @@ test('Charles Street gain and pan stay continuous across both curbs and the cent
   assert.equal(at(center).streetPan,0);
   assert.ok(at(-46).streetPan<0,'traffic is west on the eastern half of the road');
 });
+test('train rumble follows the simulated MBTA maintenance window without muting station enclosure',()=>{
+  const underground={pos:{x:8076,y:0,z:-7990},yaw:0,inMBTA:true};
+  const surface={pos:{x:165.6,y:0,z:-79},yaw:0};
+  for(const hour of [1.5,3,4.99,27]){
+    const station=sampleAudioZones(underground,hour,false);
+    assert.equal(station.transit,0);
+    assert.equal(station.enclosed,.78);
+    assert.equal(sampleAudioZones(surface,hour,false).transit,0);
+  }
+  for(const hour of [1.49,5,12]){
+    assert.ok(sampleAudioZones(underground,hour,false).transit>.8);
+    assert.ok(sampleAudioZones(surface,hour,false).transit>.5);
+  }
+});
