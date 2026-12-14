@@ -35,10 +35,8 @@
 // Ground is a height grid sampled off the loaded model (bucketed
 // triangle rasterization in sampleHeights - Fenway's raycast approach
 // does not scale to 159k tris) - and the arena is a bowl, not a
-// field: the sampler takes the highest surface under a 19 m cap (the
-// top rows live ~17.5 m up; the roof starts ~26 m) and ignores the
-// hanging jumbotron rig (RIG_MATS) so centre court samples the
-// parquet, not the screen.
+// field: the sampler uses upward-facing court and bowl triangles under
+// a 19 m cap (the top rows live ~17.5 m up; the roof starts ~26 m).
 // The clamp is a 24-gon ellipse fitted inside the bowl footprint.
 // Interior lighting is arena lighting: five constant PointLights over
 // the court + emissive jumbotron screens, independent of the park's
@@ -62,11 +60,16 @@ const T = { x: -165.09 * SCALE, z: 91.26 * SCALE };
 const HOLE_L = { x: 3.2, z: 0 };        // the burrow mouth, just east of the logo
 const COURT_C = { x: 0, z: 0.85 };      // centre court / jumbotron axis
 
-// materials that hang over centre court - never ground (surveyed names
-// from the conversion: the screens, the logo boards, the rig + mount)
-const RIG_MATS = new Set([
-  'Celtics_Jumbotron', 'celticslogo', 'material_33', 'material_34', 'material_35', 'material_40',
-  'ID3891', 'ID3901', 'ID4615',
+// The GLB groups render meshes by material. Select court and bowl geometry
+// rather than treating upward faces on baskets, screens or the rig as floor.
+const FLOOR_MATS = new Set([
+  'ID601', 'Wood_Floor_Parquet', 'ID4042', 'ID4067', 'ID4145', 'ID4237',
+  'ID4341', 'ID4698', 'ID1051',
+  'ID220', 'ID230', 'celtics', 'ID275', 'ID293', 'ID355', 'ID361', 'ID501',
+  'material_11', 'material_12', 'material_13', 'material_14', 'material_15',
+  'material_16', 'material_17', 'material_18', 'material_19', 'material_20',
+  'material_21', 'material_22', 'material_23', 'material_24', 'material_25',
+  'material_25_2', 'material_25_3', 'material_26', 'material_27', 'material_46',
 ]);
 const HEIGHT_CAP = 19;
 
@@ -272,12 +275,14 @@ function commitGardenModel(){
  if(S.debugShot&&S.shotPose==='tdgardenbowl'){
    S.player.pos.y=gridGround(S.player.pos.x-GDN.x,S.player.pos.z-GDN.z);
  }
- const walkableMeshes=[];
+ const arenaMeshes=[];
  park.traverse(o => {
-   if (o.isMesh && !RIG_MATS.has(o.material?.name)) walkableMeshes.push(o);
+   if (o.isMesh) arenaMeshes.push(o);
  });
  registerSweepTarget('garden','TD Garden parquet','realm',
-   [GDN.x-13,0,GDN.z+COURT_C.z],[GDN.x+13,0,GDN.z+COURT_C.z],walkableMeshes);
+   [GDN.x-13,0,GDN.z+COURT_C.z],[GDN.x+13,0,GDN.z+COURT_C.z],arenaMeshes);
+ registerSweepTarget('garden','TD Garden east backboard','realm',
+   [GDN.x+13,0,GDN.z],[GDN.x+15,0,GDN.z],arenaMeshes);
  if(fallbackCourt)fallbackCourt.visible=false;
  // a little life: the crowd that isn't here drops things anyway.
  // Caps ride the burrows machinery, food rides food.js - the
@@ -299,9 +304,7 @@ function commitGardenModel(){
 // at this model's 159k (a Raycaster pass per column is minutes). So
 // this buckets the model's triangles on a coarse XZ grid once, then
 // answers each column with 2D barycentric tests on its bucket only.
-// Highest surface under the cap wins; the hanging jumbotron rig is
-// excluded up front, and near-vertical triangles (walls) are skipped -
-// they are not ground.
+// The highest upward-facing floor surface under the cap wins.
 function sampleHeights(park) {
   park.updateMatrixWorld(true);
   const CELL = 4;
@@ -313,7 +316,7 @@ function sampleHeights(park) {
   park.traverse((o) => {
     if (!o.isMesh) return;
     const mn = (o.material && o.material.name) || '';
-    if (RIG_MATS.has(mn)) return;
+    if (!FLOOR_MATS.has(mn)) return;
     const geo = o.geometry;
     const pos = geo.attributes.position;
     const idx = geo.index;
@@ -355,7 +358,7 @@ function sampleHeights(park) {
           const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
           const abx=bx-ax, aby=by-ay, abz=bz-az, acx=cx-ax, acy=cy-ay, acz=cz-az;
           const nx=aby*acz-abz*acy, nz=abx*acy-aby*acx;
-          if (Math.abs(d) <= .2*Math.hypot(nx,d,nz)) continue;
+          if (-d <= .2*Math.hypot(nx,d,nz)) continue;
           const w0 = ((bz - cz) * (lx - cx) + (cx - bx) * (lz - cz)) / d;
           const w1 = ((cz - az) * (lx - cx) + (ax - cx) * (lz - cz)) / d;
           const w2 = 1 - w0 - w1;

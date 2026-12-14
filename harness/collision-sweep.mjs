@@ -89,9 +89,9 @@ try {
     }
     await sweep(realm);
     if (realm==='garden') {
-      await approach('TD Garden lower bowl',-5987,6000.85,-Math.PI/2,90,({start,end,maxRise})=>{
-        assert.ok(end.x>start.x+.7,'the parquet approach must make progress');
-        assert.ok(end.x<-5986 && maxRise<=1.3,'the bowl must block the stride, not lift the player onto the tier');
+      await approach('TD Garden lower bowl',-6034.2,5976,Math.PI/2,90,({start,end,maxRise})=>{
+        assert.ok(end.x<start.x-.5,'the bowl approach must reach the tier');
+        assert.ok(end.x>-6035.1 && maxRise<=1.3,'the bowl must block the stride, not lift the player onto the tier');
       });
     }
     await portal('dive back to the burrows','inBurrow');

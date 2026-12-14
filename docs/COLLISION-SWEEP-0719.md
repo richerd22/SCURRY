@@ -15,6 +15,7 @@ The harness opens `?qa=1&diag=1&lowq=1&nolock=1`, starts at each route's endpoin
 | Before State House footprint fix | 160 | 2 | 0 | 2 | 0 |
 | Initial PR | 160 | 0 | 0 | 0 | 0 |
 | After review fixes | 160 | 0 | 0 | 0 | 0 |
+| With east backboard coverage and floor fix | 162 | 0 | 0 | 0 | 0 |
 
 The first run used an earlier inventory; it is not a same-inventory baseline. The post-review sweep took 92.28 seconds locally. The gameplay CI worker runs the sweep after gameplay smoke, within its 15-minute job budget.
 
@@ -22,14 +23,16 @@ The fixes align rail ends and roof, field, arena and riverbank collision with th
 
 ## Coverage
 
-All 160 legs completed with rendered surface samples and no failures. Distances are metres measured along the route.
+All 162 legs completed with rendered surface samples and no failures. Distances are metres measured along the route.
 
 Two additional live-input approaches are tested separately: these routes should stop at a solid surface, not traverse it.
 
 | Approach | Before | After |
 | --- | --- | --- |
-| TD Garden parquet → lower bowl | One stride raised the player from y=0.0004 to y=2.8455 m | Walked 0.92 m to the tier and stopped at parquet height |
+| TD Garden lower bowl, facing west at z=5976 | A heightfield rise above the step limit could snap the player upward | Walked 0.81 m to the tier and stopped at x=−6035.01 with no upward snap |
 | Beacon Street → State House west foundation | Walked past the granite face at z=−101 to z=−97.13 | Walked 1.78 m and stopped at z=−101.22, outside the granite |
+
+The original TD Garden tier probe crossed a basket projection, not a tier. At the east backboard, the sampler read y=3.927 m over parquet at y=0.0004 m, and W input stopped after 0.33 m. Restricting support to upward-facing court and bowl geometry lets the squirrel walk under the basket without lifting it or relaxing the step limit. The sweep now verifies the backboard in both directions and checks a real tier separately.
 
 | Route | Forward (m) | Reverse (m) |
 | --- | ---: | ---: |
@@ -109,6 +112,7 @@ Two additional live-input approaches are tested separately: these routes should 
 | Garden bridge rail 2.6 section 3 | 5.02 | 5.02 |
 | Fenway diamond and outfield | 124.15 | 124.15 |
 | TD Garden parquet | 25.74 | 25.74 |
+| TD Garden east backboard | 1.98 | 1.98 |
 | City Hall Plaza and podium steps | 82.17 | 82.20 |
 | City Hall fountain rim and basin | 17.85 | 17.85 |
 | Esplanade lawn and shell pad | 63.36 | 63.36 |
