@@ -297,8 +297,9 @@ function settleHorizontal(pos, circles, boxes, walls, radius, climbing, sameCell
     for (const b of boxes) {
       if (!overlapsY(pos, b)) continue;
       if (b.stepable && b.maxY - pos.y <= stepUp) continue;
-      const loX = b.minX - radius, hiX = b.maxX + radius;
-      const loZ = b.minZ - radius, hiZ = b.maxZ + radius;
+      const margin = b.stepable ? 0 : radius;
+      const loX = b.minX - margin, hiX = b.maxX + margin;
+      const loZ = b.minZ - margin, hiZ = b.maxZ + margin;
       if (pos.x <= loX || pos.x >= hiX || pos.z <= loZ || pos.z >= hiZ) continue;
       const l = pos.x - loX, r = hiX - pos.x, n = pos.z - loZ, f = hiZ - pos.z;
       const m = Math.min(l, r, n, f);

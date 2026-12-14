@@ -50,19 +50,19 @@ try {
     await page.evaluate(() => window.__scurryCollisionSweep.finish());
   };
 
-  const approach = async (name,x,z,yaw,steps,check,seedY=0,jump=false) => {
+  const approach = async (name,x,z,yaw,steps,check,seedY=0,jump=false,walk=true) => {
     await page.evaluate(({x,z,yaw,seedY}) => {
       const qa=window.__scurryQA;
       qa.place(x,seedY,z,yaw);
       window.__scurryCollisionSweep.prepareApproach(x,qa.state().floor,z,yaw);
     },{x,z,yaw,seedY});
-    await page.keyboard.down('w');
+    if (walk) await page.keyboard.down('w');
     if (jump) await page.keyboard.down(' ');
     let trace;
     try { trace=await page.evaluate(steps=>window.__scurryCollisionSweep.approach(steps),steps); }
     finally {
       if (jump) await page.keyboard.up(' ');
-      await page.keyboard.up('w');
+      if (walk) await page.keyboard.up('w');
       await page.evaluate(()=>window.__scurryCollisionSweep.finish());
     }
     approaches.push({name,...trace});
@@ -132,6 +132,10 @@ try {
       },5.46);
       await probeArena();
     } else if (realm==='esplanade') {
+      await approach('Hatch Shell riser standing jump',-3000,-5987.21,Math.PI,6,({start,end})=>{
+        assert.ok(end.y>start.y && Math.hypot(end.x-start.x,end.z-start.z)<1e-6,
+          'jumping in place outside the stage must not move the squirrel sideways');
+      },1.17,true,false);
       await approach('Hatch Shell riser low jump',-3000,-5987.21,Math.PI,6,({end})=>{
         assert.ok(end.y>1.17 && end.y<1.59 && end.z<=-5987.2,
           'a low jump must not enter the stage before clearing the riser');
