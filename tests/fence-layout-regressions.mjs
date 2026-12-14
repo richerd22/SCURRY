@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
 const src=readFileSync(new URL('../js/world/fence-layout.js',import.meta.url),'utf8');
-const {PARK_FENCE_RUNS,makeParkFenceLayout}=
+const {PARK_FENCE_RUNS,makeParkFenceLayout,trimFenceRuns}=
   await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
 const flat=()=>0;
 test('twelve authored perimeter runs preserve all explicit crossings',()=>{
@@ -36,6 +36,15 @@ test('a gap stays a gap even with several detailed pickets per panel',()=>{
   const {pickets}=makeParkFenceLayout(flat);
   const gate=pickets.filter(p=>p.z===-100&&p.x>120&&p.x<150);
   assert.equal(gate.length,0);
+});
+test('fence columns and rails end at a building footprint rather than running through it',()=>{
+  const runs=trimFenceRuns(PARK_FENCE_RUNS,{minX:156,maxX:216,minZ:-102,maxZ:-82});
+  assert.deepEqual(runs[1],[150,-100,156,-100]);
+  assert.deepEqual(runs[3],[203,-82,203,100]);
+  const inside=(x,z)=>x>156&&x<216&&z>-102&&z<-82;
+  const {posts,pickets,panels}=makeParkFenceLayout(flat,undefined,undefined,runs);
+  for (const {x,z} of [...posts,...pickets]) assert.ok(!inside(x,z));
+  for (const p of panels) assert.ok(!inside((p.x0+p.x1)/2,(p.z0+p.z1)/2));
 });
 test('nonfinite run samples and invalid pitches fail safely',()=>{
   assert.throws(()=>makeParkFenceLayout(null),/spacing/);

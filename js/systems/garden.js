@@ -45,6 +45,7 @@
 // day cycle (distance-capped, they never reach the Common).
 
 import * as THREE from 'three';
+import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
 import { loadModel } from './models.js';
 import { sfx } from './audio.js';
@@ -64,7 +65,7 @@ const COURT_C = { x: 0, z: 0.85 };      // centre court / jumbotron axis
 // materials that hang over centre court - never ground (surveyed names
 // from the conversion: the screens, the logo boards, the rig + mount)
 const RIG_MATS = new Set([
-  'Celtics_Jumbotron', 'celticslogo', 'material_35', 'material_40',
+  'Celtics_Jumbotron', 'celticslogo', 'material_33', 'material_34', 'material_35', 'material_40',
   'ID3891', 'ID3901', 'ID4615',
 ]);
 const HEIGHT_CAP = 19;
@@ -79,8 +80,8 @@ for (let i = 0; i < 24; i++) {
   CLAMP.push([CLAMP_C.x + Math.cos(a) * 58.5, CLAMP_C.z + Math.sin(a) * 49.5]);
 }
 
-// height grid over the arena bbox (local coords), sampled off the GLB
-const GRID = { minX: -60, maxX: 58, minZ: -49, maxZ: 51, nx: 54, nz: 46, h: null };
+// Ground lookup is installed with the arena model; the fallback floor is flat.
+let modelGround = () => 0;
 
 // ------------------------------------------------------------- tiny utils
 function makeSign(text, w = 2.0) {
@@ -118,18 +119,8 @@ function nearestOnPoly(x, z, poly) {
   return [bx, bz];
 }
 
-// bilinear sample of the raycast height grid; 0 outside / before sampling
 function gridGround(lx, lz) {
-  const G = GRID;
-  if (!G.h) return 0;
-  if (lx < G.minX || lx > G.maxX || lz < G.minZ || lz > G.maxZ) return 0;
-  const fx = (lx - G.minX) / (G.maxX - G.minX) * (G.nx - 1);
-  const fz = (lz - G.minZ) / (G.maxZ - G.minZ) * (G.nz - 1);
-  const ix = Math.min(G.nx - 2, Math.floor(fx)), iz = Math.min(G.nz - 2, Math.floor(fz));
-  const tx = fx - ix, tz = fz - iz;
-  const i00 = iz * G.nx + ix;
-  const a = G.h[i00], b = G.h[i00 + 1], c = G.h[i00 + G.nx], d = G.h[i00 + G.nx + 1];
-  return (a * (1 - tx) + b * tx) * (1 - tz) + (c * (1 - tx) + d * tx) * tz;
+  return modelGround(lx, lz);
 }
 
 // ------------------------------------------------------------------ build
@@ -278,6 +269,12 @@ function commitGardenModel(){
  });
  gardenScene.add(park);
  sampleHeights(park);
+ const walkableMeshes=[];
+ park.traverse(o => {
+   if (o.isMesh && !RIG_MATS.has(o.material?.name)) walkableMeshes.push(o);
+ });
+ registerSweepTarget('garden','TD Garden parquet','realm',
+   [GDN.x-13,0,GDN.z+COURT_C.z],[GDN.x+13,0,GDN.z+COURT_C.z],walkableMeshes);
  if(fallbackCourt)fallbackCourt.visible=false;
  // a little life: the crowd that isn't here drops things anyway.
  // Caps ride the burrows machinery, food rides food.js - the
@@ -303,12 +300,9 @@ function commitGardenModel(){
 // excluded up front, and near-vertical triangles (walls) are skipped -
 // they are not ground.
 function sampleHeights(park) {
-  const G = GRID;
-  G.h = new Float32Array(G.nx * G.nz);
   park.updateMatrixWorld(true);
   const CELL = 4;
-  const bx0 = Math.floor((G.minX - 4) / CELL), bx1 = Math.floor((G.maxX + 4) / CELL);
-  const bz0 = Math.floor((G.minZ - 4) / CELL), bz1 = Math.floor((G.maxZ + 4) / CELL);
+  const bx0 = -16, bx1 = 15, bz0 = -14, bz1 = 13;
   const nbX = bx1 - bx0 + 1, nbZ = bz1 - bz0 + 1;
   const buckets = new Array(nbX * nbZ);
   const tris = []; // flat world-space verts, 9 per tri
@@ -343,11 +337,10 @@ function sampleHeights(park) {
     }
   });
   const T = new Float32Array(tris);
-  for (let iz = 0; iz < G.nz; iz++) {
-    for (let ix = 0; ix < G.nx; ix++) {
-      const lx = G.minX + (G.maxX - G.minX) * ix / (G.nx - 1);
-      const lz = G.minZ + (G.maxZ - G.minZ) * iz / (G.nz - 1);
-      const k = (Math.floor(lz / CELL) - bz0) * nbX + (Math.floor(lx / CELL) - bx0);
+  modelGround = (lx,lz) => {
+      const ix = Math.floor(lx / CELL), iz = Math.floor(lz / CELL);
+      if (ix < bx0 || ix > bx1 || iz < bz0 || iz > bz1) return 0;
+      const k = (iz - bz0) * nbX + (ix - bx0);
       const bucket = buckets[k];
       let y = 0;
       if (bucket) {
@@ -357,7 +350,9 @@ function sampleHeights(park) {
           const bx = T[o9 + 3], by = T[o9 + 4], bz = T[o9 + 5];
           const cx = T[o9 + 6], cy = T[o9 + 7], cz = T[o9 + 8];
           const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-          if (Math.abs(d) < 1e-9) continue; // vertical - a wall, not ground
+          const abx=bx-ax, aby=by-ay, abz=bz-az, acx=cx-ax, acy=cy-ay, acz=cz-az;
+          const nx=aby*acz-abz*acy, nz=abx*acy-aby*acx;
+          if (Math.abs(d) <= .2*Math.hypot(nx,d,nz)) continue;
           const w0 = ((bz - cz) * (lx - cx) + (cx - bx) * (lz - cz)) / d;
           const w1 = ((cz - az) * (lx - cx) + (ax - cx) * (lz - cz)) / d;
           const w2 = 1 - w0 - w1;
@@ -366,9 +361,8 @@ function sampleHeights(park) {
           if (hy <= HEIGHT_CAP && hy > y) y = hy;
         }
       }
-      G.h[iz * G.nx + ix] = y;
-    }
-  }
+      return y;
+  };
 }
 
 // ------------------------------------------------------------------ init

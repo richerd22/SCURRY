@@ -249,7 +249,9 @@ function settleHorizontal(pos, circles, boxes, walls, radius, climbing, sameCell
     for (const w of walls) {
       const dx = w.x1 - w.x0, dz = w.z1 - w.z0;
       const length2 = dx * dx + dz * dz;
-      const t = Math.max(0, Math.min(1, ((pos.x - w.x0) * dx + (pos.z - w.z0) * dz) / (length2 || 1)));
+      const projection = ((pos.x - w.x0) * dx + (pos.z - w.z0) * dz) / (length2 || 1);
+      if ((projection < 0 && w.joinStart) || (projection > 1 && w.joinEnd)) continue;
+      const t = Math.max(0, Math.min(1, projection));
       const top = segmentHeight(w,t,'maxY0','maxY1','maxY');
       if (pos.y + BODY_HEIGHT <= (w.minY ?? -Infinity) ||
           pos.y >= (top ?? Infinity) - .005) continue;
@@ -283,4 +285,3 @@ export function resolveHorizontal(pos, circles, boxes, walls, radius, climbing =
   pos.x=x;pos.z=z;
   return settleHorizontal(pos,circles,boxes,walls,radius,climbing);
 }
-

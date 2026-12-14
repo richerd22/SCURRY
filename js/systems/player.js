@@ -342,7 +342,7 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
   }
 }
 
-export function updatePlayer(dt, camera) {
+export function updatePlayer(dt, camera, observeSubstep) {
   const P = S.player;
   if (P.onSwanBoat) { syncPlayerCamera(camera); animatePaws(dt,camera); return; }
   if (P.biteCooldown > 0) P.biteCooldown -= dt;
@@ -382,7 +382,8 @@ export function updatePlayer(dt, camera) {
       const t = nearestTrunk(P.pos);
       if (t) {
         const toward = ((t.x - P.pos.x) * wx + (t.z - P.pos.z) * wz) / wl;
-        if (mayAttachToTrunk(P, t, toward)) {
+        const side = Math.abs((t.x - P.pos.x) * wz - (t.z - P.pos.z) * wx) / wl;
+        if (side < t.r + RADIUS && mayAttachToTrunk(P, t, toward)) {
           P.climbing = t;
           P.grounded = false; // climbing is not standing on the lawn
           P.climbAngle = Math.atan2(P.pos.x - t.x, P.pos.z - t.z);
@@ -394,7 +395,10 @@ export function updatePlayer(dt, camera) {
     else {
       const steps = Math.max(1, Math.ceil(dt / PHYSICS_DT));
       const subDt = dt / steps;
-      for (let i = 0; i < steps; i++) moveSubstep(subDt, wx, wz, wl, mag, speed);
+      for (let i = 0; i < steps; i++) {
+        moveSubstep(subDt, wx, wz, wl, mag, speed);
+        observeSubstep?.(subDt);
+      }
     }
   }
   if (P.grounded && P.moving) runPhase += dt * (P.sprinting ? 16 : 10);

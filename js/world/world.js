@@ -6,11 +6,13 @@ import { S, MAP } from '../state.js';
 import { meshTerrainHeight } from '../systems/collision.js';
 import { createPathProximityIndex } from './path-index.js';
 import { seededRandom } from './seeded-random.js';
-import { makeParkFenceLayout } from './fence-layout.js';
+import { makeParkFenceLayout, PARK_FENCE_RUNS, trimFenceRuns } from './fence-layout.js';
+import { PARK_ENTRANCES } from './entrance-layout.js';
+import { registerSweepTarget } from './sweep-targets.js';
 import { buildParkEntrances } from './gate-art.js';
 import { insideParkLawn } from './ground-rules.js';
 import { GARDEN_LAGOON_SHORE,GARDEN_ISLAND_SHORE,lagoonContains,lagoonBasin } from './garden-lagoon-layout.js';
-import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE } from './boston-landmark-layout.js';
+import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE, STATE_HOUSE } from './boston-landmark-layout.js';
 import { groundDetailTex, cityFacade, glassFacade, clockTex, cloudTex, graniteTex } from './textures.js';
 import { buildBeaconRow, buildCharlesStreet, buildRingBlocks, buildSouthWestRows, buildTremontRow } from './streetwalls.js';
 
@@ -483,7 +485,11 @@ function buildPondCurbs(scene) {
 // of independent fence objects. Panels follow the *actual* hill gradient.
 function buildPerimeter(scene) {
   const iron = new THREE.MeshStandardMaterial({color:0x22252a,roughness:0.54,metalness:0.75});
-  const {posts,pickets,panels}=makeParkFenceLayout(groundHeight);
+  const {x,z,halfWidth,halfDepth}=STATE_HOUSE;
+  const runs=trimFenceRuns(PARK_FENCE_RUNS,{
+    minX:x-halfWidth,maxX:x+halfWidth,minZ:z-halfDepth,maxZ:z+halfDepth,
+  });
+  const {posts,pickets,panels}=makeParkFenceLayout(groundHeight,undefined,undefined,runs);
   const dummy=new THREE.Object3D();
   const xAxis=new THREE.Vector3(1,0,0);
   const heading=new THREE.Vector3();
@@ -526,13 +532,37 @@ function buildPerimeter(scene) {
       rail.setMatrixAt(i*2+level,dummy.matrix);
     }
     const top=(p.y0+p.y1)/2+.975;
+    const before=panels[i-1],after=panels[i+1];
     S.walls.push({x0:p.x0,z0:p.z0,x1:p.x1,z1:p.z1,
-      r:.055,minY:-2,maxY:top,maxY0:p.y0+.975,maxY1:p.y1+.975});
+      r:.055,minY:-2,maxY:top,maxY0:p.y0+.975,maxY1:p.y1+.975,
+      joinStart:before?.x1===p.x0&&before.z1===p.z0,
+      joinEnd:after?.x0===p.x1&&after.z0===p.z1});
     S.platformSegments.push({x0:p.x0,z0:p.z0,x1:p.x1,z1:p.z1,
       r:.19,y:top,y0:p.y0+.975,y1:p.y1+.975,jumpOnly:true});
   }
   rail.instanceMatrix.needsUpdate=true;
   scene.add(rail);
+  let run = [];
+  for (const [i,p] of panels.entries()) {
+    run.push(p);
+    const next = panels[i+1];
+    if (next && next.x0 === p.x1 && next.z0 === p.z1) continue;
+    const first = run[0];
+    const dx=p.x1-first.x0,dz=p.z1-first.z0,length=Math.hypot(dx,dz);
+    const point = t => {
+      const x=first.x0+dx*t,z=first.z0+dz*t;
+      const panel=run.find(p=>x>=Math.min(p.x0,p.x1)&&x<=Math.max(p.x0,p.x1)&&
+        z>=Math.min(p.z0,p.z1)&&z<=Math.max(p.z0,p.z1));
+      const u=panel ? Math.hypot(x-panel.x0,z-panel.z0)/panel.length : 0;
+      return [x,(panel ? panel.y0+(panel.y1-panel.y0)*u : first.y0)+.975,z];
+    };
+    const hasPier=(x,z)=>PARK_ENTRANCES.some(({axis,fixed,lo,hi}) =>
+      axis==='x' ? z===fixed&&(x===lo||x===hi) : x===fixed&&(z===lo||z===hi));
+    const margin=(x,z)=>hasPier(x,z) ? .72 : .3;
+    registerSweepTarget('park', `Fence ${first.x0},${first.z0} → ${p.x1},${p.z1}`, 'rail',
+      point(margin(first.x0,first.z0)/length),point(1-margin(p.x1,p.z1)/length),[rail]);
+    run = [];
+  }
   // Landmarks at the *existing* breaks in the ironwork; entrance passages
   // remain unobstructed and stone piers register real solid colliders.
   buildParkEntrances(scene,groundHeight);

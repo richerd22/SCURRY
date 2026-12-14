@@ -13,7 +13,9 @@ const state=read('../js/state.js');
 const pathExpr=world.match(/export const PATHS = (\[[\s\S]*?\n\]);/);
 const boundsExpr=state.match(/export const MAP = (\{[\s\S]*?\n\});/);
 assert.ok(pathExpr&&boundsExpr,'canonical path/map extraction must remain available');
-const PATHS=runInNewContext(pathExpr[1],{PARK_ST_HEADHOUSE:{x:160,z:-85}});
+const {PARK_ST_HEADHOUSE}=await import('data:text/javascript;base64,'+
+ Buffer.from(read('../js/world/boston-landmark-layout.js')).toString('base64'));
+const PATHS=runInNewContext(pathExpr[1],{PARK_ST_HEADHOUSE});
 const MAP=runInNewContext('('+boundsExpr[1]+')');
 function safe(x,z){
  const L=MAP.lagoon,F=MAP.frogPond;
