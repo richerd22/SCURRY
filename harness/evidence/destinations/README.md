@@ -46,8 +46,10 @@ SCURRY_TEST_MODE=visuals node harness/browser-smoke.mjs
 The `?qa=1&diag=1` sweep retains **164** real-input legs from the
 current PR #47 base (including the four extra legs beyond
 the original 160), with 0 incomplete legs, 0 penetrations, 0 snags and
-0 fall-throughs. Its separate 27-leg arena grid also checks that clear
-paths traverse and solid approaches stop instead of crossing a wall.
+0 fall-throughs. The separate arena grid also checks that clear paths
+traverse and solid approaches stop instead of crossing a wall; it now
+includes both directions of the west seating stairs and a sideways
+approach to a northeast ramp rail post (30 grid legs total).
 
 The terrain triangle survey reported 651 samples, 0 negative residuals
 beyond tolerance, and residual extrema of −0.0000022 m and +0.06615 m.

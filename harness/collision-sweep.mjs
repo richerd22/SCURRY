@@ -79,6 +79,7 @@ try {
       ['west basket support',[-13,0,0],[-23,0,0],false,false],
       ['northeast ramp',[12.75,7.394,-32],[12.75,8.198,-34],true,true],
       ['west seating stairs',[-6,0,-9],[-6,1.26,-12.6],true,true],
+      ['northeast ramp rail post',[14.5,3,-21.1],[15.55,3,-21.1],false,false],
       ['southwest bowl seats',[-30,6.10,-24],[-31,0,-24],true,false],
       ['southwest seat wall',[-34.2,5.46,-24],[-30,0,-24],false,false],
       ['southwest tier',[-34.2,5.46,-24],[-36,0,-24],false,false],

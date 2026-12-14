@@ -108,7 +108,8 @@ export function buildArena(group) {
   const ramp = new THREE.Mesh(geometry,concrete);
   ramp.receiveShadow=true; physics.add(ramp);
   for (const x of [10.33,15.17]) for (let z=-14.5;z>back;z-=1.1) {
-    rails.push([x,(front-z)*.402+.46,z,.075,.92,.075]);
+    const post=add(trim,x,(front-z)*high/(front-back)+.46,z,.075,.92,.075);
+    post.userData.wallOnly=true;
   }
   for (const x of [10.33,15.17]) {
     const rail=part(group,trim,x,high/2+.93,(front+back)/2,.08,.1,Math.hypot(high,front-back));

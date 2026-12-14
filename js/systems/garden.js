@@ -202,7 +202,8 @@ function sampleHeights(park) {
       const acx=c[0]-a[0], acy=c[1]-a[1], acz=c[2]-a[2];
       const nx=aby*acz-abz*acy, ny=abz*acx-abx*acz, nz=abx*acy-aby*acx;
       const limit = .2*Math.hypot(nx,ny,nz);
-      const target = ny > limit ? buckets : Math.abs(ny) <= limit ? wallBuckets : null;
+      const target = Math.abs(ny) <= limit ? wallBuckets :
+        ny > limit && !o.userData.wallOnly ? buckets : null;
       if (!target) continue;
       const ti = tris.length;
       tris.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
