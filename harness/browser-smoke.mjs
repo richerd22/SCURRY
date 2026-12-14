@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { checkParkGrounding } from './park-grounding.mjs';
 
 const base = process.env.SCURRY_BASE_URL || 'http://127.0.0.1:8000';
 const suite = process.env.SCURRY_TEST_MODE || 'all';
@@ -193,6 +194,7 @@ async function checkGameplay() {
     await page.locator('#title').click({timeout:30000});
     await page.waitForFunction(() => window.__scurryQA.state().started, null, {timeout:15000});
     const start = await get();
+    await checkParkGrounding(page);
     const fleet=await page.evaluate(()=>window.__scurryQA.surveySwanFleet());
     assert.equal(fleet.length,3,'actual 3-boat fleet');
     for(const b of fleet){

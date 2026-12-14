@@ -4,11 +4,11 @@
 
 import * as THREE from 'three';
 import { S } from '../state.js';
-import { groundHeight, isGrass } from '../world/world.js';
+import { groundHeight, visibleGroundHeight, isGrass } from '../world/world.js';
 import { gardenBridgeDeck,gardenBridgeHeight } from '../world/garden-lagoon-layout.js';
 import { sfx } from './audio.js';
 import { toast, setGossip } from '../ui/hud.js';
-import { setCarriedVisual } from './player.js';
+import { setCarriedVisual, surfaceAt } from './player.js';
 import { crossedPantryMilestone, pantryMilestoneMessage } from './winter-pantry.js';
 
 const FOOD_STYLE = {
@@ -44,8 +44,11 @@ function makeFoodMesh(type) {
 }
 
 export function spawnFood(type, x, z, opts = {}) {
-  const mesh = makeFoodMesh(type);
-  const gy = opts.y !== undefined ? opts.y : groundHeight(x, z);
+  const gy = opts.y ?? visibleGroundHeight(x, z);
+  return placeFood(type, makeFoodMesh(type), x, z, gy, opts);
+}
+
+function placeFood(type, mesh, x, z, gy, opts = {}) {
   mesh.position.set(x, gy + 0.05, z);
   S.scene.add(mesh);
   // Preserve an explicitly placed floor (arena parquet, Esplanade lawn,
@@ -59,6 +62,13 @@ export function spawnFood(type, x, z, opts = {}) {
 }
 
 const projectiles = [];
+function releasedFoodFloor(x, z, footY) {
+  const p = S.player;
+  if (p.inBurrow || p.inHollow || p.inMBTA || p.inFenway || p.inGarden ||
+      p.inCityHall || p.inEsplanade) return visibleGroundHeight(x,z);
+  return surfaceAt(x, z, footY, 0.015);
+}
+
 export function tossFood(type, from, to) {
   const mesh = makeFoodMesh(type);
   mesh.position.copy(from);
@@ -66,15 +76,17 @@ export function tossFood(type, from, to) {
   // All toss endpoints settle onto the home terrain. Precompute a real
   // end height rather than mixing target.y=0 with another ground correction
   // in each frame (that used to dip below ground near touchdown).
-  const target = new THREE.Vector3(to.x, groundHeight(to.x, to.z) + 0.05, to.z);
-  projectiles.push({ mesh, type, from: from.clone(), to: target, t: 0, dur: 0.55 });
+  const floorY = gardenBridgeDeck(to.x, to.z, to.y)
+    ? gardenBridgeHeight(to.x) : releasedFoodFloor(to.x, to.z, to.y);
+  const target = new THREE.Vector3(to.x, floorY + 0.05, to.z);
+  projectiles.push({ mesh, type, from: from.clone(), to: target, floorY, t: 0, dur: 0.55 });
 }
 
 // ambient spawns near benches, carts, trash cans
 const AMBIENT = [
-  ['acorn', 30, -58], ['acorn', 92, -24], ['peanut', 55, -16], ['pretzel', 124, 52],
-  ['acorn', 15, 66], ['peanut', 172, 4], ['acorn', -100, -18], ['peanut', -160, 18],
-  ['sandwich', 44, -22], ['acorn', 110, 30], ['peanut', -88, 60], ['acorn', 66, 84],
+  ['acorn', 30, -58], ['acorn', 92, -25], ['peanut', 55, -10], ['pretzel', 124, 52],
+  ['acorn', 15, 66], ['peanut', 172, 4], ['acorn', -100, -18], ['peanut', -163, 18],
+  ['sandwich', 44, -26], ['acorn', 108, 30], ['peanut', -88, 60], ['acorn', 66, 84],
   ['pretzel', -20, -50], ['acorn', 190, -56], ['peanut', 8, -84], ['acorn', -150, -60],
 ];
 let respawnTimer = 8;
@@ -83,8 +95,10 @@ export function initFood() {
   for (const [type, x, z] of AMBIENT) spawnFood(type, x, z, { source: 'ambient' });
   // blanket food: stealable
   for (const b of S.blankets) {
-    spawnFood('sandwich', b.x + 0.4, b.z - 0.3, { steal: true, blanket: b, y: b.gy + 0.06 });
-    spawnFood('pretzel', b.x - 0.5, b.z + 0.5, { steal: true, blanket: b, y: b.gy + 0.06 });
+    const sandwichX = b.x + 0.4, sandwichZ = b.z - 0.3;
+    const pretzelX = b.x - 0.5, pretzelZ = b.z + 0.5;
+    spawnFood('sandwich', sandwichX, sandwichZ, { steal: true, blanket: b, y: b.clothHeight(sandwichX, sandwichZ) });
+    spawnFood('pretzel', pretzelX, pretzelZ, { steal: true, blanket: b, y: b.clothHeight(pretzelX, pretzelZ) });
   }
   // trash can jackpots: interactable digs
   for (const c of S.trashCans || []) {
@@ -98,7 +112,7 @@ export function initFood() {
         sfx.dig();
         if (Math.random() < 0.8) {
           const type = ['pretzel', 'sandwich', 'peanut'][(Math.random() * 3) | 0];
-          tossFood(type, new THREE.Vector3(c.x, 1.1, c.z), new THREE.Vector3(S.player.pos.x, 0, S.player.pos.z));
+          tossFood(type, new THREE.Vector3(c.x, c.y + 1.1, c.z), S.player.pos);
           toast('jackpot. perfectly good food, thrown away. humans.', 2.6);
         } else {
           toast('just a banana peel. tragic.', 2.2);
@@ -116,7 +130,7 @@ export function dropCarried() {
   // Released food stays on the physical deck when both feet and snack
   // are inside the rail footprint; beyond the edge it falls to ground.
   const onDeck=gardenBridgeDeck(P.x,P.z,P.y)&&gardenBridgeDeck(x,z);
-  const item=spawnFood(S.carried,x,z,onDeck?{y:gardenBridgeHeight(x)}:{});
+  const item=spawnFood(S.carried,x,z,{y:onDeck?gardenBridgeHeight(x):releasedFoodFloor(x,z,P.y)});
   S.carried = null;
   setCarriedVisual(null);
   return item;
@@ -129,8 +143,8 @@ export function updateFood(dt) {
     p.t += dt / p.dur;
     if (p.t >= 1) {
       projectiles.splice(i, 1);
-      S.scene.remove(p.mesh);
-      spawnFood(p.type, p.to.x, p.to.z);
+      p.mesh.rotation.x = 0;
+      placeFood(p.type, p.mesh, p.to.x, p.to.z, p.floorY);
     } else {
       p.mesh.position.lerpVectors(p.from, p.to, p.t);
       p.mesh.position.y += Math.sin(p.t * Math.PI) * 1.1;
@@ -156,7 +170,9 @@ export function updateFood(dt) {
     for (const food of S.foods) if (food.source === 'ambient') ambientCount++;
     if (ambientCount < 20) {
       const [type, x, z] = AMBIENT[(Math.random() * AMBIENT.length) | 0];
-      spawnFood(type, x + (Math.random() - 0.5) * 6, z + (Math.random() - 0.5) * 6,
+      const nx = x + (Math.random() - 0.5) * 6, nz = z + (Math.random() - 0.5) * 6;
+      const safe = (nx < 172 || nz > -72) && isGrass(nx, nz);
+      spawnFood(type, safe ? nx : x, safe ? nz : z,
         { source: 'ambient' });
     }
   }
@@ -174,9 +190,8 @@ export function updateFood(dt) {
 // height sample each frame (critical for Esplanade, TD Garden and roofs).
 // Per-source audit of intended dy (food mesh y minus feet y):
 //   ground spawns / respawns / drops / swaps / beg + trash-can tosses
-//     (all land via spawnFood with no y): groundHeight + 0.05, dy ~0.05
-//     (worst slope case, the terrace-edge ambient acorn: ~0.55)
-//   blanket steal food: mesh pinned at blanket gy + 0.11, dy ~0.11
+//     rendered ground + 0.05 (or deck at bridge height), dy ~0.05
+//   blanket steal food: mesh pinned 0.05m above the local cloth
 //   ground food grabbed from a low walkable surface beside it
 //     (bandstand stage gy+1.1, bridge deck 1.15, monument step gy+1.2):
 //     dy up to ~1.25 - the highest intended case, sets the gate floor
@@ -211,7 +226,10 @@ export function nearestFoodAction() {
         // The crow, goose or another input may already have consumed it
         // since the last prompt scan. Never remove a different inventory item.
         if (!canReachFood(best, P) || !removeFood(best)) return;
-        if (S.carried) spawnFood(S.carried, P.x - 0.4, P.z + 0.3);
+        if (S.carried) {
+          const x = P.x - 0.4, z = P.z + 0.3;
+          spawnFood(S.carried, x, z, { y: releasedFoodFloor(x,z,P.y) });
+        }
         if (!b.lookingAway) {
           S.rangerAlert = 14;
           S.spottedFlash = 3;
@@ -230,7 +248,10 @@ export function nearestFoodAction() {
     action: () => {
       if (!canReachFood(best, P) || !removeFood(best)) return;
       const old = S.carried;
-      if (old) spawnFood(old, P.x + 0.4, P.z + 0.3);
+      if (old) {
+        const x = P.x + 0.4, z = P.z + 0.3;
+        spawnFood(old, x, z, { y: releasedFoodFloor(x,z,P.y) });
+      }
       takeFood(best.type);
     },
   };
