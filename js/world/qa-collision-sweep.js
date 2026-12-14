@@ -114,6 +114,24 @@ export function createCollisionSweep({player, scene, place, step, diag}) {
   return Object.freeze({
     active: () => active,
     finish: () => { active = false; },
+    prepareApproach(x,y,z,yaw) {
+      place(x,y,z,yaw);
+      active = true;
+    },
+    approach(steps) {
+      const point=()=>({x:player.pos.x,y:player.pos.y,z:player.pos.z});
+      const start=point();
+      let maxRise=0,previousY=start.y;
+      const sample=()=>{
+        maxRise=Math.max(maxRise,player.pos.y-previousY);
+        previousY=player.pos.y;
+      };
+      for (let i=0;i<steps;i++) {
+        step(DT,sample);
+        sample();
+      }
+      return {start,end:point(),maxRise,steps};
+    },
     inventory: realm => (sweepTargets.get(realm) || []).map(({name,kind}) => ({name,kind})),
     prepare(realm,index,reverse) {
       route = sweepTargets.get(realm)?.[index];

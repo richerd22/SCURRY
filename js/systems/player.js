@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { visibleGroundHeight, inWater } from '../world/world.js';
-import { walkSurface, resolveHorizontal, createSurfaceIndex, createObstacleIndex } from './collision.js';
+import { walkSurface, resolveHorizontal, resolveHeightfieldSide, createSurfaceIndex, createObstacleIndex } from './collision.js';
 import { advanceJumpIntent, resetJumpIntent } from './jump.js';
 import { targetFov, stepFov } from './camera-feel.js';
 import { mayAttachToTrunk, mayTransferToCanopy } from './climb-gate.js';
@@ -305,7 +305,11 @@ function moveSubstep(dt, wx, wz, wl, mag, speed) {
     P.vel.y -= 15.5 * dt;
   }
   const wishX = P.pos.x + P.vel.x * dt, wishZ = P.pos.z + P.vel.z * dt;
-  P.pos.x = wishX; P.pos.z = wishZ;
+  if (P.inGarden && S.realmGround.garden) {
+    resolveHeightfieldSide(P.pos,wishX,wishZ,oldY+(wasGrounded ? STEP_UP : 0),S.realmGround.garden);
+  } else {
+    P.pos.x = wishX; P.pos.z = wishZ;
+  }
   if (!wasGrounded) P.pos.y += P.vel.y * dt;
 
   // Ground first, then walls: standing ON a bench/roof must not trigger its

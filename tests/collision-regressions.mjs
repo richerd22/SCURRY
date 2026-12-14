@@ -6,7 +6,20 @@ import { test } from 'node:test';
 // Data URL works even in Node releases that assume .js is CommonJS without package.json.
 const src = readFileSync(new URL('../js/systems/collision.js', import.meta.url), 'utf8');
 const collision = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
-const { meshTerrainHeight, walkSurface, resolveHorizontal } = collision;
+const { meshTerrainHeight, walkSurface, resolveHorizontal, resolveHeightfieldSide } = collision;
+
+test('a heightfield rise above step height blocks entry but permits sliding, steps and downhill travel', () => {
+  const heightAt=(x,z)=>x>=0 ? 2.85 : z>=.1 ? .5 : 0;
+  const p={x:-.01,y:0,z:0};
+  resolveHeightfieldSide(p,.02,0,1.3,heightAt);
+  assert.deepEqual(p,{x:-.01,y:0,z:0});
+  resolveHeightfieldSide(p,.02,.12,1.3,heightAt);
+  assert.deepEqual(p,{x:-.01,y:0,z:.12});
+  resolveHeightfieldSide(p,.02,.12,2.85,heightAt);
+  assert.deepEqual(p,{x:.02,y:0,z:.12});
+  resolveHeightfieldSide(p,-.01,.12,2.85,heightAt);
+  assert.deepEqual(p,{x:-.01,y:0,z:.12});
+});
 
 test('the ground matches the two triangles of the rendered PlaneGeometry', () => {
   const g = new Float32Array([0, 0, 0, 2]);

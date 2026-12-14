@@ -2,6 +2,16 @@
 // Player.position.y is the squirrel's FEET (not its eye height).
 const BODY_HEIGHT = 0.25;
 
+export function resolveHeightfieldSide(pos, x, z, ceiling, heightAt) {
+  if (heightAt(x, z) <= ceiling) {
+    pos.x = x; pos.z = z;
+  } else if (x !== pos.x && heightAt(x, pos.z) <= ceiling) {
+    pos.x = x;
+  } else if (z !== pos.z && heightAt(pos.x, z) <= ceiling) {
+    pos.z = z;
+  }
+}
+
 export function meshTerrainHeight(grid, x, z, minX, maxX, minZ, maxZ, nx, nz) {
   if (!grid || x < minX || x > maxX || z < minZ || z > maxZ) return null;
   const fx = (x - minX) * nx / (maxX - minX);

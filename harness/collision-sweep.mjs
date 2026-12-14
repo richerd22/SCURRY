@@ -5,6 +5,7 @@ import { chromium } from 'playwright';
 const base = process.env.SCURRY_BASE_URL || 'http://127.0.0.1:8000';
 const out = '.ci/browser-smoke';
 const results = [];
+const approaches = [];
 const browser = await chromium.launch({headless:true,args:[
   '--use-angle=swiftshader','--enable-unsafe-swiftshader','--disable-gpu-sandbox',
 ]});
@@ -48,6 +49,25 @@ try {
     await page.evaluate(() => window.__scurryCollisionSweep.finish());
   };
 
+  const approach = async (name,x,z,yaw,steps,check) => {
+    await page.evaluate(({x,z,yaw}) => {
+      const qa=window.__scurryQA;
+      qa.place(x,0,z,yaw);
+      window.__scurryCollisionSweep.prepareApproach(x,qa.state().floor,z,yaw);
+    },{x,z,yaw});
+    await page.keyboard.down('w');
+    let trace;
+    try { trace=await page.evaluate(steps=>window.__scurryCollisionSweep.approach(steps),steps); }
+    finally {
+      await page.keyboard.up('w');
+      await page.evaluate(()=>window.__scurryCollisionSweep.finish());
+    }
+    approaches.push({name,...trace});
+    writeFileSync(out+'/collision-sweep.json',JSON.stringify({results,approaches,errors},null,2));
+    console.log('COLLISION APPROACH',name,JSON.stringify(trace));
+    check(trace);
+  };
+
   await sweep('park');
   await portal('dive into the burrow','inBurrow');
   for (const [realm,label,flag] of [
@@ -64,12 +84,18 @@ try {
       }
     }
     await sweep(realm);
+    if (realm==='garden') {
+      await approach('TD Garden lower bowl',-5987,6000.85,-Math.PI/2,90,({start,end,maxRise})=>{
+        assert.ok(end.x>start.x+.7,'the parquet approach must make progress');
+        assert.ok(end.x<-5986 && maxRise<=1.3,'the bowl must block the stride, not lift the player onto the tier');
+      });
+    }
     await portal('dive back to the burrows','inBurrow');
   }
   const counts = Object.fromEntries(['penetration','snag','fallThrough'].map(metric =>
     [metric,results.filter(row => row.first[metric]).length]));
   const incomplete = results.filter(row => !row.completed || row.meshSamples === 0).length;
-  writeFileSync(out+'/collision-sweep.json',JSON.stringify({counts,incomplete,results,errors},null,2));
+  writeFileSync(out+'/collision-sweep.json',JSON.stringify({counts,incomplete,results,approaches,errors},null,2));
   console.log('COLLISION SWEEP '+JSON.stringify({legs:results.length,incomplete,...counts}));
   assert.deepEqual(errors,[]);
   assert.deepEqual({incomplete,...counts},{incomplete:0,penetration:0,snag:0,fallThrough:0});

@@ -269,6 +269,9 @@ function commitGardenModel(){
  });
  gardenScene.add(park);
  sampleHeights(park);
+ if(S.debugShot&&S.shotPose==='tdgardenbowl'){
+   S.player.pos.y=gridGround(S.player.pos.x-GDN.x,S.player.pos.z-GDN.z);
+ }
  const walkableMeshes=[];
  park.traverse(o => {
    if (o.isMesh && !RIG_MATS.has(o.material?.name)) walkableMeshes.push(o);
@@ -438,14 +441,6 @@ export function updateGarden(dt) {
     P.pos.x = GDN.x + bx + dx / dl * 0.3;
     P.pos.z = GDN.z + bz + dz / dl * 0.3;
   }
-  // the model's surfaces are the ground here (groundHeight() is the
-  // Common's, and it says 0) - stand on the sampled bowl instead
-  const gy = gridGround(P.pos.x - GDN.x, P.pos.z - GDN.z);
-  if (P.pos.y < gy) {
-    P.pos.y = gy;
-    if (P.vel && P.vel.y < 0) P.vel.y = 0;
-    P.grounded = true;
-  }
 }
 
 // ------------------------------------------------------------ debug poses
@@ -457,9 +452,8 @@ export function debugEnterGarden(which) {
   P.climbing = null; P.vel.set(0, 0, 0); P.grounded = true;
   discovered = true;
   if (which === 'bowl') {
-    // in the lower bowl, south-west seats - y starts low on purpose,
-    // updateGarden settles the squirrel onto the tier
-    P.pos.set(GDN.x - 26, 0.4, GDN.z - 24);
+    // Lower bowl, south-west seats. The model may still be loading.
+    P.pos.set(GDN.x - 26, gridGround(-26,-24), GDN.z - 24);
     P.yaw = Math.atan2(-(0 - -26), -(0 - -24));
     P.pitch = -0.06; // across the court, screen at the frame's top edge
   } else if (which === 'jumbo') {
