@@ -87,8 +87,18 @@ export function buildHatch(group,cx,y,cz) {
   const front=cz-13.2, spring=y+3.45, rx=17.6, ry=13.15;
   probeDestination(group.position,cx,front);
   probeDestination(group.position,cx,cz+13.2);
-  part(group,stage,cx,y+.21,cz,35.2,.42,26.4);
-  part(group,granite,cx,y+.52,cz+.35,34,.3,25.55);
+  group.updateWorldMatrix(true,false);
+  const deck=[
+    part(group,stage,cx,y+.21,cz,35.2,.42,26.4),
+    part(group,granite,cx,y+.52,cz+.35,34,.3,25.55),
+  ];
+  const solids=[];
+  const bounds=new THREE.Box3();
+  const p3=new THREE.Vector3();
+  const solidPart=(...args)=>{
+    const mesh=part(group,...args);
+    solids.push(new THREE.Box3().setFromObject(mesh));
+  };
   const colors=[cream,granite,finish(0xb6a587),finish(0xcbbb9c)];
   const voussoirs=27;
   for(let i=0;i<voussoirs;i++){
@@ -98,8 +108,8 @@ export function buildHatch(group,cx,y,cz) {
     const stone=new THREE.Mesh(geometry,colors[(i*7+Math.floor(i/4))%colors.length]);
     stone.position.set(cx,spring,front);
     stone.castShadow=true;stone.receiveShadow=true;group.add(stone);
+    solids.push(new THREE.Box3().setFromObject(stone));
   }
-  const lining=[];
   for(let j=0;j<7;j++){
     const u=j/6;
     const outerX=17.45-u*10.7,outerY=13.02-u*8.7,depth=3.76;
@@ -110,21 +120,23 @@ export function buildHatch(group,cx,y,cz) {
       const edge=(angle,scale,z)=>[cx+outerX*scale*Math.cos(angle),spring+outerY*scale*Math.sin(angle),z];
       const p=edge(a,1,zi),q=edge(b,1,zi),r=edge(b,.82,zi+depth),s=edge(a,.82,zi+depth);
       verts.push(...p,...q,...r,...p,...r,...s);
+      bounds.makeEmpty();
+      for(const v of [p,q,r,s]) bounds.expandByPoint(p3.fromArray(v).applyMatrix4(group.matrixWorld));
+      solids.push(bounds.clone().expandByScalar(.015));
     }
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.computeVertexNormals();
     const mat=(j%2?wood:copper).clone();mat.side=THREE.DoubleSide;
     const shell=new THREE.Mesh(g,mat);shell.receiveShadow=true;group.add(shell);
-    lining.push(shell);
   }
   for(const side of [-1,1]){
-    part(group,granite,cx+side*16.57,y+1.98,front+1.15,2.05,3.28,2.3);
-    part(group,cream,cx+side*16.56,y+2.99,front+.95,2.12,.4,2.4);
-    part(group,shade,cx+side*16,y+.95,front+11,2.6,1.1,20);
+    solidPart(granite,cx+side*16.57,y+1.98,front+1.15,2.05,3.28,2.3);
+    solidPart(cream,cx+side*16.56,y+2.99,front+.95,2.12,.4,2.4);
+    solidPart(shade,cx+side*16,y+.95,front+11,2.6,1.1,20);
   }
-  part(group,shade,cx,y+2.85,cz+11.8,15,4.6,1);
+  solidPart(shade,cx,y+2.85,cz+11.8,15,4.6,1);
   const sign=enamel(group,{title:'HATCH SHELL',subtitle:'CHARLES RIVER ESPLANADE',
     ink:'#55382a',width:6.5,height:1.03});
   sign.position.set(cx,y+.67,front-.037);sign.rotation.y=Math.PI;
-  return lining;
+  return {deck,solids};
 }

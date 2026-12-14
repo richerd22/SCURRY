@@ -352,13 +352,6 @@ export function buildEsplanade(scene) {
     g.add(b);
   }
 
-  // The raised stage has a solid footprint; approach it from the lawn.
-  S.solidBoxes.push({
-    minX: ESP.x + SHELL.cx - 17.6, maxX: ESP.x + SHELL.cx + 17.6,
-    minZ: ESP.z + SHELL.cz - 13.2, maxZ: ESP.z + SHELL.cz + 13.2,
-    minY: LAND_Y - 1, maxY: LAND_Y + 17,
-  });
-
   // ---- elms: composed, climbable, registered like the park's own
   // (buildCanopy already ran inside buildTrees, so these get no
   // bridges - the path row stands alone, honestly)
@@ -490,7 +483,16 @@ export function buildEsplanade(scene) {
   shell(150, -220, 34, 46, 26, 0);   // one tall tower east
 
   probeDestination(ESP);
-  buildHatch(g,SHELL.cx,PAD.y,SHELL.cz);
+  const {deck,solids}=buildHatch(g,SHELL.cx,PAD.y,SHELL.cz);
+  for(const mesh of deck){
+    const {min,max}=new THREE.Box3().setFromObject(mesh);
+    S.platformBoxes.push({minX:min.x,maxX:max.x,minZ:min.z,maxZ:max.z,y:max.y});
+  }
+  for(const {min,max} of solids){
+    S.solidBoxes.push({minX:min.x,maxX:max.x,minZ:min.z,maxZ:max.z,minY:min.y,maxY:max.y});
+  }
+  registerSweepTarget('esplanade','Hatch Shell stage ascent','realm',
+    [ESP.x+SHELL.cx,PAD.y,ESP.z+10],[ESP.x+SHELL.cx,PAD.y+.67,ESP.z+18],[pad,...deck]);
   readMarker(g,espGround,'inEsplanade',{x:0,z:2.9,yaw:Math.PI,title:'The Hatch Shell',
     subtitle:'CONCERT OVAL  /  ESPLANADE',ink:'#563825',
     text:'The Hatch Shell opened in 1940. Its arch faces the river; the lawn is the audience’s seat.'});

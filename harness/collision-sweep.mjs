@@ -137,7 +137,7 @@ try {
   const incomplete = results.filter(row => !row.completed || row.meshSamples === 0).length;
   writeFileSync(out+'/collision-sweep.json',JSON.stringify({counts,incomplete,results,approaches,arenaGrid,errors},null,2));
   console.log('COLLISION SWEEP '+JSON.stringify({legs:results.length,incomplete,...counts}));
-  assert.equal(results.length,164,'all routes from PR #47 must remain covered');
+  assert.equal(results.length,166,'all routes from PR #47 and both stage directions must remain covered');
   assert.deepEqual(errors,[]);
   assert.deepEqual({incomplete,...counts},{incomplete:0,penetration:0,snag:0,fallThrough:0});
 } finally {
