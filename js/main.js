@@ -1135,7 +1135,6 @@ let lastIdleRender = -Infinity;
 function loop() {
   requestAnimationFrame(loop);
   const rawFrameDt = clock.getDelta();
-  advanceParkModelWork(renderer, scene, camera, S.isTouch);
   if (sweepLocal && window.__scurryCollisionSweep.active()) return;
   const dt = Math.min(0.05, rawFrameDt); // cap simulation step, NOT diagnostic FPS
   perfLadder(rawFrameDt);
@@ -1180,5 +1179,6 @@ function loop() {
     renderer.render(scene, camera);
     lastIdleRender = performance.now();
   }
+  advanceParkModelWork(renderer, scene, camera, S.isTouch);
 }
 loop();

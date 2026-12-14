@@ -3,6 +3,7 @@ export function createModelWorkQueue(now) {
   const heads = [0, 0];
   const next = () => heads[0] < queues[0].length ? 0 : heads[1] < queues[1].length ? 1 : -1;
   return {
+    hasWork: () => next() >= 0,
     enqueue(run, { background = false, exclusive = false } = {}) {
       queues[Number(background)].push({ run, exclusive });
     },
@@ -22,5 +23,26 @@ export function createModelWorkQueue(now) {
         if (task.exclusive) break;
       }
     },
+  };
+}
+
+export function createModelFrameSlot(work, now, requestIdle) {
+  let idleScheduled = false;
+  let waitingSince;
+  return (budget) => {
+    if (idleScheduled || !work.hasWork()) return;
+    waitingSince ??= now();
+    const run = (deadline) => {
+      idleScheduled = false;
+      if (deadline && deadline.timeRemaining() < budget && now() - waitingSince < 50) return;
+      waitingSince = undefined;
+      work.drain(budget, 1);
+    };
+    if (requestIdle) {
+      idleScheduled = true;
+      requestIdle(run, { timeout: Math.max(1, 50 - (now() - waitingSince)) });
+    } else {
+      run();
+    }
   };
 }

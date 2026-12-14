@@ -5,13 +5,17 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
-import { createModelWorkQueue } from './model-work.js';
+import { createModelFrameSlot, createModelWorkQueue } from './model-work.js';
 
 const loader = new GLTFLoader();
+const parkFiles = new THREE.FileLoader().setResponseType('arraybuffer');
 const cache = new Map();
 let pending = 0;
+let parkDecode = Promise.resolve();
 const settleWaiters = [];
-const work = createModelWorkQueue(() => performance.now());
+const now = () => performance.now();
+const work = createModelWorkQueue(now);
+const runFrameSlot = createModelFrameSlot(work, now, globalThis.requestIdleCallback?.bind(globalThis));
 const prepared = new WeakMap();
 const uploaded = new WeakSet();
 const bounds = new WeakMap();
@@ -23,14 +27,28 @@ function settled() {
 
 // -> Promise<{scene, animations} | null>
 export function loadModel(url) {
+  return cacheModel(url, () => loader.loadAsync(url));
+}
+
+function cacheModel(url, load) {
   if (!cache.has(url)) {
     pending++;
-    const p = loader.loadAsync(url).then((g) => ({ scene: g.scene, animations: g.animations }))
+    const p = load().then((g) => ({ scene: g.scene, animations: g.animations }))
       .catch((e) => { console.warn('[scurry] model failed to load:', url, e); return null; });
     p.then(settled);
     cache.set(url, p);
   }
   return cache.get(url);
+}
+
+function loadParkModel(url, background) {
+  return cacheModel(url, async () => {
+    const bytes = await parkFiles.loadAsync(url);
+    const parse = parkDecode.then(() => schedule(
+      () => loader.parseAsync(bytes, THREE.LoaderUtils.extractUrlBase(url)), { background }));
+    parkDecode = parse.catch(() => {});
+    return parse;
+  });
 }
 
 // Resolves once loads and queued park swaps started so far have finished.
@@ -51,34 +69,34 @@ function schedule(run, options) {
 let renderContext;
 export function advanceParkModelWork(renderer, scene, camera, touch) {
   renderContext ??= { renderer, scene, camera };
-  work.drain(touch ? 1.5 : 2.5, touch ? 6 : 10);
+  runFrameSlot(touch ? 0.75 : 1);
 }
 
 async function prepare(template) {
   if (!prepared.has(template)) {
     const { renderer, scene, camera } = renderContext;
-    const textures = new Set();
+    const textures = new Set(), meshes = [];
     template.scene.traverse((node) => {
       if (!node.material) return;
+      if (node.isMesh) meshes.push(node);
       for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
         for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
       }
     });
-    const options = { exclusive: true };
     const warmup = async () => {
       for (const texture of textures) {
+        if (uploaded.has(texture)) continue;
         await schedule(() => {
           if (uploaded.has(texture)) return;
           renderer.initTexture(texture);
           uploaded.add(texture);
-        }, options);
+        });
       }
-      await schedule(() => {
-        if (renderer.extensions.has('KHR_parallel_shader_compile')) {
-          return renderer.compileAsync(template.scene, camera, scene);
+      if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+        for (const mesh of meshes) {
+          await schedule(() => renderer.compileAsync(mesh, camera, scene));
         }
-        renderer.compile(template.scene, camera, scene);
-      }, options);
+      }
     };
     prepared.set(template, warmup());
   }
@@ -90,7 +108,7 @@ async function prepare(template) {
 export async function stageParkModel(url, create, mount, background = false) {
   pending++;
   try {
-    const template = await loadModel(url);
+    const template = await loadParkModel(url, background);
     if (!template) return;
     await prepare(template);
     await schedule(() => mount(create(template), template), { background });
