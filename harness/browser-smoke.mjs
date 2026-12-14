@@ -344,11 +344,11 @@ async function checkGameplay() {
     assert.ok((await get()).grounded,'surface return must be grounded');
 
     // Every off-map destination must be reachable through its burrow door.
-    for (const [entry,flag,marker,description] of [
-      ['long west run','inFenway','home plate',/60 feet/],
-      ['north run','inGarden','parquet',/Alternating grain/],
-      ['east run','inCityHall','city hall plaza',/opened in 1969/],
-      ['river run','inEsplanade','the hatch shell',/opened in 1940/]]) {
+    for (const [entry,flag,note,marker,description] of [
+      ['long west run','inFenway','fenway','home plate',/60 feet/],
+      ['north run','inGarden','tdgarden','parquet',/Alternating grain/],
+      ['east run','inCityHall','cityhall','city hall plaza',/opened in 1969/],
+      ['river run','inEsplanade','esplanade','the hatch shell',/opened in 1940/]]) {
       await choose('dive into the burrow');
       await page.keyboard.press('e');
       await page.waitForFunction(() => window.__scurryQA.state().inBurrow,null,{timeout:10000});
@@ -361,6 +361,10 @@ async function checkGameplay() {
         'portal feet must meet sampled floor in '+flag+': '+JSON.stringify(destination));
       assert.ok(!destination.inBurrow,'portal must leave burrow');
       assert.deepEqual(retiredRequests,[],'visited destinations must not fetch retired models');
+      // Let the first-visit Field Note toast finish dispatching before reading.
+      await page.waitForFunction(id =>
+        JSON.parse(localStorage.getItem('scurry-field-notes-v1'))?.ids?.includes(id),
+        note,{timeout:15000});
       assert.match(await choose('read '+marker),new RegExp(marker,'i'));
       await page.keyboard.press('e');
       await page.waitForFunction(pattern =>
