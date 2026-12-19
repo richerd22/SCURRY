@@ -1,54 +1,9 @@
-// SCURRY - the Fenway neighborhood: the world OUTSIDE the park.
-//
-// Fenway used to sit on a plain grey apron - emerge behind home plate and
-// everything beyond the walls was void. This module builds the surveyed
-// neighborhood around it at the FEN anchor:
-//
-//   - 174 BPDA massing buildings (City of Boston open data, tile BOS_F_5,
-//     PDDL terms - clean to ship), converted from the city's own OBJ
-//     models with surveyed footprints + heights and banked as
-//     assets/models/fenway-neighborhood.glb. Method, filters and the
-//     attribution row: assets-library/models/fenway-neighborhood-bpda/.
-//     Massing shells are the right fidelity out here: this is backdrop,
-//     seen over the walls, not a second detailed park.
-//   - The street grid in the park's own street treatment (asphalt slabs,
-//     raised sidewalks, zebra crossings, iron lamps, parked cars):
-//     Lansdowne St along the Monster, Brookline Ave down the west side,
-//     Boylston St along the south. Jersey St gets NO ribbon - the
-//     Warehouse park model's own photo slabs already fill that corridor
-//     and a ribbon would bury them / poke through them. Van Ness St
-//     likewise stays apron + BPDA shells.
-//   - The CITGO sign, hand-built (code geometry + canvas texture - the
-//     haul's CITGO SketchUp file is terms-unknown and stays out). The
-//     host shell is BPDA model BOS-J3ZCV-XBDQO-P85WZ (the city's catalog
-//     literally names it "CITGO Sign"); the panel stands on that shell's
-//     surveyed Fenway-facing surface at (116.6, -278.5), 18.3 x 18.3 m,
-//     top at the shell's surveyed 27.4 m, facing home plate. Sightlines
-//     were raycast against the converted geometry before building:
-//     CLEAR from the Monster top and the grandstand line, blocked from
-//     field level by the park's own wall - which is also true of the
-//     real sign. It burns at night off S.lampFactor like everything
-//     else out here.
-//
-// PLAYER EXPERIENCE - the clamp stays. The neighborhood is backdrop,
-// deliberately: there is no honest gate out of the park (the grandstand
-// and the Jersey St slabs wall the south, the Monster walls the north),
-// and a teleport hop would break the burrow fiction worse than a fence
-// does. The field, the Monster climb and the burrow door flow are
-// untouched; the squirrel's Fenway stays the field, now with a city
-// around it instead of a void. The street props carry no collision
-// boxes - the player can never reach them.
-//
-// NIGHT - the massing follows the Fenway sky discipline: the walls
-// material sits in S.cityMats, so daycycle drives its emissive windows
-// (a deterministic ~18% of the window grid, warm) and the streetlamp
-// bulbs off the same lamp factor as the park's own rig. Nothing out
-// here glows on its own.
+// Fenway backdrop: authored street walls around Lansdowne, Boylston and Brookline.
 
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { FEN } from './fenway.js';
-import { loadModel } from './models.js';
+import { batchParts, enamel, finish, probeDestination } from './destination-craft.js';
 
 // deterministic little RNG - the layout must be byte-stable run to run
 let _seed = 20261117;
@@ -151,14 +106,14 @@ function citgoCanvas() {
   return c;
 }
 
-// surveyed placement (see header): panel centre on the host shell's
-// Fenway-facing surface, face normal toward home plate.
+// Panel faces home plate across the neighborhood.
 const CITGO_POS = { x: 116.6, z: -278.5 };
 const CITGO_YAW = Math.atan2(-0.4652, 0.8852); // normal -> home plate
 let citgoMat = null;
 
 function buildCitgo(g) {
   const grp = new THREE.Group();
+  probeDestination(g.position,CITGO_POS.x,CITGO_POS.z);
   grp.position.set(CITGO_POS.x, 0, CITGO_POS.z);
   grp.rotation.y = CITGO_YAW;
   const steel = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.8, metalness: 0.3 });
@@ -186,8 +141,7 @@ function buildCitgo(g) {
   back.position.set(0, 18.25, -0.5);
   back.rotation.y = Math.PI;
   grp.add(back);
-  // support legs + crossbar: the shell fills most of this space; where
-  // the photogrammetry dips, the structure reads as the sign's own.
+  // The panel sits on a rooftop frame.
   for (const lx of [-5.5, 5.5]) {
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 9.4, 0.55), steel);
     leg.position.set(lx, 4.7, 0);
@@ -270,57 +224,71 @@ function buildStreets(g) {
 }
 
 // ------------------------------------------------------------ build
-let hoodGroup=null,hoodLoad=null;
-// Background massing is 2.60 MiB. Build the procedural street grid at
-// startup but do NOT fetch city meshes until the squirrel visits Fenway.
-export function buildFenwayHood(scene) {
-  const g = new THREE.Group();
-  g.position.copy(FEN);
-  scene.add(g);
-  buildStreets(g);
-  buildCitgo(g);
-  hoodGroup=g;
-  S.ensureFenwayHoodModel=ensureFenwayHoodModel;
-  S.fenwayHoodAssetStatus='idle';
+function buildBlocks(g) {
+  const {day,glow}=facadeCanvases();
+  const map=new THREE.CanvasTexture(day);
+  map.colorSpace=THREE.SRGBColorSpace;
+  const emissiveMap=new THREE.CanvasTexture(glow);
+  emissiveMap.colorSpace=THREE.SRGBColorSpace;
+  const wall=new THREE.MeshLambertMaterial({map,emissiveMap,emissive:0xffc37a});
+  S.cityMats?.push(wall);
+  const units=[], roofs=[], shopfronts=[], valances=[], mullions=[];
+  const colors=[0xc58e72,0xb88f7b,0xe1bfa4,0xa8a7a1,0xc4b498,0xad7767];
+  function row(x,z,count,alongX,near) {
+    for(let i=0;i<count;i++){
+      const u=(i-(count-1)/2)*24, cx=x+(alongX?u:0), cz=z+(alongX?0:u);
+      const w=17+R()*6,d=12+R()*6;
+      let h=(near?9:15)+R()*(near?9:36);
+      const fromMonster=(cz+57.2)/(CITGO_POS.z+57.2);
+      const sightX=-12+(CITGO_POS.x+12)*fromMonster;
+      if(fromMonster>0&&fromMonster<1&&Math.abs(cx-sightX)<21) {
+        h=Math.min(h,6.1+fromMonster*3);
+      }
+      const p=[cx,h/2,cz], scale=[alongX?w:d,h,alongX?d:w];
+      probeDestination(g.position,cx,cz);
+      units.push({p,s:scale,c:colors[i%colors.length]});
+      roofs.push([cx,h+.26,cz,scale[0]+.55,.52,scale[2]+.55]);
+      roofs.push([cx-1.2,h+.86,cz+2,5,1.2,4]);
+      if(!near)continue;
+      for(let bay=-1;bay<=1;bay++){
+        const bx=cx+(alongX?bay*4.3:0),bz=cz+(alongX?0:bay*4.3);
+        const frontX=bx+(alongX?0:d/2+.02),frontZ=bz+(alongX?d/2+.02:0);
+        const yaw=alongX?0:Math.PI/2;
+        shopfronts.push([frontX,1.68,frontZ,3.87,2.82,.1,yaw]);
+        mullions.push([frontX+(alongX?0:.13),1.68,frontZ+(alongX?.13:0),.11,2.81,.13,yaw]);
+        valances.push([frontX+(alongX?0:.35),3.22,frontZ+(alongX?.35:0),4.04,.44,.82,yaw]);
+      }
+    }
+  }
+  row(10,-88,14,true,true);
+  row(-10,150,14,true,true);
+  row(-149,15,8,false,true);
+  row(28,-122,13,true,false);
+  row(28,-166,13,true,false);
+  row(28,-211,12,true,false);
+  row(43,-263,12,true,false);
+  for(const x of [-236,-202,184,234])row(x,21,10,false,false);
+  row(15,198,13,true,false);
+  row(15,241,13,true,false);
+  g.add(instanced(boxGeo(),wall,units));
+  batchParts(g,finish(0x504c49),roofs);
+  batchParts(g,finish(0x384b4a,.45),shopfronts);
+  batchParts(g,finish(0xa98a5d),mullions);
+  batchParts(g,finish(0x583f35),valances);
+  for(const [x,z,width,height,title] of [[-28,-78.15,10,.85,'LANSDOWNE'],[54,-78.2,9,.9,'JERSEY STREET']]){
+    const sign=enamel(g,{title,subtitle:'FENWAY  /  BOSTON',ink:'#56362d',width,height});
+    sign.position.set(x,4,z);
+  }
 }
 
-// Explicit demand load: the already-built streets and CITGO sign remain
-// usable if the model is missing or a slow network never completes.
-// No deferred callback can teleport the squirrel or mutate ground floors.
-export function ensureFenwayHoodModel(){
-  if(!hoodGroup)return Promise.resolve(null);
-  if(hoodLoad)return hoodLoad;
-  S.fenwayHoodAssetStatus='loading';
-
-  // the surveyed massing: async + best-effort like every sourced model.
-  // The streets and the sign are procedural and stand on their own if
-  // the GLB never lands.
-  hoodLoad=loadModel('assets/models/fenway-neighborhood.glb').then((tpl) => {
-    if(!tpl){S.fenwayHoodAssetStatus='fallback';return null;}
-    const { day, glow } = facadeCanvases();
-    const facadeTex = new THREE.CanvasTexture(day);
-    facadeTex.wrapS = facadeTex.wrapT = THREE.RepeatWrapping;
-    facadeTex.colorSpace = THREE.SRGBColorSpace;
-    facadeTex.anisotropy = 4;
-    const glowTex = new THREE.CanvasTexture(glow);
-    glowTex.wrapS = glowTex.wrapT = THREE.RepeatWrapping;
-    const wallMat = new THREE.MeshLambertMaterial({
-      map: facadeTex, emissiveMap: glowTex, emissive: 0xffc37a, vertexColors: true,
-    });
-    if (S.cityMats) S.cityMats.push(wallMat);
-    const roofMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    tpl.scene.traverse((o) => {
-      if (!o.isMesh) return;
-      if (o.name === 'hood-walls') o.material = wallMat;
-      else if (o.name === 'hood-roofs') o.material = roofMat;
-      o.castShadow = false;   // backdrop: outside the park's shadow framing anyway
-      o.receiveShadow = true;
-    });
-    hoodGroup.add(tpl.scene);
-    S.fenwayHoodAssetStatus='ready';
-    return tpl;
-  });
-  return hoodLoad;
+export function buildFenwayHood(scene) {
+  const g=new THREE.Group();
+  g.position.copy(FEN);
+  probeDestination(FEN);
+  buildStreets(g);
+  buildBlocks(g);
+  buildCitgo(g);
+  scene.add(g);
 }
 
 export function updateFenwayHood(dt) {

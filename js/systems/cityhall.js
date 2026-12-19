@@ -1,52 +1,10 @@
-// SCURRY - City Hall Plaza. The burrows run east too: one old tunnel
-// ends under Government Center, and a squirrel pops up through a
-// planter on the plaza - eleven acres of brick, one enormous concrete
-// argument of a building, and nobody around to argue with. The plaza
-// is empty. The pigeons have opinions but they keep them to
-// themselves. No dogs here either.
-//
-// The building is the BPDA / City of Boston 3D model of Boston City
-// Hall (tile BOS_H_4, CyberCity 3D LOD 1.5 photogrammetry shell -
-// see assets-library/ATTRIBUTION.md, Boston City Hall row). Terms are
-// PDDL (City of Boston open data) - clean to ship, attributed. The
-// haul's detailed City Hall SKPs are terms-unknown and were used as
-// reference only; they are NOT in this game. The shell is a massing
-// model - exterior only, one untextured material - so the plaza
-// around it is composed in code: brick plaza, podium + ceremonial
-// steps, terraced fountain, Government Center headhouse, planters,
-// lamps, streetwall backdrop shells.
-//
-// It lives far off-map at CH (6000, 0, 3000) - due east of the
-// Common, clear of Fenway (6000, 0, 6000), TD Garden (-6000, 0,
-// 6000), the Burrows (3000, 0, 3000) and the Hollow (1000, 0, 1000).
-// The anchor's z is +3000 on purpose, NOT -6000: groundHeight()'s
-// State House terrace term (8.0 * smooth01((x-146)/26) *
-// smooth01((-z-50)/22)) extends infinitely over the x > 172,
-// z < -72 quadrant, so a (6000, -6000) plaza would stand on an 8 m
-// phantom plateau the destination ground cannot argue with. Due
-// east at z +3000 the heightfield answers a clean flat 0. Reachable
-// like the others: a door in the rat market (SOUTH wall - the stall
-// owns the north, Fenway the east, the other Garden the west),
-// signed EASTBOUND / CITY HALL, "E - take the east run" -> emergence
-// through a plaza planter just south of the steps, "E - dive back
-// to the burrows" returns to the market.
-//
-// Model calibration: the banked GLB is already in game-local metres
-// (bounds x -44.99..44.99, y 0..55.86, z -64.07..64.07; the BPDA
-// catalog's Height_Ft 184.4 agrees). It goes in rotated 90 degrees
-// (long axis east-west, like the real building on its site), seated
-// on the plaza podium at y 1.5, its face 13 m north of the podium
-// edge. Ground here is analytic, not sampled: the plaza is flat
-// brick, the podium + steps + fountain are code-built boxes with
-// known heights, so cityGround() answers from the layout table.
-// The clamp is a polygon: the plaza rectangle plus the podium
-// terrace strip in front of the facade - the building itself is
-// scenery you stand in front of, not a floor.
+// City Hall Plaza: brick apron, granite steps and the cantilevered Boston City Hall.
 
 import * as THREE from 'three';
 import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
-import { loadModel } from './models.js';
+import { buildHall } from './civic-craft.js';
+import { probeDestination, readMarker } from './destination-craft.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { TUN, spawnCapAt } from './burrows.js';
@@ -474,52 +432,24 @@ export function buildCityHall(scene) {
   for (let i = 0; i < 5; i++) shell(-124, -16 + i * 30 + srnd() * 5, 24, 24 + srnd() * 26, 28 + srnd() * 8, Math.PI / 2); // west
   for (let i = 0; i < 4; i++) shell(-84 + i * 56 + srnd() * 6, -138, 34 + srnd() * 10, 30 + srnd() * 24, 26, 0);      // north, behind the hall
 
-  scene.add(g);
+  probeDestination(CH);
+  buildHall(g,BLDG.cx,PODIUM_Y,BLDG.cz);
+  readMarker(g,cityGround,'inCityHall',{x:0,z:50,yaw:0,title:'City Hall Plaza',
+    subtitle:'BOSTON  /  CIVIC LANDMARK',ink:'#4b403a',
+    text:'Boston City Hall opened in 1969. Its deep concrete bays sit over a red brick base that extends into the plaza.'});
+  readMarker(g,cityGround,'inCityHall',{x:15,z:-9.6,yaw:0,title:'The Podium',
+    subtitle:'TERRACE  /  GOVERNMENT CENTER',ink:'#4b403a',
+    text:'From this terrace, look up through the concrete fins. The upper floors project over the entrance.'});
+  for (const [x,z,id] of [[0,-9.5,40],[0,-3,41],[FOUNTAIN.cx,49.3,42],[62,14.5,43],[-80,82,44]]) {
+    probeDestination(CH,x,z);
+    spawnCapAt(CH.x+x,CH.z+z,cityGround(x,z)+.04,id);
+  }
+  for (const [kind,x,z] of [['pretzel',58,16],['peanut',-30,66],['peanut',10,55]]) {
+    probeDestination(CH,x,z);
+    spawnFood(kind,CH.x+x,CH.z+z,{y:cityGround(x,z)+.05});
+  }
 
-  // the building itself: async, best-effort, exactly like every other
-  // sourced model in this game. The zone works (plaza, hole, signs,
-  // fountain) even if the GLB never lands.
-  loadModel('assets/models/cityhall.glb').then((tpl) => {
-    if (!tpl) return;
-    const hall = tpl.scene;
-    hall.rotation.y = Math.PI / 2; // long axis east-west
-    hall.position.set(CH.x + BLDG.cx, PODIUM_Y, CH.z + BLDG.cz);
-    hall.traverse((o) => {
-      if (o.isMesh) {
-        // the source material is an untextured photogrammetry grey;
-        // the real building is warm concrete + brick - one warm tone
-        // is the honest LOD read at plaza distance
-        o.material = new THREE.MeshStandardMaterial({ color: 0xa39482, roughness: 0.95 });
-        o.castShadow = true;
-        o.receiveShadow = true;
-      }
-    });
-    scene.add(hall);
-    // No bolt-on dressing on the shell, deliberately: three
-    // attempts (flat fins, vertex-sampled fins, raycast fins)
-    // all fought the envelope. The measured truth (raycast
-    // height grid, harness/chprobe4.js): this is a stepped
-    // wedding-cake massing - a low wing edge at the southern
-    // extreme, the tall face ~8 m behind it stepping 24 m ->
-    // 43.5 m, the 55.86 m crown mid-roof. It already HAS the
-    // building's distinctive profile; what reads flat in
-    // shadowless lowq stills is the single untextured
-    // material, and production env light + shadows carry it,
-    // same as every other sourced model in this game. The
-    // plaza composition around it is the dressing.
-    // a little life: the plaza is empty, but things get dropped.
-    // Caps ride the burrows machinery, food rides food.js - the
-    // trophy cap sits on the podium terrace in front of the facade,
-    // because a squirrel earned this view.
-    spawnCapAt(CH.x + 0, CH.z - 9.5, PODIUM_Y + 0.04, 40);
-    spawnCapAt(CH.x + 0, CH.z - 3, 0.5 + 0.04, 41);
-    spawnCapAt(CH.x + FOUNTAIN.cx, CH.z + 49.3, FOUNTAIN.rimY + 0.04, 42);
-    spawnCapAt(CH.x + 62, CH.z + 14.5, 0.04, 43);
-    spawnCapAt(CH.x - 80, CH.z + 82, 0.04, 44);
-    spawnFood('pretzel', CH.x + 58, CH.z + 16, { y: 0.05 });
-    spawnFood('peanut', CH.x - 30, CH.z + 66, { y: 0.05 });
-    spawnFood('peanut', CH.x + 10, CH.z + 55, { y: 0.05 });
-  });
+  scene.add(g);
 
   // the burrow-side door: a dark mouth on the market's SOUTH wall
   // (the stall owns the north wall, Fenway owns the east, the other

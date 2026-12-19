@@ -275,7 +275,7 @@ function overlapsY(pos, shape) {
     && pos.y < (shape.maxY ?? Infinity) - 0.005;
 }
 
-function settleHorizontal(pos, circles, boxes, walls, radius, climbing, sameCell = null) {
+function settleHorizontal(pos, circles, boxes, walls, radius, climbing, sameCell = null, stepUp = 0) {
   // A fixed two passes can leave the squirrel embedded in a cluster of
   // trunks or a fence/box corner even when a free solution exists. Iterate
   // until there is no overlap; cap pathological/impossible intersections so
@@ -296,8 +296,10 @@ function settleHorizontal(pos, circles, boxes, walls, radius, climbing, sameCell
     }
     for (const b of boxes) {
       if (!overlapsY(pos, b)) continue;
-      const loX = b.minX - radius, hiX = b.maxX + radius;
-      const loZ = b.minZ - radius, hiZ = b.maxZ + radius;
+      if (b.stepable && b.maxY - pos.y <= stepUp) continue;
+      const margin = b.stepable ? 0 : radius;
+      const loX = b.minX - margin, hiX = b.maxX + margin;
+      const loZ = b.minZ - margin, hiZ = b.maxZ + margin;
       if (pos.x <= loX || pos.x >= hiX || pos.z <= loZ || pos.z >= hiZ) continue;
       const l = pos.x - loX, r = hiX - pos.x, n = pos.z - loZ, f = hiZ - pos.z;
       const m = Math.min(l, r, n, f);
@@ -334,14 +336,14 @@ function settleHorizontal(pos, circles, boxes, walls, radius, climbing, sameCell
   return true;
 }
 
-export function resolveHorizontal(pos, circles, boxes, walls, radius, climbing = null, index = null) {
-  if (!index) return settleHorizontal(pos,circles,boxes,walls,radius,climbing);
+export function resolveHorizontal(pos, circles, boxes, walls, radius, climbing = null, index = null, stepUp = 0) {
+  if (!index) return settleHorizontal(pos,circles,boxes,walls,radius,climbing,null,stepUp);
   const x=pos.x,z=pos.z, candidates=index.query(x,z);
   const safe=() => index.sameCell(pos.x,pos.z,x,z);
-  if (settleHorizontal(pos,candidates.circles,candidates.boxes,candidates.walls,radius,climbing,safe)) return true;
+  if (settleHorizontal(pos,candidates.circles,candidates.boxes,candidates.walls,radius,climbing,safe,stepUp)) return true;
   // Any pushed position leaving the initial cell could contact a shape
   // omitted from its candidate list. Discard partial result and replay the
   // exact two-pass full scan from the original XZ.
   pos.x=x;pos.z=z;
-  return settleHorizontal(pos,circles,boxes,walls,radius,climbing);
+  return settleHorizontal(pos,circles,boxes,walls,radius,climbing,null,stepUp);
 }
