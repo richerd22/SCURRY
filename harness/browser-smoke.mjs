@@ -312,11 +312,11 @@ async function checkParkContact(page, touch) {
       const throughFence=interactionLineClear({x:mx-.5,y,z:mz},mx+.5,y+.25,mz);
       const overFence=interactionLineClear({x:mx-.5,y:y+2,z:mz},mx+.5,y+2.25,mz);
       const qa=window.__scurryQA, save=qa.state();
-      const splash=sfx.splash;
+      const land=sfx.land;
       let splashes=0;
-      sfx.splash=()=>splashes++;
+      sfx.land=wet=>{ if (wet) splashes++; };
       try {
-        const land=(x,z)=>{
+        const drop=(x,z)=>{
           qa.place(x,visibleGroundHeight(x,z)+.08,z);
           S.player.grounded=false;S.player.vel.y=-10;
           updatePlayer(.01,S.camera);
@@ -324,9 +324,9 @@ async function checkParkContact(page, touch) {
           return splashes;
         };
         return {roofErrors,stage,columns,throughFence,overFence,
-          drySplashes:land(21,51),wetSplashes:land(MAP.frogPond.x,MAP.frogPond.z)};
+          drySplashes:drop(21,51),wetSplashes:drop(MAP.frogPond.x,MAP.frogPond.z)};
       } finally {
-        sfx.splash=splash;
+        sfx.land=land;
         qa.place(save.pos.x,save.pos.y,save.pos.z,save.yaw);
       }
     });
