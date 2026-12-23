@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { S, MAP } from '../state.js';
 import { groundHeight, distToPaths, inWater, isGrass } from './world.js';
 import { barkTex, leafTex, grassBladeTex } from './textures.js';
-import { loadModel, fitHeight, shadowify } from '../systems/models.js';
+import { stageParkModel, fitModel, shadowify } from '../systems/models.js';
 import { buildCanopy } from '../systems/canopy.js';
 import { GARDEN_ISLAND,isGardenIsland } from './garden-lagoon-layout.js';
 
@@ -365,13 +365,13 @@ function buildHollowTree(scene) {
 // Those registries stay authoritative and are NEVER touched here. When a
 // split GLB loads, its clone is fitted over the matching procedural tree
 // (same x/z, height matched to that tree's registered canopy) and only then
-// is the procedural mesh hidden. If a GLB fails to load, loadModel resolves
+// is the procedural mesh hidden. If a GLB fails to load, the swap is skipped
 // null and the procedural tree simply stays - the park still works.
 // ---------------------------------------------------------------------------
 
 // Measured from the split GLBs (world units of each file): full height,
 // bbox centre, trunk axis near the base, trunk radius near the base.
-// fitHeight centres the canopy bbox; the axis offsets below shift the clone
+// fitModel centres the canopy bbox; the axis offsets below shift the clone
 // back so the TRUNK (what the squirrel climbs) sits on the registered x/z.
 const HERO_TREES = {
   'Tree1.gltf': { h: 6.867, cx: -0.105, cz: -0.126, ax: -0.01, az: 0.03, trunkR: 0.17 },
@@ -391,20 +391,19 @@ function heroYaw(x, z) {
 
 // Build one fitted hero visual: height matched to the tree's registered
 // canopy, trunk axis re-centred on the wrapper origin.
-function heroInstance(file, targetH) {
+function stageHeroTree(file, targetH, mount, background) {
   const meta = HERO_TREES[file];
-  return loadModel('assets/models/' + file).then((tpl) => {
-    if (!tpl) return null;
+  stageParkModel('assets/models/' + file, (tpl) => {
     const m = tpl.scene.clone(true);
-    fitHeight(m, targetH);
+    fitModel(m, tpl, targetH);
     const s = targetH / meta.h;
     m.position.x -= (meta.ax - meta.cx) * s;
     m.position.z -= (meta.az - meta.cz) * s;
     shadowify(m);
     const g = new THREE.Group();
     g.add(m);
-    return { group: g, scale: s, meta };
-  }).catch(() => null);
+    return g;
+  }, (group) => mount(group, meta.trunkR * targetH / meta.h), background);
 }
 
 // Visual height for an elm: registered canopy top plus a crown allowance,
@@ -420,14 +419,12 @@ function swapHeroTrees(scene) {
   if (hollowVisual) {
     const hv = hollowVisual;
     const targetH = elmTargetH(hv.rec);
-    heroInstance('Tree1.gltf', targetH).then((hero) => {
-      if (!hero) return;
-      hero.group.position.set(hv.rec.x, hv.rec.gy, hv.rec.z);
-      scene.add(hero.group);
+    stageHeroTree('Tree1.gltf', targetH, (group, trunkR) => {
+      group.position.set(hv.rec.x, hv.rec.gy, hv.rec.z);
+      scene.add(group);
       hv.trunk.visible = false;
       for (const leaf of hv.leaves) leaf.visible = false;
       // re-seat the knot-hole on the (slimmer) GLB trunk, shrunk to fit it
-      const trunkR = hero.meta.trunkR * hero.scale;
       const f = Math.min(1, Math.max(0.45, trunkR / 1.15));
       hv.hole.scale.set(f, 1.35 * f, 1);
       hv.rim.scale.set(f, 1.35 * f, 1);
@@ -505,13 +502,12 @@ function swapHeroTrees(scene) {
     let use = file;
     // Tree5 is a small squat tree; never blow it up to full elm height.
     if (use === 'Tree5.gltf' && elmTargetH(rec) > 9.5) use = 'Tree3.gltf';
-    heroInstance(use, elmTargetH(rec)).then((hero) => {
-      if (!hero) return;
-      hero.group.position.set(rec.x, rec.gy, rec.z);
-      hero.group.rotation.y = heroYaw(rec.x, rec.z);
-      scene.add(hero.group);
+    stageHeroTree(use, elmTargetH(rec), (hero) => {
+      hero.position.set(rec.x, rec.gy, rec.z);
+      hero.rotation.y = heroYaw(rec.x, rec.z);
+      scene.add(hero);
       group.visible = false;
-    });
+    }, true);
   };
   const groveModels = ['Tree2.gltf', 'Tree4.gltf', 'Tree3.gltf'];
   mall.forEach((e, i) => place(e, mallModels[i % mallModels.length]));

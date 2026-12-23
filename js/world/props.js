@@ -4,24 +4,25 @@
 
 import * as THREE from 'three';
 import { S } from '../state.js';
-import { groundHeight } from './world.js';
+import { visibleGroundHeight } from './world.js';
 import { plankTex, glowTex } from './textures.js';
-import { loadModel, fitHeight } from '../systems/models.js';
+import { stageParkModel, fitModel } from '../systems/models.js';
 
 const iron = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.6, metalness: 0.5 });
 const slat = new THREE.MeshStandardMaterial({ map: plankTex(), roughness: 1 });
 const canMat = new THREE.MeshStandardMaterial({ color: 0x2c4632, roughness: 0.7, metalness: 0.3 });
 
-export const BENCH_SPOTS = [];   // {x, z, rotY, gy} for humans.js to seat people
+export const BENCH_SPOTS = [];
+export const BENCH_SEAT_HEIGHT = 0.545;
 
 const BENCHES = [
   // [x, z, rotY] - facing paths / views
-  [52, -22, 0.4], [70, -14, -0.5], [104, -22, 0.2], [120, 2, 2.6], [88, 26, -2.8],
+  [52, -25, -0.55], [70, -14, 0.45], [104, -22, 0.2], [120, 2, 2.6], [88, 26, -2.8],
   [30, 46, 0.9], [150, 30, -1.4], [176, -24, 1.8], [10, -50, 0.3], [-14, -44, -0.8],
-  [196, 20, -1.57], [40, 88, 0.1], [150, 88, -0.2], [86, -50, 2.9],
-  // Garden benches face the lagoon
+  [193, 20, -1.57], [40, 88, 0.1], [150, 88, -0.2], [86, -50, -1.4],
+  // Garden benches along the lagoon walks
   [-96, -20, 1.9], [-96, 22, 1.4], [-168, -22, -1.8], [-168, 20, -1.2],
-  [-120, -62, 3.1], [-146, 59, 0.2], [-86, -52, 2.6], [-180, 44, -0.9],
+  [-120, -59, 3.1], [-146, 59, 0.2], [-83, -55, 2.6], [-180, 44, -0.9],
 ];
 
 export function buildProps(scene) {
@@ -29,39 +30,43 @@ export function buildProps(scene) {
   buildLamps(scene);
   buildTrashCans(scene);
   buildBlankets(scene);
+  swapBenches();
   buildPretzelCart(scene);
 }
 
 const benchGroups = [];
+const seatGeo = new THREE.BoxGeometry(2.1, 0.09, 0.59);
+const backGeo = new THREE.BoxGeometry(2.1, 0.5, 0.08);
+const legGeo = new THREE.BoxGeometry(0.12, 0.5, 0.55);
 function buildBenches(scene) {
-  const seatGeo = new THREE.BoxGeometry(2.1, 0.09, 0.5);
-  const backGeo = new THREE.BoxGeometry(2.1, 0.5, 0.08);
-  const legGeo = new THREE.BoxGeometry(0.12, 0.5, 0.55);
   for (const [x, z, rotY] of BENCHES) {
-    const gy = groundHeight(x, z);
-    const g = new THREE.Group();
-    const parts = [];
-    const seat = new THREE.Mesh(seatGeo, slat); seat.position.y = 0.5; seat.castShadow = true; g.add(seat); parts.push(seat);
-    const back = new THREE.Mesh(backGeo, slat); back.position.set(0, 0.85, -0.26); back.rotation.x = -0.15; g.add(back); parts.push(back);
-    for (const sx of [-0.9, 0.9]) {
-      const leg = new THREE.Mesh(legGeo, iron); leg.position.set(sx, 0.25, 0); g.add(leg); parts.push(leg);
-    }
-    g.position.set(x, gy, z);
-    g.rotation.y = rotY;
-    scene.add(g);
-    benchGroups.push({ g, parts });
-    BENCH_SPOTS.push({ x, z, rotY, gy });
-    S.solids.push({ x, z, r: 0.8, minY: gy - 0.1, maxY: gy + 0.545 });
-    // The CC0 seat is 2.49m long: three overlapping support discs cover
-    // its actual orientation instead of only the centre of the bench.
-    for (const along of [-0.69, 0, 0.69]) {
-      S.platforms.push({
-        x: x + Math.cos(rotY) * along, z: z - Math.sin(rotY) * along,
-        r: 0.52, y: gy + 0.545,
-      });
-    }
+    BENCH_SPOTS.push(buildBench(scene, x, z, rotY));
   }
-  swapBenches();
+}
+
+function buildBench(parent, x, z, rotY) {
+  const c = Math.cos(rotY), s = Math.sin(rotY);
+  const gy = Math.min(...[-1.12, 1.12].flatMap(dx => [-0.32, 0.32].map(dz =>
+    visibleGroundHeight(x + c * dx + s * dz, z - s * dx + c * dz))));
+  const group = new THREE.Group();
+  const furniture = new THREE.Group();
+  furniture.name = 'park-bench';
+  const seat = new THREE.Mesh(seatGeo, slat); seat.position.y = 0.5; seat.castShadow = true; furniture.add(seat);
+  const back = new THREE.Mesh(backGeo, slat); back.position.set(0, 0.85, -0.26); back.rotation.x = -0.15; furniture.add(back);
+  for (const sx of [-0.9, 0.9]) {
+    const leg = new THREE.Mesh(legGeo, iron); leg.position.set(sx, 0.25, 0); furniture.add(leg);
+  }
+  group.add(furniture);
+  group.position.set(x, gy, z);
+  group.rotation.y = rotY;
+  parent.add(group);
+  benchGroups.push(furniture);
+  const support = { x, z, r: 0.8, minY: gy - 0.1, maxY: gy + BENCH_SEAT_HEIGHT };
+  S.solids.push(support);
+  for (const along of [-0.69, 0, 0.69]) {
+    S.platforms.push({ x: x + c * along, z: z - s * along, r: 0.52, y: support.maxY });
+  }
+  return { x, z, rotY, gy, group, furniture };
 }
 
 // CC0 Bench (Quaternius) replaces the procedural slat benches where it loads
@@ -75,17 +80,18 @@ function buildBenches(scene) {
 // PI inside the group; group transforms, BENCH_SPOTS and solids are untouched.
 const BENCH_MODEL_SCALE = 0.545 / 0.1456;
 function swapBenches() {
-  loadModel('assets/models/Bench.glb').then((tpl) => {
-    if (!tpl) return;
-    for (const { g, parts } of benchGroups) {
+  for (const furniture of benchGroups) {
+    stageParkModel('assets/models/Bench.glb', (tpl) => {
       const m = tpl.scene.clone(true);
       m.scale.setScalar(BENCH_MODEL_SCALE);
       m.rotation.y = Math.PI;
       m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-      for (const p of parts) p.visible = false;
-      g.add(m);
-    }
-  }).catch(() => { /* procedural benches stay */ });
+      return m;
+    }, (m) => {
+      furniture.clear();
+      furniture.add(m);
+    });
+  }
 }
 
 function buildLamps(scene) {
@@ -97,7 +103,7 @@ function buildLamps(scene) {
   for (let x = -20; x <= 180; x += 26) lampSpots.push([x, 88]);
   for (let z = -80; z <= 80; z += 26) { lampSpots.push([106, z]); lampSpots.push([-96, z + 8]); lampSpots.push([-168, z]); }
   for (let z = -70; z <= 70; z += 24) lampSpots.push([54, z]);
-  lampSpots.push([-132, -67], [-132, 67], [-44, -40], [-44, 40], [140, 28], [126, 54]);
+  lampSpots.push([-132, -67], [-132, 67], [-31, -40], [-31, 40], [140, 28], [126, 54]);
   const glowTexture = glowTex();
   // volumetric-feel light cones: additive gradient cones under each bulb,
   // opacity driven by the daycycle lamp factor via S.lampConeMat
@@ -111,8 +117,9 @@ function buildLamps(scene) {
   S.lampConeMat = coneMat;
   const coneGeo = new THREE.ConeGeometry(1.7, 3.3, 12, 1, true);
   let lampIndex = 0;
-  for (const [x, z] of lampSpots) {
-    const gy = groundHeight(x, z);
+  for (const [lx, z] of lampSpots) {
+    const x = lx === -96 && z === -20 ? -91 : lx;
+    const gy = visibleGroundHeight(x, z);
     const g = new THREE.Group();
     const post = new THREE.Mesh(postGeo, iron); post.position.y = 1.7; post.castShadow = true; g.add(post);
     const bulbMat = new THREE.MeshStandardMaterial({ color: 0xd8d4c4, emissive: 0xffb45e, emissiveIntensity: 0 });
@@ -133,7 +140,7 @@ function buildLamps(scene) {
     }
     g.position.set(x, gy, z);
     scene.add(g);
-    S.lamps.push({ sprite, bulbMat, light, cone, x, z });
+    S.lamps.push({ sprite, bulbMat, light, cone, x, z, group: g });
     S.solids.push({ x, z, r: 0.3, minY: gy - 0.1, maxY: gy + 3.45 });
     lampGroups.push({ g, post });
   }
@@ -144,27 +151,57 @@ function buildLamps(scene) {
 // loads cleanly; the emissive bulb + sprite + cone stay ours for the glow.
 const lampGroups = [];
 function swapLampPosts() {
-  loadModel('assets/models/PostLantern.glb').then((tpl) => {
-    if (!tpl) return;
-    for (const { g, post } of lampGroups) {
+  for (const { g, post } of lampGroups) {
+    stageParkModel('assets/models/PostLantern.glb', (tpl) => {
       const m = tpl.scene.clone(true);
-      fitHeight(m, 3.42);
+      fitModel(m, tpl, 3.42);
       m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return m;
+    }, (m) => {
       post.visible = false;
       g.add(m);
-    }
-  }).catch(() => { /* procedural posts stay */ });
+    }, true);
+  }
 }
 
 function buildTrashCans(scene) {
-  const canGeo = new THREE.CylinderGeometry(0.42, 0.38, 0.95, 10);
+  const canGeo = new THREE.CylinderGeometry(0.39, 0.35, 0.86, 16);
+  const ringGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.055, 20);
+  const lidGeo = new THREE.CylinderGeometry(0.32, 0.42, 0.06, 20);
+  const openingGeo = new THREE.CircleGeometry(0.23, 16);
+  const ribGeo = new THREE.BoxGeometry(0.038, 0.79, 0.038);
   const spots = [[46, -20], [108, -24], [156, -20], [64, 44], [116, 46], [-16, -52], [136, 36], [-92, -16], [-168, -43], [-172, 16], [24, -84], [184, 60]];
   for (const [x, z] of spots) {
-    const gy = groundHeight(x, z);
+    const gy = visibleGroundHeight(x, z);
+    const group = new THREE.Group();
     const can = new THREE.Mesh(canGeo, canMat);
-    can.position.set(x, gy + 0.48, z);
+    can.position.y = 0.43;
     can.castShadow = true;
-    scene.add(can);
+    group.add(can);
+    for (const y of [0.045, 0.86]) {
+      const ring = new THREE.Mesh(ringGeo, iron);
+      ring.position.y = y;
+      group.add(ring);
+    }
+    const lid = new THREE.Mesh(lidGeo, canMat);
+    lid.position.y = 0.925;
+    group.add(lid);
+    const opening = new THREE.Mesh(openingGeo, iron);
+    opening.rotation.x = -Math.PI / 2;
+    opening.position.y = 0.956;
+    group.add(opening);
+    const ribs = new THREE.InstancedMesh(ribGeo, iron, 16);
+    const rib = new THREE.Object3D();
+    for (let i = 0; i < ribs.count; i++) {
+      const angle = i * Math.PI / 8;
+      rib.position.set(Math.sin(angle) * 0.372, 0.45, Math.cos(angle) * 0.372);
+      rib.rotation.y = angle;
+      rib.updateMatrix();
+      ribs.setMatrixAt(i, rib.matrix);
+    }
+    group.add(ribs);
+    group.position.set(x, gy, z);
+    scene.add(group);
     S.solids.push({ x, z, r: 0.5, minY: gy - 0.1, maxY: gy + 0.955 });
     S.platforms.push({ x, z, r: 0.4, y: gy + 0.955 });
     (S.trashCans = S.trashCans || []).push(new THREE.Vector3(x, gy, z));
@@ -174,34 +211,57 @@ function buildTrashCans(scene) {
 const BLANKETS = [
   // [x, z, color] on the open lawns
   [22, 56, 0xb84a4a], [36, 30, 0x4a6eb8], [-2, 66, 0xd9c84a],
-  [168, 8, 0x7ab84a], [188, -52, 0xb87ab8], [-108, 66, 0xd97f3b],
+  [168, 8, 0x7ab84a], [188, -45, 0xb87ab8], [-108, 69, 0xd97f3b],
 ];
 function buildBlankets(scene) {
+  const basketMat = new THREE.MeshStandardMaterial({ map: plankTex(), color: 0xc2a267, roughness: 1 });
+  const basketBody = new THREE.BoxGeometry(0.55, 0.28, 0.4);
+  const basketLid = new THREE.BoxGeometry(0.59, 0.045, 0.43);
+  const basketHandle = new THREE.TorusGeometry(0.15, 0.018, 6, 16, Math.PI);
+  const clothHeight = (x, z) => visibleGroundHeight(x, z) + 0.012;
   BLANKETS.forEach(([x, z, color], i) => {
-    const gy = groundHeight(x, z);
+    const gy = visibleGroundHeight(x, z);
     const g = new THREE.Group();
-    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6),
-      new THREE.MeshStandardMaterial({ color, roughness: 1 }));
-    cloth.rotation.x = -Math.PI / 2; cloth.rotation.z = i * 0.7;
-    cloth.position.y = 0.04; cloth.receiveShadow = true;
+    const fabric = new THREE.PlaneGeometry(2.6, 2.6, 16, 16);
+    fabric.rotateX(-Math.PI / 2);
+    fabric.rotateY(i * 0.7);
+    const pos = fabric.attributes.position;
+    const colors = [];
+    const uv = fabric.attributes.uv;
+    const shade = new THREE.Color();
+    for (let j = 0; j < pos.count; j++) {
+      pos.setY(j, clothHeight(x + pos.getX(j), z + pos.getZ(j)) - gy);
+      const stripe = (Math.round(uv.getX(j) * 16) % 4 < 2) + (Math.round(uv.getY(j) * 16) % 4 < 2);
+      shade.setHex(color).multiplyScalar(0.55 + stripe * 0.27);
+      colors.push(shade.r, shade.g, shade.b);
+    }
+    fabric.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    fabric.computeVertexNormals();
+    const cloth = new THREE.Mesh(fabric, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
+    cloth.receiveShadow = true;
     g.add(cloth);
-    // a little picnic basket
-    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 0.4),
-      new THREE.MeshStandardMaterial({ color: 0xa8843c, roughness: 1 }));
-    basket.position.set(0.7, 0.2, 0.6); basket.castShadow = true;
+    const basket = new THREE.Group();
+    const body = new THREE.Mesh(basketBody, basketMat);
+    body.position.y = 0.14; body.castShadow = true; basket.add(body);
+    const lid = new THREE.Mesh(basketLid, basketMat);
+    lid.position.y = 0.29; basket.add(lid);
+    const handle = new THREE.Mesh(basketHandle, basketMat);
+    handle.position.y = 0.3; basket.add(handle);
+    basket.position.set(0.7, clothHeight(x + .7, z + .6) - gy, 0.6);
     g.add(basket);
     g.position.set(x, gy, z);
     scene.add(g);
+    const bench = buildBench(scene, x, z - 1.9, 0);
     S.blankets.push({
       x, z, gy, index: i, mesh:g,
       lookingAway: false, gazeTimer: 2 + Math.random() * 4,
-      foodTaken: false,
+      foodTaken: false, bench, clothHeight,
     });
   });
 }
 
 function buildPretzelCart(scene) {
-  const x = 128, z = 56, gy = groundHeight(x, z);
+  const x = 128, z = 56, gy = visibleGroundHeight(x, z);
   const g = new THREE.Group();
   const body = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.2, 1.2),
     new THREE.MeshStandardMaterial({ color: 0xc8c2b2, roughness: 0.5, metalness: 0.4 }));
@@ -214,7 +274,7 @@ function buildPretzelCart(scene) {
   // glass case with pretzel twists (torus knots read as pretzels at this scale)
   const caseM = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.5, 0.9),
     new THREE.MeshStandardMaterial({ color: 0xbfd4da, roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.45 }));
-  caseM.position.y = 1.85; g.add(caseM);
+  caseM.position.y = 1.8; g.add(caseM);
   const pretzelMat = new THREE.MeshStandardMaterial({ color: 0xa06a28, roughness: 0.8 });
   for (let i = 0; i < 3; i++) {
     const p = new THREE.Mesh(new THREE.TorusKnotGeometry(0.13, 0.05, 32, 6), pretzelMat);
@@ -237,6 +297,7 @@ function buildPretzelCart(scene) {
   sign.position.set(0, 1.35, 0.63); g.add(sign);
   g.position.set(x, gy, z);
   g.rotation.y = -0.5;
+  g.name = 'pretzel-cart';
   scene.add(g);
   S.solidBoxes.push({ minX: x - 1.2, maxX: x + 1.2, minZ: z - 0.8, maxZ: z + 0.8, minY: gy - 0.1, maxY: gy + 1.55 });
   S.platformBoxes.push({ minX: x - 1.0, maxX: x + 1.0, minZ: z - 0.55, maxZ: z + 0.55, y: gy + 1.55 });

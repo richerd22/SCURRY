@@ -7,7 +7,7 @@ import { buildWorld } from './world/world.js';
 import { buildTrees } from './world/trees.js';
 import { buildLandmarks } from './world/landmarks.js';
 import { buildProps } from './world/props.js';
-import { initDaycycle, updateDaycycle, setSunShadows, setShadowSize } from './systems/daycycle.js';
+import { initDaycycle, updateDaycycle, setSunShadows } from './systems/daycycle.js';
 import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput } from './systems/player.js';
 import { buildHumans, updateHumans } from './systems/humans.js';
 import { initFood, updateFood, nearestFoodAction, buryAction } from './systems/food.js';
@@ -38,7 +38,7 @@ import { createCollisionSweep } from './world/qa-collision-sweep.js';
 import { boxSurfaceHeight, walkSurface } from './systems/collision.js';
 import { beginRelocation, completeRelocation, advanceRelocation } from './systems/relocation.js';
 import { createMobileQualityState, advanceMobileQuality } from './systems/mobile-quality.js';
-import { whenModelsSettled } from './systems/models.js';
+import { advanceParkModelWork, whenModelsSettled } from './systems/models.js';
 import { groundHeight, visibleGroundHeight } from './world/world.js';
 import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE, PARK_ST_ENTRY } from './world/boston-landmark-layout.js';
 import { GARDEN_BRIDGE,GARDEN_BRIDGE_PIER,GARDEN_DOCK,gardenBridgeHeight,gardenBridgeUnderClearance,lagoonContains,isGardenIsland,lagoonWaterClearance } from './world/garden-lagoon-layout.js';
@@ -52,6 +52,8 @@ const qaLocal = Q.has('qa') && /^(127\.0\.0\.1|localhost)$/.test(location.hostna
 const sweepLocal = qaLocal && Q.has('diag');
 S.isTouch = (window.matchMedia && matchMedia('(pointer: coarse)').matches)
   || 'ontouchstart' in window || Q.has('touch');
+const appleTouch = S.isTouch && (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
 // ---------- renderer / scene ----------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -389,7 +391,7 @@ if (Q.has('shot')) {
     }
     default: break; // 'spawn' = the regular spawn pose
   }
-  Promise.race([whenModelsSettled(), new Promise((r) => setTimeout(r, 7000))]).then(() => {
+  Promise.race([whenModelsSettled(), new Promise((r) => setTimeout(r, 45000))]).then(() => {
     let frames = 0;
     const tick = () => { if (++frames > 6) window.__scurryReady = true; else requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
@@ -1110,12 +1112,11 @@ function perfLadder(rawFrameDt) {
   const tier = advanceMobileQuality(mobileQuality, rawFrameDt);
   if (tier === appliedQualityTier) return;
   appliedQualityTier = tier;
-  const pixelRatio = tier === 0 ? Math.min(window.devicePixelRatio, 1.5)
-    : tier === 1 ? Math.min(window.devicePixelRatio, 1.25) : 1.1;
+  const pixelRatio = Math.min(window.devicePixelRatio, tier === 0 ? 1.5
+    : tier === 1 ? 1.25 : tier === 3 && appleTouch ? 1 : 1.1);
   renderer.setPixelRatio(pixelRatio);
   // Restore shadows and foliage as sustained performance recovers.
   setSunShadows(tier < 3);
-  setShadowSize(1024); // native touch shadow resolution is 1024
   if (S.grassTufts) for (const t of S.grassTufts)
     t.count = tier === 3 ? Math.floor(S.grassTuftCount * 0.45) : S.grassTuftCount;
 }
@@ -1177,5 +1178,6 @@ function loop() {
     renderer.render(scene, camera);
     lastIdleRender = performance.now();
   }
+  advanceParkModelWork(renderer, scene, camera, S.isTouch);
 }
 loop();

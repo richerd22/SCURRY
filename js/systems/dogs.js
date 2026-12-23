@@ -11,7 +11,7 @@ import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { dropCarried } from './food.js';
 import { isOnGroundLow } from './player.js';
-import { loadModel, cloneModel, findClip, fitHeight, shadowify } from './models.js';
+import { stageParkModel, cloneModel, findClip, fitModel, shadowify } from './models.js';
 import { makeHuman, setActorRole } from './humans.js';
 import { DOG_PROFILES, DOG_PATROLS, dogMayChase } from './dog-rules.js';
 import { parkShift, actorVisible } from './park-shifts.js';
@@ -101,11 +101,12 @@ export function buildDogs(scene) {
 function attachDogModel(d, i) {
   const isShiba = i === 1;
   if(d.profile.procOnly)return;
-  loadModel(isShiba ? 'assets/models/ShibaInu.glb' : 'assets/models/Dog.glb').then((tpl) => {
-    if (!tpl) return;
+  stageParkModel(isShiba ? 'assets/models/ShibaInu.glb' : 'assets/models/Dog.glb', (tpl) => {
     const m = cloneModel(tpl);
-    fitHeight(m, isShiba ? 0.58 : 0.72 * d.profile.scale);
+    fitModel(m, tpl, isShiba ? 0.58 : 0.72 * d.profile.scale);
     shadowify(m);
+    return m;
+  }, (m, tpl) => {
     d.mesh.add(m);
     d.proc.visible = false;
     const mixer = new THREE.AnimationMixer(m);
@@ -116,15 +117,19 @@ function attachDogModel(d, i) {
     }
     d.mixer = mixer; d.actions = A;
     playDogClip(d, 'Walk');
-  }).catch(() => { /* procedural dog stays */ });
+    mixer.update(0);
+  });
 }
 
 function playDogClip(d, name) {
   if (!d.actions) return;
   const next = d.actions[name] || d.actions.Walk || d.actions.Idle;
   if (!next || d.currentAction === next) return;
-  if (d.currentAction) d.currentAction.fadeOut(0.22);
-  next.reset().fadeIn(0.22).play();
+  next.reset().play();
+  if (d.currentAction) {
+    d.currentAction.fadeOut(0.22);
+    next.fadeIn(0.22);
+  }
   d.currentAction = next;
 }
 

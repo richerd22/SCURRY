@@ -6,11 +6,11 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight, visibleGroundHeight, PATHS } from '../world/world.js';
-import { BENCH_SPOTS } from '../world/props.js';
+import { BENCH_SEAT_HEIGHT, BENCH_SPOTS } from '../world/props.js';
 import { spawnFood, tossFood } from './food.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
-import { loadModel, cloneModel, findClip, fitHeight, shadowify } from './models.js';
+import { stageParkModel, cloneModel, findClip, fitModel, shadowify } from './models.js';
 import { parkShift, actorVisible } from './park-shifts.js';
 import { civilianWildlifeReaction, civilianReactionSeconds } from './civilian-wildlife-rules.js';
 import { CIVILIAN_PATH_INDICES } from './civilian-patrol-rules.js';
@@ -37,48 +37,58 @@ function playActorClip(a, name) {
   if (!a.actions) return;
   const next = a.actions[name];
   if (!next || a.currentAction === next) return;
-  if (a.currentAction) a.currentAction.fadeOut(0.25);
-  next.reset().fadeIn(0.25).play();
+  next.reset().play();
+  if (a.currentAction) {
+    a.currentAction.fadeOut(0.25);
+    next.fadeIn(0.25);
+  }
   a.currentAction = next;
 }
 function applyActorClip(a) {
   if (!a.mixer) return;
   if (a.role === 'walk') playActorClip(a, 'Walk');
-  else if (a.role === 'sit' || a.role === 'groundsit') playActorClip(a, 'Sitting');
+  else if (a.role === 'sit') playActorClip(a, 'Sitting');
   else if (a.role === 'ranger') playActorClip(a, S.ranger && S.ranger.state === 'chase' ? 'Run' : 'Walk');
   else playActorClip(a, 'Idle');
 }
-// Load the Man template once, then swap every registered actor's body.
-let manStarted = false;
-function ensureManLoading() {
-  if (manStarted) return;
-  manStarted = true;
-  loadModel('assets/models/Man.glb').then((tpl) => {
-    if (!tpl) return;
-    for (const a of actors) {
-      const m = cloneModel(tpl);
-      fitHeight(m, 1.78);
-      shadowify(m);
-      if (a.role === 'ranger') { // green tint so the uniform reads
-        m.traverse((o) => {
-          if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiply(new THREE.Color(0.72, 0.85, 0.66)); }
-        });
-      }
-      for (const c of [...a.group.children]) { if (!c.userData.keep) c.visible = false; }
-      a.group.add(m);
-      a.mixer = new THREE.AnimationMixer(m);
-      a.actions = {};
+let humanClips;
+function attachHumanModel(a) {
+  stageParkModel('assets/models/Man.glb', (tpl) => {
+    const m = cloneModel(tpl);
+    fitModel(m, tpl, 1.78);
+    if (a.role === 'sit') {
+      // The Sitting clip's pelvis is behind the model origin.
+      m.position.y -= 0.335;
+      m.position.z += 0.4;
+    }
+    shadowify(m);
+    if (a.role === 'ranger') { // green tint so the uniform reads
+      m.traverse((o) => {
+        if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiply(new THREE.Color(0.72, 0.85, 0.66)); }
+      });
+    }
+    return m;
+  }, (m, tpl) => {
+    if (a.role === 'sit') a.head = m.getObjectByName('Head');
+    if (!humanClips) {
+      humanClips = {};
       for (const name of ['Walk', 'Run', 'Idle', 'Sitting']) {
         const clip = findClip(tpl.animations, name);
-        if (clip) a.actions[name] = a.mixer.clipAction(clip);
+        // The first 16 frames lower a standing actor into the chair.
+        if (clip) humanClips[name] = name === 'Sitting'
+          ? THREE.AnimationUtils.subclip(clip, 'Sitting', 16, 201, 24)
+          : clip;
       }
-      a.model = true;
-      if (a.role === 'groundsit' && a.group.userData.groundY !== undefined) {
-        a.group.position.y = a.group.userData.groundY - 0.04;
-      }
-      applyActorClip(a);
     }
-  }).catch(() => { /* procedural humans stay */ });
+    a.mixer = new THREE.AnimationMixer(m);
+    a.actions = {};
+    for (const name in humanClips) a.actions[name] = a.mixer.clipAction(humanClips[name]);
+    a.model = true;
+    applyActorClip(a);
+    a.mixer.update(0);
+    for (const c of a.group.children) if (!c.userData.keep) c.visible = false;
+    a.group.add(m);
+  });
 }
 
 export function makeHuman(scale = 1) {
@@ -101,23 +111,30 @@ export function makeHuman(scale = 1) {
   hair.position.y = 1.69;
   g.add(legL, legR, torso, armL, armR, head, hair);
   g.scale.setScalar(scale);
-  g.userData.parts = { legL, legR, armL, armR, torso, head };
-  registerActor(g);
-  ensureManLoading();
+  g.userData.parts = { legL, legR, armL, armR, torso, head, hair };
+  attachHumanModel(registerActor(g));
   return g;
 }
 
-function seatOnBench(h, spot) {
+const shinGeo = new THREE.BoxGeometry(0.16, 0.43, 0.16);
+const thighGeo = new THREE.BoxGeometry(0.17, 0.15, 0.47);
+function seatOnBench(h, spot, along = 0) {
   const p = h.userData.parts;
-  // sit: thighs forward, shins down - approximate with rotated legs + lowered body
-  h.position.set(spot.x, spot.gy + 0.06, spot.z);
-  h.rotation.y = spot.rotY;
-  p.legL.rotation.x = -1.5; p.legR.rotation.x = -1.5;
-  p.legL.position.set(-0.11, 0.52, 0.3); p.legR.position.set(0.11, 0.52, 0.3);
-  p.torso.position.y = 0.78;
-  p.armL.position.y = 0.8; p.armR.position.y = 0.8;
-  p.head.position.y = 1.3;
-  h.userData.seated = true;
+  h.position.set(along, BENCH_SEAT_HEIGHT, 0);
+  spot.group.add(h);
+  for (const leg of [p.legL, p.legR]) {
+    const thigh = new THREE.Mesh(thighGeo, leg.material);
+    thigh.position.set(leg.position.x, 0.07, 0.22);
+    thigh.castShadow = true;
+    h.add(thigh);
+    leg.geometry = shinGeo;
+    leg.position.set(leg.position.x, -0.19, 0.43);
+  }
+  p.torso.position.y = 0.38;
+  p.armL.position.y = 0.39; p.armR.position.y = 0.39;
+  p.head.position.y = 0.92;
+  p.hair.position.y = 0.95;
+  setActorRole(h, 'sit');
 }
 
 const wanderers = [];
@@ -140,9 +157,7 @@ export function buildHumans(scene) {
     if (!spot) continue;
     const h = makeHuman(0.95 + Math.random() * 0.12);
     seatOnBench(h, spot);
-    setActorRole(h, 'sit');
-    scene.add(h);
-    const sitter = { mesh: h, x: spot.x, z: spot.z, cooldown: 0, phase: Math.random() * 9 };
+    const sitter = { mesh: h, x: spot.x, z: spot.z, cooldown: 0 };
     S.benchSitters.push(sitter);
     sitter.presence=registerHumanActor(h,spot.x,spot.z,.31);
     S.interactables.push({
@@ -183,16 +198,9 @@ export function buildHumans(scene) {
   for (const b of S.blankets) {
     for (let k = 0; k < 2; k++) {
       const h = makeHuman(0.95);
-      h.userData.groundY = b.gy;
-      setActorRole(h, 'groundsit');
-      const ox = b.x + (k ? 1 : -1) * 1.1, oz = b.z + (k ? 0.6 : -0.7);
-      h.position.set(ox, b.gy - 0.42, oz);
-      h.rotation.y = Math.atan2(b.x - ox, b.z - oz);
-      const p = h.userData.parts;
-      p.legL.rotation.x = -1.4; p.legR.rotation.x = -1.4;
-      p.legL.position.set(-0.11, 0.45, 0.25); p.legR.position.set(0.11, 0.45, 0.25);
-      scene.add(h);
-      registerHumanActor(h,ox,oz,.34);
+      const along = (k ? 1 : -1) * 0.52;
+      seatOnBench(h, b.bench, along);
+      registerHumanActor(h, b.bench.x + along, b.bench.z, .34);
       b['owner' + k] = h;
     }
   }
@@ -201,10 +209,10 @@ export function buildHumans(scene) {
     const v = makeHuman(1.0);
     setActorRole(v, 'idle');
     const cp = S.pretzelCart;
-    v.position.set(cp.x - 0.4, cp.y, cp.z - 1.3);
+    v.position.set(cp.x - 0.4, visibleGroundHeight(cp.x - 0.4, cp.z - 1.3), cp.z - 1.3);
     v.rotation.y = 2.6;
     scene.add(v);
-    const vendor = { mesh: v, x: cp.x - 0.4, z: cp.z - 1.3, cooldown: 0, phase: 0, vendor: true };
+    const vendor = { mesh: v, x: cp.x - 0.4, z: cp.z - 1.3, cooldown: 0, vendor: true };
     S.interactables.push({
       x: vendor.x, z: vendor.z, y: cp.y, r: 2.6,
       label: () => !vendor.mesh.visible || vendor.cooldown > 0 ? null : 'E - beg (vendor)',
@@ -232,7 +240,7 @@ function startBeg(sitter) {
   P.begging = 1.25;
   sitter.cooldown = 26;
   sfx.squeak();
-  pendingTosses.push({ timer: 1.25, from: new THREE.Vector3(sitter.x, 1.2, sitter.z), type: sitter.vendor ? 'pretzel' : null });
+  pendingTosses.push({ timer: 1.25, from: new THREE.Vector3(sitter.x, visibleGroundHeight(sitter.x, sitter.z) + 1.2, sitter.z), type: sitter.vendor ? 'pretzel' : null });
 }
 
 export function updateHumans(dt) {
@@ -248,17 +256,10 @@ export function updateHumans(dt) {
       nightWorker.presence.x=x;nightWorker.presence.z=z;
     }
   }
-  // sourced-model actors: advance mixers, keep the ranger's clip honest
-  for (const a of actors) {
-    if (!a.mixer) continue;
-    if (a.role === 'ranger') applyActorClip(a);
-    a.mixer.update(dt);
-  }
   for (let j=0;j<S.benchSitters.length;j++) {
     const s=S.benchSitters[j];
     s.mesh.visible=s.vendor?shift.vendor:actorVisible(j,10,shift.sitters);
     if (s.cooldown > 0) s.cooldown -= dt;
-    s.mesh.rotation.z = Math.sin(now * 0.8 + s.phase) * 0.02;
   }
   for (let wi=0;wi<wanderers.length;wi++) {
     const w=wanderers[wi];
@@ -322,12 +323,20 @@ export function updateHumans(dt) {
     if(b.owner1)b.owner1.visible=shift.picnics;
     b.gazeTimer -= dt;
     if (b.gazeTimer <= 0) {
-      b.lookingAway = !b.lookingAway && Math.random() < 0.75 ? true : (Math.random() < 0.5);
       b.lookingAway = Math.random() < 0.55;
       b.gazeTimer = 2.5 + Math.random() * 4.5;
-      const lookRot = b.lookingAway ? 1.9 : 0;
-      if (b.owner0) b.owner0.rotation.y += lookRot * 0.4;
-      if (b.owner1) b.owner1.rotation.y -= lookRot * 0.4;
+    }
+  }
+  for (const a of actors) {
+    if (!a.group.visible || !a.mixer) continue;
+    if (a.role === 'ranger') applyActorClip(a);
+    a.mixer.update(dt);
+  }
+  for (const b of S.blankets) {
+    for (let k=0;k<2;k++) {
+      const owner = b['owner' + k];
+      const head = owner.userData.actor.head || owner.userData.parts.head;
+      head.rotation.y = b.lookingAway ? (k ? 0.7 : -0.7) : 0;
     }
   }
   // resolve beg tosses
@@ -338,7 +347,7 @@ export function updateHumans(dt) {
       pendingTosses.splice(i, 1);
       const P = S.player.pos;
       const type = t.type || ['acorn', 'peanut', 'sandwich', 'pretzel'][(Math.random() * 4) | 0];
-      tossFood(type, t.from, new THREE.Vector3(P.x + (Math.random() - 0.5), 0, P.z + (Math.random() - 0.5)));
+      tossFood(type, t.from, P);
       sfx.toss();
       if (Math.random() < 0.4) toast('a human finds you adorable. food acquired.', 2.2);
     }
