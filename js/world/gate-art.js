@@ -3,6 +3,7 @@
 // Existing traversable gate clearances and physics remain authoritative.
 import * as THREE from 'three';
 import { S } from '../state.js';
+import { toast } from '../ui/hud.js';
 import { makeParkEntranceLayout } from './entrance-layout.js';
 export function buildParkEntrances(scene, groundAt){
   const {piers,signs}=makeParkEntranceLayout(groundAt);
@@ -69,9 +70,23 @@ export function buildParkEntrances(scene, groundAt){
   const panel=new THREE.PlaneGeometry(.71,.38);
   for(const sign of signs){
     const mesh=new THREE.Mesh(panel,materials[sign.park]);
-    mesh.position.set(sign.x,sign.y,sign.z);
+    const pier=piers.find(p=>p.id===sign.id);
+    const x=sign.facing==='x' ? pier.x+pier.size/2+.02 : sign.x;
+    mesh.position.set(x,sign.y,sign.z);
     if(sign.facing==='x')mesh.rotation.y=Math.PI/2;
     scene.add(mesh);
+    const garden = sign.park === 'garden';
+    S.interactables.push({
+      x,z:sign.z,y:pier.y,sightY:sign.y,r:2.1,heightRange:1.05,
+      label:()=>{
+        const p=S.player;
+        return p.inHollow||p.inBurrow||p.inMBTA||p.inFenway||p.inGarden||
+          p.inCityHall||p.inEsplanade||p.onSwanBoat?null:'E - read '+(garden?'Public Garden':'Boston Common')+' plaque';
+      },
+      action:()=>toast(garden
+        ? 'Public Garden, 1837. America’s first public botanical garden.'
+        : 'Boston Common, 1634. America’s oldest public park.',3.5),
+    });
   }
   // Small iron collar at each pier: architectural detail at low eye height.
   batch(new THREE.BoxGeometry(1,.07,1),bronzed,piers.length,(d,i)=>{

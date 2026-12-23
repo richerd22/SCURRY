@@ -66,6 +66,14 @@ function schedule(run, options) {
   });
 }
 
+// Park work that depends on finished swaps shares the paced queue and keeps
+// whenModelsSettled() pending until it is done.
+export const scheduleParkWork = (run) => schedule(run, { background: true });
+export function trackParkWork(work) {
+  pending++;
+  return work.finally(settled);
+}
+
 let renderContext;
 export function advanceParkModelWork(renderer, scene, camera, touch) {
   renderContext ??= { renderer, scene, camera };
@@ -105,15 +113,18 @@ async function prepare(template) {
 
 // Keep the existing visual until its replacement can be mounted. Decode
 // stays in GLTFLoader; clone/fitting, GPU preparation and mount are paced.
+// Resolves to whether the replacement is standing in the park.
 export async function stageParkModel(url, create, mount, background = false) {
   pending++;
   try {
     const template = await loadParkModel(url, background);
-    if (!template) return;
+    if (!template) return false;
     await prepare(template);
     await schedule(() => mount(create(template), template), { background });
+    return true;
   } catch (error) {
     console.warn('[scurry] park model swap failed:', url, error);
+    return false;
   } finally {
     settled();
   }

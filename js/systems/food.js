@@ -1,27 +1,22 @@
-// SCURRY - food: the whole economy. Spawn, toss, pick up, carry one, bury it.
+// SCURRY - food: spawn, toss, gather, carry and bury.
 // Sources: begging tosses, benches, the pretzel cart, trash cans (jackpot),
 // and picnic blankets (steal it when they're not looking... or don't).
 
 import * as THREE from 'three';
 import { S } from '../state.js';
-import { groundHeight, visibleGroundHeight, isGrass } from '../world/world.js';
-import { gardenBridgeDeck,gardenBridgeHeight } from '../world/garden-lagoon-layout.js';
+import { visibleGroundHeight, isGrass } from '../world/world.js';
 import { sfx } from './audio.js';
 import { toast, setGossip } from '../ui/hud.js';
-import { setCarriedVisual, surfaceAt } from './player.js';
-import { crossedPantryMilestone, pantryMilestoneMessage } from './winter-pantry.js';
+import { playerGroundHeight, setCarriedVisual, surfaceAt, interactionLineClear } from './player.js';
+import { walkSurface } from './collision.js';
+import { ACORN_PATCH, NUT_CARRY_LIMIT, WINTER_PANTRY_GOAL, crossedPantryMilestone, isPantryNut, pantryCarryValue, pantryMilestoneMessage } from './winter-pantry.js';
 
 const FOOD_STYLE = {
   acorn:    { color: 0x7a4a22, s: 0.055 },
-  pretzel:  { color: 0xa06a28, s: 0.06 },
-  sandwich: { color: 0xe3d3a2, s: 0.07 },
   peanut:   { color: 0xc8a86a, s: 0.045 },
   popcorn:  { color: 0xf5edd6, s: 0.05 },   // arena spill (TD Garden destination)
-  croissant:{ color: 0xd9a860, s: 0.075 },  // rat-market premium; buries for 3 (BURY_VALUES)
+  croissant:{ color: 0xd9a860, s: 0.075 },  // rat-market premium
 };
-// stash value per food type when buried; everything is 1 except the
-// rat market's croissant - three caps of shinies buys three stash.
-const BURY_VALUES = { croissant: 3 };
 // A shared sphere and one material per type: repeated food pickups and
 // respawns shouldn't compile hundreds of identical GPU materials on iPhones.
 const geoCache = new THREE.SphereGeometry(1, 8, 6);
@@ -29,7 +24,39 @@ const foodMats = {};
 const capGeo = new THREE.SphereGeometry(FOOD_STYLE.acorn.s * 0.95, 8, 5);
 const capMat = new THREE.MeshStandardMaterial({ color: 0x54331a, roughness: 1 });
 
+function makeSandwich() {
+  const group = new THREE.Group();
+  for (const [y, height, size, color] of [
+    [-.035,.028,1,0xe5be75], [-.012,.014,1.05,0x569134], [-.001,.013,.97,0xc56a48],
+    [.021,.030,1,0xf3d497],
+  ]) {
+    const shape = new THREE.Shape().moveTo(-.09 * size, -.067 * size)
+      .lineTo(.094 * size, -.061 * size).lineTo(-.068 * size, .10 * size).closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: height, bevelEnabled: true, bevelSize: .005, bevelThickness: .003, bevelSegments: 1,
+    }).rotateX(-Math.PI / 2).translate(0, y - height / 2, 0);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: .92 }));
+    mesh.castShadow = true;
+    group.add(mesh);
+  }
+  return group;
+}
+
+function makePretzel() {
+  const knots = [[-.053,-.037,0],[.004,.025,0],[.052,.047,0],[.089,.019,0],[.085,-.035,0],
+    [.035,-.058,0],[-.035,-.058,0],[-.085,-.035,0],[-.089,.019,0],[-.052,.047,0],
+    [-.004,.025,.026],[.053,-.037,0]];
+  const strand = new THREE.CatmullRomCurve3(knots.map(([x,z,over]) => new THREE.Vector3(x, -.037 + over, z)));
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(strand, 36, .013, 6),
+    new THREE.MeshStandardMaterial({ color: 0xb66a2a, roughness: .76 }));
+  mesh.castShadow = true;
+  return mesh;
+}
+
+const snackTemplates = { sandwich: makeSandwich(), pretzel: makePretzel() };
+
 function makeFoodMesh(type) {
+  if (snackTemplates[type]) return snackTemplates[type].clone();
   const st = FOOD_STYLE[type];
   const mat = foodMats[type] || (foodMats[type] = new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.9 }));
   const m = new THREE.Mesh(geoCache, mat);
@@ -62,22 +89,12 @@ function placeFood(type, mesh, x, z, gy, opts = {}) {
 }
 
 const projectiles = [];
-function releasedFoodFloor(x, z, footY) {
-  const p = S.player;
-  if (p.inBurrow || p.inHollow || p.inMBTA || p.inFenway || p.inGarden ||
-      p.inCityHall || p.inEsplanade) return visibleGroundHeight(x,z);
-  return surfaceAt(x, z, footY, 0.015);
-}
-
-export function tossFood(type, from, to) {
+// Settle on the highest real support at or just below the aim point: the
+// lawn, a bench, the bridge deck, or a destination's own floor.
+export function tossFood(type, from, to, floorY = surfaceAt(to.x, to.z, to.y, 0.015)) {
   const mesh = makeFoodMesh(type);
   mesh.position.copy(from);
   S.scene.add(mesh);
-  // All toss endpoints settle onto the home terrain. Precompute a real
-  // end height rather than mixing target.y=0 with another ground correction
-  // in each frame (that used to dip below ground near touchdown).
-  const floorY = gardenBridgeDeck(to.x, to.z, to.y)
-    ? gardenBridgeHeight(to.x) : releasedFoodFloor(to.x, to.z, to.y);
   const target = new THREE.Vector3(to.x, floorY + 0.05, to.z);
   projectiles.push({ mesh, type, from: from.clone(), to: target, floorY, t: 0, dur: 0.55 });
 }
@@ -90,18 +107,47 @@ const AMBIENT = [
   ['pretzel', -20, -50], ['acorn', 190, -56], ['peanut', 8, -84], ['acorn', -150, -60],
 ];
 let respawnTimer = 8;
+const restockable = (x, z) => (x < 172 || z > -72) && isGrass(x, z);
+const acornPatch = [];
+
+export function acornPatchForage() {
+  const acorns = S.foods.filter(food => food.source === 'acorn-patch');
+  return { count: acorns.length, target: nearestForageFood(acorns) };
+}
+
+export function stockedPicnic() {
+  return nearestForageFood(S.foods.filter(food => food.blanket));
+}
+
+function nearestForageFood(foods) {
+  const pos = S.player.pos;
+  let nearest = null, distance = Infinity;
+  for (const food of foods) {
+    const d = Math.hypot(pos.x - food.x, pos.z - food.z);
+    if (d < distance) {
+      nearest = food;
+      distance = d;
+    }
+  }
+  return nearest;
+}
 
 export function initFood() {
   for (const [type, x, z] of AMBIENT) spawnFood(type, x, z, { source: 'ambient' });
+  for (const [x, z] of ACORN_PATCH.spots) {
+    if (!isGrass(x, z) || S.solids.some(s => Math.hypot(s.x - x, s.z - z) < s.r + 0.6)) continue;
+    acornPatch.push({ x, z, item: spawnFood('acorn', x, z, { source: 'acorn-patch' }), wait: 65 });
+  }
   // blanket food: stealable
   for (const b of S.blankets) {
-    const sandwichX = b.x + 0.4, sandwichZ = b.z - 0.3;
-    const pretzelX = b.x - 0.5, pretzelZ = b.z + 0.5;
-    spawnFood('sandwich', sandwichX, sandwichZ, { steal: true, blanket: b, y: b.clothHeight(sandwichX, sandwichZ) });
-    spawnFood('pretzel', pretzelX, pretzelZ, { steal: true, blanket: b, y: b.clothHeight(pretzelX, pretzelZ) });
+    for (const [type, dx, dz] of [['sandwich', .4, -.3], ['pretzel', -.5, .5]]) {
+      const x = b.x + dx, z = b.z + dz;
+      spawnFood(type, x, z, { steal: true, blanket: b, y: b.clothHeight(x, z) });
+    }
   }
   // trash can jackpots: interactable digs
   for (const c of S.trashCans || []) {
+    const lip = surfaceAt(c.x, c.z, c.y + 1, 0);
     let cooldown = 0;
     S.interactables.push({
       x: c.x, z: c.z, y: c.y, r: 1.5,
@@ -112,7 +158,8 @@ export function initFood() {
         sfx.dig();
         if (Math.random() < 0.8) {
           const type = ['pretzel', 'sandwich', 'peanut'][(Math.random() * 3) | 0];
-          tossFood(type, new THREE.Vector3(c.x, c.y + 1.1, c.z), S.player.pos);
+          const p = S.player.pos;
+          tossFood(type, new THREE.Vector3(c.x, lip, c.z), p, surfaceAt(p.x, p.z, p.y, 0.005));
           toast('jackpot. perfectly good food, thrown away. humans.', 2.6);
         } else {
           toast('just a banana peel. tragic.', 2.2);
@@ -126,17 +173,28 @@ export function initFood() {
 export function dropCarried() {
   if (!S.carried) return null;
   const P=S.player.pos;
-  const x=P.x+(Math.random()-.5),z=P.z+(Math.random()-.5);
-  // Released food stays on the physical deck when both feet and snack
-  // are inside the rail footprint; beyond the edge it falls to ground.
-  const onDeck=gardenBridgeDeck(P.x,P.z,P.y)&&gardenBridgeDeck(x,z);
-  const item=spawnFood(S.carried,x,z,{y:onDeck?gardenBridgeHeight(x):releasedFoodFloor(x,z,P.y)});
-  S.carried = null;
-  setCarriedVisual(null);
-  return item;
+  let angle = Math.random() * Math.PI * 2;
+  let first = null;
+  for (const type of [S.carried, ...S.cheekNuts]) {
+    const x = P.x + 0.4 * Math.cos(angle), z = P.z + 0.4 * Math.sin(angle);
+    const item = spawnFood(type,x,z,{y:surfaceAt(x,z,P.y+.25,0)});
+    first ??= item;
+    angle += Math.PI * 2 / NUT_CARRY_LIMIT;
+  }
+  clearCarried();
+  return first;
 }
 
 export function updateFood(dt) {
+  for (const spot of acornPatch) {
+    if (S.foods.includes(spot.item)) continue;
+    spot.wait -= dt;
+    const p = S.player.pos;
+    if (spot.wait <= 0 && Math.hypot(p.x - spot.x, p.z - spot.z) > 9) {
+      spot.item = spawnFood('acorn', spot.x, spot.z, { source: 'acorn-patch' });
+      spot.wait = 65;
+    }
+  }
   // toss arcs
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
@@ -169,11 +227,17 @@ export function updateFood(dt) {
     let ambientCount = 0;
     for (const food of S.foods) if (food.source === 'ambient') ambientCount++;
     if (ambientCount < 20) {
-      const [type, x, z] = AMBIENT[(Math.random() * AMBIENT.length) | 0];
-      const nx = x + (Math.random() - 0.5) * 6, nz = z + (Math.random() - 0.5) * 6;
-      const safe = (nx < 172 || nz > -72) && isGrass(nx, nz);
-      spawnFood(type, safe ? nx : x, safe ? nz : z,
-        { source: 'ambient' });
+      // An anchor can itself sit too near a path, so it earns no free pass:
+      // move on to the next one until a spot is really open lawn.
+      const first = (Math.random() * AMBIENT.length) | 0;
+      for (let i = 0; i < AMBIENT.length; i++) {
+        const [type, x, z] = AMBIENT[(first + i) % AMBIENT.length];
+        const nx = x + (Math.random() - 0.5) * 6, nz = z + (Math.random() - 0.5) * 6;
+        const spot = [[nx, nz], [x, z]].find(([sx, sz]) => restockable(sx, sz));
+        if (!spot) continue;
+        spawnFood(type, spot[0], spot[1], { source: 'ambient' });
+        break;
+      }
     }
   }
   for (const it of S.interactables) if (it.tick) it.tick(dt);
@@ -189,8 +253,8 @@ export function updateFood(dt) {
 // Explicit spawn floors are stable and do not get overwritten by a home-park
 // height sample each frame (critical for Esplanade, TD Garden and roofs).
 // Per-source audit of intended dy (food mesh y minus feet y):
-//   ground spawns / respawns / drops / swaps / beg + trash-can tosses
-//     rendered ground + 0.05 (or deck at bridge height), dy ~0.05
+//   ground spawns / respawns / drops / swaps / beg + trash-can tosses:
+//     supporting surface + 0.05, dy ~0.05
 //   blanket steal food: mesh pinned 0.05m above the local cloth
 //   ground food grabbed from a low walkable surface beside it
 //     (bandstand stage gy+1.1, bridge deck 1.15, monument step gy+1.2):
@@ -198,69 +262,82 @@ export function updateFood(dt) {
 //   canopy cache food (canopy.js): mesh at platY + 0.07 where platY is
 //     canopyY - 0.55 and elm canopyY is gy + 7.1..10.6, so dy ~0.07
 //     standing on the canopy platform, but dy >= ~6.6 from the ground
-// No food spawns on the pretzel cart or a trash-can rim (the can is an
-// interactable; its jackpot is tossed and lands on the ground), so no
-// case needs a gate above 1.25. 1.5 clears it with margin and is still
-// far under the lowest ground-to-cache dy.
+// Drops and trash jackpots settle on their queried landing surface.
 const FOOD_REACH_Y = 1.5;
 const FOOD_REACH_XZ = 1.15;
 function canReachFood(f, pos) {
   return S.foods.includes(f) && f.mesh.visible !== false && Math.abs(f.mesh.position.y - pos.y) <= FOOD_REACH_Y
     && Math.hypot(pos.x - f.x, pos.z - f.z) <= FOOD_REACH_XZ;
 }
+function cheeksFullFor(type) {
+  return isPantryNut(type) && isPantryNut(S.carried) && S.cheekNuts.length >= NUT_CARRY_LIMIT - 1;
+}
+
 export function nearestFoodAction() {
   const P = S.player.pos;
   let best = null, bd = 1e9;
   for (const f of S.foods) {
-    if (f.mesh.visible === false || Math.abs(f.mesh.position.y - P.y) > FOOD_REACH_Y) continue;
+    if (f.mesh.visible === false || cheeksFullFor(f.type) || Math.abs(f.mesh.position.y - P.y) > FOOD_REACH_Y) continue;
     const d = Math.hypot(P.x - f.x, P.z - f.z);
-    if (d < bd) { bd = d; best = f; }
+    if (d <= FOOD_REACH_XZ && d < bd && interactionLineClear(P,f.x,f.mesh.position.y,f.z)) {
+      bd = d; best = f;
+    }
   }
   if (!best || bd > FOOD_REACH_XZ) return null;
   if (best.steal) {
     const b = best.blanket;
     return {
       distance: bd,
-      label: b.lookingAway ? 'E - snatch it (they\'re not looking)' : 'E - snatch it (THEY ARE LOOKING)',
+      label: (S.carried ? 'E - swap for ' + best.type : 'E - snatch it')
+        + (b.lookingAway ? ' (they\'re not looking)' : ' (THEY ARE LOOKING)'),
       action: () => {
         // The crow, goose or another input may already have consumed it
         // since the last prompt scan. Never remove a different inventory item.
-        if (!canReachFood(best, P) || !removeFood(best)) return;
-        if (S.carried) {
-          const x = P.x - 0.4, z = P.z + 0.3;
-          spawnFood(S.carried, x, z, { y: releasedFoodFloor(x,z,P.y) });
-        }
+        if (!collectFood(best, P)) return;
         if (!b.lookingAway) {
           S.rangerAlert = 14;
-          S.spottedFlash = 3;
           sfx.yelp();
           toast('SPOTTED. the ranger has been informed. rude.', 3);
         } else {
           toast('smooth. a true professional.', 2);
         }
-        takeFood(best.type);
       },
     };
   }
   return {
     distance: bd,
-    label: S.carried ? 'E - swap for ' + best.type : 'E - take ' + best.type,
-    action: () => {
-      if (!canReachFood(best, P) || !removeFood(best)) return;
-      const old = S.carried;
-      if (old) {
-        const x = P.x + 0.4, z = P.z + 0.3;
-        spawnFood(old, x, z, { y: releasedFoodFloor(x,z,P.y) });
-      }
-      takeFood(best.type);
-    },
+    label: S.carried && !(isPantryNut(S.carried) && isPantryNut(best.type))
+      ? 'E - swap for ' + best.type : 'E - take ' + best.type,
+    action: () => collectFood(best, P),
   };
 }
 
-function takeFood(type) {
-  S.carried = type;
-  setCarriedVisual(type);
+function collectFood(item, pos) {
+  if (!canReachFood(item, pos) || cheeksFullFor(item.type) ||
+      !interactionLineClear(pos,item.x,item.mesh.position.y,item.z) || !removeFood(item)) return false;
+  if (isPantryNut(item.type) && isPantryNut(S.carried)) {
+    S.cheekNuts.push(item.type);
+  } else {
+    dropCarried();
+    S.carried = item.type;
+    setCarriedVisual(item.type);
+  }
   sfx.chomp();
+  return true;
+}
+
+function clearCarried() {
+  S.carried = null;
+  S.cheekNuts.length = 0;
+  setCarriedVisual(null);
+}
+
+export function takeCarriedSnack() {
+  const snack = S.carried;
+  if (!snack) return null;
+  S.carried = S.cheekNuts.shift() || null;
+  setCarriedVisual(S.carried);
+  return snack;
 }
 function removeFood(f) {
   const index = S.foods.indexOf(f);
@@ -279,32 +356,35 @@ export function removeFoodItem(f) { removeFood(f); }
 function canBuryHere() {
   const player = S.player;
   const P = player.pos;
-  if (!S.carried || !player.grounded || player.climbing) return false;
+  if (!S.carried || !player.grounded || player.climbing || player.perch || player.onSwanBoat) return false;
   if (player.inHollow || player.inBurrow || player.inFenway || player.inGarden ||
       player.inCityHall || player.inEsplanade || player.inMBTA) return false;
-  if (P.y - groundHeight(P.x, P.z) > FOOD_REACH_Y) return false;
-  return isGrass(P.x, P.z);
+  if (!isGrass(P.x, P.z)) return false;
+  const ground = playerGroundHeight(P.x, P.z);
+  if (Math.abs(P.y - ground) > .005 || surfaceAt(P.x, P.z, P.y, .005) > ground) return false;
+  return !S.blankets.some(b => walkSurface(P.x,P.z,Infinity,0,-Infinity,[],[],[b.support]) !== -Infinity);
 }
 export function buryAction() {
   if (!canBuryHere()) return null;
   return {
-    label: 'F - bury the ' + S.carried,
+    label: S.cheekNuts.length ? 'F - bury ' + (1 + S.cheekNuts.length) + ' nuts' : 'F - bury the ' + S.carried,
     action: () => {
       // A prompt may be executed twice before the next render, or after
       // teleport / jump. Reject stale actions instead of minting free stash.
       if (!canBuryHere()) return;
-      const type = S.carried;
-      const value = BURY_VALUES[type] || 1;
+      const value = pantryCarryValue(S.carried, S.cheekNuts.length);
       const previousStash = S.stash;
-      S.carried = null;
-      setCarriedVisual(null);
+      clearCarried();
       S.stash += value;
       sfx.dig();
       const milestone = crossedPantryMilestone(previousStash, S.stash);
-      toast(milestone ? pantryMilestoneMessage(milestone) : value > 1
-        ? 'buried. stash: ' + S.stash + ' (+' + value + ' - the good stuff). future you is eating well.'
-        : 'buried. stash: ' + S.stash + '. future you says thanks.', 2.4);
+      toast(milestone ? pantryMilestoneMessage(milestone)
+        : '+' + value + ' to the winter pantry · ' + S.stash + ' stored.', milestone ? 4.2 : 2.4);
       if (S.onStashChange) S.onStashChange();
+      if (milestone === WINTER_PANTRY_GOAL && !S.pantryEarned) {
+        S.pantryEarned = true;
+        S.onPantryEarned?.();
+      }
     },
   };
 }

@@ -4,18 +4,11 @@
 // one dead snag bridging Charles Street, and a lookout perch on the west
 // edge of the Common with the stream cam bolted to it.
 //
-// How walking works here (from player.js): S.platforms are walkable discs
-// and S.platformBoxes are walkable axis-aligned box tops; surfaceAt() picks
-// the highest surface at or below feet + step tolerance. A bridge is
-// therefore a chain of small axis-aligned stepping boxes laid along the
-// line between two canopy discs (boxes because platformBoxes cannot
-// rotate), heights interpolated with a slight sag, plus a visible bark
-// limb swept under the chain (v0.6: an organic tube - tapered, wandering,
-// twigged - the boxes are the road, the tube is just the wood). Every route endpoint is a registered
-// S.trees entry, so the existing trunk-climb system reaches both ends.
+// The upper bark faces are walkable between the two canopy discs, so
+// feet follow the same curved, cambered surface that WebGL draws.
 //
-// Build order: trees.js calls buildCanopy() at the end of buildTrees(),
-// when S.trees / S.platforms / S.solids are fully registered. Cache food
+// Build order: trees.js calls buildCanopy() after fitting the Common and
+// Garden crowns. Cache food
 // is stocked through food.js's spawnFood(); updateFood() snaps non-steal
 // food meshes to the ground every frame, so updateCanopy() (called from
 // main right after updateHollow, i.e. after updateFood) re-pins cache
@@ -35,8 +28,6 @@ const MAX_DIST = 14;      // trunk-to-trunk metres
 const MAX_GAP = 7;        // open air between canopy platform edges
 const MAX_DY = 3.2;       // platform height difference
 const LOOP_GAP = 2.5;     // crowns actually touching: keep loop hops too
-const STEP = 0.55;        // stepping-box spacing along a bridge
-const BOX_HALF = 0.7;     // stepping boxes are 1.4m square pads
 const CACHE_COUNT = 6;
 const CACHE_RESPAWN = 150; // seconds before a raided hollow restocks
 const CACHE_STOCK = ['acorn', 'peanut'];
@@ -45,8 +36,8 @@ let built = false;
 const caches = [];        // {x, z, y, tree, stock: [{type, item}], timer}
 let perchState = null;    // {x, z, y, tree, cooldown}
 
-const platY = (t) => t.canopyY - 0.55;
-const platR = (t) => t.canopyR * 0.92; // matches the disc trees.js registered
+const platY = (t) => t.crown.y;
+const platR = (t) => t.crown.r;
 
 // ---------------------------------------------------------------- network
 // Kruskal over candidate pairs, shortest crown-gap first, plus short loop
@@ -73,9 +64,8 @@ function computeNetwork(trees) {
 }
 
 // ------------------------------------------------------------ bridge build
-let barkMat, snagMat;
+let barkMat, routeMat, snagMat;
 const limbGeo = new THREE.CylinderGeometry(0.11, 0.15, 1, 6);
-const twigGeo = new THREE.CylinderGeometry(0.008, 0.03, 1, 5);
 const UP = new THREE.Vector3(0, 1, 0);
 
 function limb(scene, from, to, mat) {
@@ -97,136 +87,137 @@ function bridgeRng(a, b) {
   return () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
 }
 
-// v0.6 organic pass: the visible bridge limb is one swept tube, not a
-// stack of straight cylinder segments. It follows the same sag profile
-// as the stepping boxes (yAt), crown pinned ~0.185 below the walk line
-// (the clearance the old cylinders kept, minus a whisper of noise) so
-// feet meet wood exactly where they did before. Per-bridge seeded
-// variation: end-swollen taper, a slow radius ripple, a gentle lateral
-// wander (<= ~0.23m - well inside the 1.4m stepping pads), slightly
-// ridged out-of-round cross-sections, bark UVs running with the grain,
-// end caps, and 0-2 twig stubs on longer spans. Purely visual: the
-// stepping boxes above are untouched, so walks/collisions cannot move.
 const LIMB_RADIAL = 8;
-function buildBridgeLimb(scene, a, b, yAt, d) {
-  const R = bridgeRng(a, b);
-  const baseR = 0.15 + R() * 0.05;
-  const wanderAmp = 0.09 + R() * 0.14;
-  const wanderFreq = 2.0 + R() * 1.8;
-  const wanderPhase = R() * Math.PI * 2;
-  const ripA = R() * Math.PI * 2, ripB = R() * Math.PI * 2;
-  const ridgePhase = R() * Math.PI * 2;
-  const dx = b.x - a.x, dz = b.z - a.z;
-  const px = -dz / d, pz = dx / d; // unit perpendicular, horizontal
-  const n = Math.max(6, Math.ceil(d / 0.75));
-  const centers = [], radii = [], tangents = [], cum = [0];
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const swell = 0.74 + 0.5 * Math.pow(Math.abs(2 * t - 1), 1.6);
-    const ripple = 1 + 0.085 * Math.sin(t * 9.3 + ripA) + 0.05 * Math.sin(t * 21.7 + ripB);
-    const r = baseR * swell * ripple;
-    const wander = Math.sin(Math.PI * t) * wanderAmp * Math.sin(wanderPhase + t * wanderFreq);
-    const crown = yAt(t) - 0.185 + 0.02 * Math.sin(t * 13.1 + ripB);
-    centers.push(new THREE.Vector3(a.x + dx * t + px * wander, crown - r, a.z + dz * t + pz * wander));
-    radii.push(r);
-    if (i > 0) cum.push(cum[i - 1] + centers[i].distanceTo(centers[i - 1]));
-  }
-  for (let i = 0; i <= n; i++) {
-    const p = centers[Math.max(0, i - 1)], q = centers[Math.min(n, i + 1)];
-    tangents.push(new THREE.Vector3().subVectors(q, p).normalize());
-  }
-  const pos = [], uv = [], idx = [];
-  const side = new THREE.Vector3(), upv = new THREE.Vector3();
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    side.crossVectors(UP, tangents[i]).normalize();
-    upv.crossVectors(tangents[i], side).normalize();
+function appendLimb({ pos, uv, idx }, rings, side, phase, crowns = []) {
+  const stride = LIMB_RADIAL + 1;
+  const offset = pos.length / 3;
+  const vertices = [];
+  let length = 0;
+  for (let i = 0; i < rings.length; i++) {
+    const { x, y, z, r, depth } = rings[i];
+    if (i) length += Math.hypot(x - rings[i - 1].x, y - rings[i - 1].y, z - rings[i - 1].z);
     for (let j = 0; j <= LIMB_RADIAL; j++) {
       const th = (j / LIMB_RADIAL) * Math.PI * 2;
-      const ridge = 1 + 0.055 * Math.sin(3 * th + ridgePhase + t * 5.0);
-      const rr = radii[i] * ridge, co = Math.cos(th), si = Math.sin(th) * 0.94;
-      pos.push(
-        centers[i].x + (side.x * co + upv.x * si) * rr,
-        centers[i].y + (side.y * co + upv.y * si) * rr,
-        centers[i].z + (side.z * co + upv.z * si) * rr);
-      uv.push(j / LIMB_RADIAL, cum[i] / 1.35);
+      const across = Math.cos(th) * r * (1 + .1 * Math.sin(3 * th + phase + length * .6));
+      const vx = Math.fround(x + side.x * across), vz = Math.fround(z + side.z * across);
+      let camber = 1;
+      if (j <= LIMB_RADIAL / 2 || j === LIMB_RADIAL) {
+        for (const crown of crowns) {
+          const edge = Math.abs(Math.hypot(vx - crown.x, vz - crown.z) - crown.r);
+          camber = Math.min(camber, Math.max(0, edge - .36) / .7);
+        }
+      }
+      const v = { x: vx, y: Math.fround(y - (1 - Math.sin(th)) * depth * camber), z: vz };
+      vertices.push(v);
+      pos.push(v.x, v.y, v.z);
+      uv.push(j / LIMB_RADIAL, length / 1.35);
     }
   }
-  const ring = LIMB_RADIAL + 1;
-  for (let i = 0; i < n; i++) for (let j = 0; j < LIMB_RADIAL; j++) {
-    const r0 = i * ring + j, r1 = r0 + ring;
-    idx.push(r0, r0 + 1, r1, r1, r0 + 1, r1 + 1);
+  for (let i = 0; i < rings.length - 1; i++) {
+    const branchTop = [];
+    for (let j = 0; j < LIMB_RADIAL; j++) {
+      const a = i * stride + j, b = a + stride;
+      idx.push(offset + a, offset + a + 1, offset + b,
+        offset + b, offset + a + 1, offset + b + 1);
+      if (crowns.length && j < LIMB_RADIAL / 2) {
+        branchTop.push([vertices[a], vertices[a + 1], vertices[b]],
+          [vertices[b], vertices[a + 1], vertices[b + 1]]);
+      }
+    }
+    if (crowns.length) {
+      const top = branchTop.flat();
+      S.platformSegments.push({
+        branchTop,
+        minX: Math.min(...top.map(v => v.x)), maxX: Math.max(...top.map(v => v.x)),
+        minZ: Math.min(...top.map(v => v.z)), maxZ: Math.max(...top.map(v => v.z)),
+      });
+    }
   }
-  // end caps: fans to a point tucked half a radius past each end ring
-  const capS = pos.length / 3;
-  const cs = centers[0].clone().addScaledVector(tangents[0], -radii[0] * 0.5);
-  pos.push(cs.x, cs.y, cs.z); uv.push(0.5, 0);
-  for (let j = 0; j < LIMB_RADIAL; j++) idx.push(capS, j + 1, j);
-  const capE = pos.length / 3;
-  const ce = centers[n].clone().addScaledVector(tangents[n], radii[n] * 0.5);
-  pos.push(ce.x, ce.y, ce.z); uv.push(0.5, cum[n] / 1.35);
-  const base = n * ring;
-  for (let j = 0; j < LIMB_RADIAL; j++) idx.push(capE, base + j, base + j + 1);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, barkMat);
-  mesh.castShadow = true;
-  scene.add(mesh);
-  // twig stubs on longer spans, angled up off the crown, roots buried
-  const twigs = d > 9 ? (R() < 0.75 ? 2 : 1) : (R() < 0.45 ? 1 : 0);
-  for (let k = 0; k < twigs; k++) {
-    const i = 2 + Math.floor(R() * (n - 4));
-    const from = centers[i].clone(); from.y += radii[i] * 0.55;
-    const dir = new THREE.Vector3(px * (R() - 0.5) * 1.4, 1, pz * (R() - 0.5) * 1.4).normalize();
-    const to = from.clone().addScaledVector(dir, 0.35 + R() * 0.45);
-    const tw = new THREE.Mesh(twigGeo, barkMat);
-    tw.scale.set(1, from.distanceTo(to), 1);
-    tw.position.copy(from).lerp(to, 0.5);
-    tw.quaternion.setFromUnitVectors(UP, dir);
-    tw.castShadow = true;
-    scene.add(tw);
+  for (let j = 1; j < LIMB_RADIAL - 1; j++) {
+    const last = offset + (rings.length - 1) * stride;
+    idx.push(offset, offset + j + 1, offset + j, last, last + j, last + j + 1);
   }
-  return mesh;
 }
 
-// One walkable route between trees a and b: stepping boxes + a sagged limb.
-// The height profile is flat at each end while the route is still over
-// that tree's canopy disc (the disc is flat at platY), and only ramps
-// across the open-air span between disc edges - ramping from the trunk
-// would leave a >step-tolerance cliff where the route exits the disc on
-// steep pairings.
-function buildBridge(scene, a, b) {
+function buildBridge(batches, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const d = Math.hypot(dx, dz);
+  if (d < .01) return 0;
+  const side = { x: dz / d, z: -dx / d };
   const ya = platY(a), yb = platY(b);
-  const d = Math.hypot(b.x - a.x, b.z - a.z);
-  const sag = Math.min(0.3, d * 0.02);
-  const t0 = Math.min(0.45, (platR(a) * 0.8) / d);
-  const t1 = Math.max(0.55, 1 - (platR(b) * 0.8) / d);
-  const yAt = (t) => {
-    if (t <= t0) return ya;
-    if (t >= t1) return yb;
-    const u = (t - t0) / (t1 - t0);
-    return ya + (yb - ya) * u - Math.sin(Math.PI * u) * sag;
+  const crowns = [a.crown, b.crown];
+  const exit = Math.min(1, crowns[0].r / d), entry = Math.max(0, 1 - crowns[1].r / d);
+  // No part of a crown projects past these joins along the route axis.
+  // When crowns touch, put the extra ramp length over the lower disc.
+  const rise = Math.abs(yb - ya);
+  const runway = Math.min(1, Math.max(.1, rise * .65) / d);
+  const t0 = ya < yb ? Math.max(0, Math.min(exit, entry - runway)) : exit;
+  const t1 = ya < yb ? entry : Math.min(1, Math.max(entry, exit + runway));
+  const R = bridgeRng(a, b);
+  const bend = (R() < .5 ? -1 : 1) * Math.min(1.4, d * (.055 + R() * .045));
+  const phase = R() * Math.PI * 2;
+  const sag = Math.min(.68, d * .052, Math.max(0, entry - exit) * d * .12);
+  const n = Math.max(8, Math.ceil(d / .65));
+  const ringAt = t => {
+    const u = t <= t0 ? 0 : t >= t1 ? 1 : (t - t0) / (t1 - t0);
+    const curve = Math.sin(Math.PI * t) * (bend + .18 * Math.sin(phase + t * 9));
+    const rootA = Math.exp(-t * d / 1.45), rootB = Math.exp(-(1 - t) * d / .85);
+    const r = .64 - .21 * t + .38 * rootA + .23 * rootB + .035 * Math.sin(phase + t * 16);
+    return {
+      x: a.x + dx * t + side.x * curve,
+      y: ya + (yb - ya) * u - Math.sin(Math.PI * u) * sag,
+      z: a.z + dz * t + side.z * curve,
+      r, depth: r * .69 + .31 * rootA + .15 * rootB,
+    };
   };
-  const n = Math.max(2, Math.ceil(d / STEP));
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
-    S.platformBoxes.push({
-      minX: x - BOX_HALF, maxX: x + BOX_HALF,
-      minZ: z - BOX_HALF, maxZ: z + BOX_HALF,
-      y: yAt(t) - 0.16, // feet ride just above the limb's crown
-    });
-  }
-  // visible limb: one swept organic tube under the stepping boxes (v0.6)
-  const mesh = buildBridgeLimb(scene, a, b, yAt, d);
-  const point = t => [a.x + (b.x - a.x) * t, yAt(t), a.z + (b.z - a.z) * t];
+  const knots = [...Array.from({ length: n + 1 }, (_, i) => i / n), t0, t1].sort((a,b) => a - b);
+  const rings = knots.filter((t,i) => !i || t - knots[i - 1] > 1e-6).map(ringAt);
+
+  const key = Math.floor((a.x + b.x) / 64) + ',' + Math.floor((a.z + b.z) / 64);
+  if (!batches.has(key)) batches.set(key, { pos: [], uv: [], idx: [], routes: [] });
+  const batch = batches.get(key);
+  appendLimb(batch, rings, side, phase, crowns);
   const margin = Math.min(.5 / d, .2);
-  registerSweepTarget('park', `Link ${a.x.toFixed(2)},${a.z.toFixed(2)} → ${b.x.toFixed(2)},${b.z.toFixed(2)}`,
-    'canopy', point(margin), point(1 - margin), [mesh]);
+  batch.routes.push({
+    name: `Link ${a.x.toFixed(2)},${a.z.toFixed(2)} → ${b.x.toFixed(2)},${b.z.toFixed(2)}`,
+    path: [margin, ...knots.filter(t => t > margin && t < 1 - margin), 1 - margin]
+      .map(ringAt).map(({ x, y, z }) => [x, y, z]),
+  });
+
+  for (const t of d > 10 ? [.32, .67] : [.52]) {
+    const root = ringAt(Math.round(n * t) / n), sign = R() < .5 ? -1 : 1;
+    const reach = .8 + R() * .65;
+    const fx = side.x * sign * reach + dx / d * .6, fz = side.z * sign * reach + dz / d * .6;
+    const length = Math.hypot(fx, fz), forkSide = { x: fz / length, z: -fx / length };
+    const fork = [0, .34, .69, 1].map(u => {
+      const r = .17 * (1 - u) + .012;
+      return {
+        x: root.x + side.x * sign * root.r * .54 + fx * u,
+        y: root.y - root.depth * .82 + reach * u * (.32 + .25 * u),
+        z: root.z + side.z * sign * root.r * .54 + fz * u,
+        r, depth: r,
+      };
+    });
+    appendLimb(batch, fork, forkSide, phase);
+  }
   return d;
+}
+
+function addBranchMeshes(scene, batches) {
+  for (const { pos, uv, idx, routes } of batches.values()) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, routeMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.userData.scurryCanopyBranches = true;
+    scene.add(mesh);
+    for (const { name, path } of routes)
+      registerSweepTarget('park', name, 'canopy', path[0], path.at(-1), [mesh], path);
+  }
 }
 
 // ------------------------------------------------------- Charles St snag
@@ -235,11 +226,11 @@ function buildBridge(scene, a, b) {
 // midpoint is the waypoint: climbable, a small bare platform on top, and
 // a bridge leg to each side. Registered exactly like a normal tree, so
 // the climb system, solids and canopy logic all treat it as one.
-function buildSnag(scene) {
+function buildSnag(scene, trees) {
   let A = null, B = null, bd = 1e9;
-  for (const a of S.trees) {
+  for (const a of trees) {
     if (a.x <= MAP.charlesMaxX) continue;
-    for (const b of S.trees) {
+    for (const b of trees) {
       if (b.x >= MAP.charlesMinX) continue;
       const d = Math.hypot(a.x - b.x, a.z - b.z);
       if (d < bd) { bd = d; A = a; B = b; }
@@ -250,10 +241,12 @@ function buildSnag(scene) {
   const gy = groundHeight(x, z);
   const py = (platY(A) + platY(B)) / 2;
   const canopyY = py + 0.55;
-  const rec = { x, z, r: 0.42, gy, trunkTop: canopyY - 0.6, canopyY, canopyR: 1.7, snag: true };
+  const crown = { x, z, r: 1.55, y: py };
+  const rec = { x, z, r: 0.42, trunkRadius: 0.55, gy, trunkTop: canopyY - 0.6, canopyY, canopyR: 1.7, snag: true, crown };
   S.trees.push(rec);
-  S.platforms.push({ x, z, r: 1.55, y: py });
-  S.solids.push({ x, z, r: 0.55, minY: gy - 0.2, maxY: rec.trunkTop });
+  trees.push(rec);
+  S.platforms.push(crown);
+  S.solids.push({ x, z, r: rec.trunkRadius, minY: gy - 0.2, maxY: rec.trunkTop });
   // bare grey trunk + stub limbs, no leaves - it is very dead
   const g = new THREE.Group();
   const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.52, canopyY - gy, 7), snagMat);
@@ -319,7 +312,7 @@ function buildCache(scene, tree, neighbours) {
   return slot;
 }
 
-function pickCacheTrees(edges) {
+function pickCacheTrees(trees, edges) {
   const deg = new Map(), adj = new Map();
   for (const e of edges) {
     deg.set(e.i, (deg.get(e.i) || 0) + 1);
@@ -328,12 +321,12 @@ function pickCacheTrees(edges) {
     (adj.get(e.j) || adj.set(e.j, []).get(e.j)).push(e.i);
   }
   const picks = [];
-  const hollowIdx = S.trees.findIndex((t) => t.hollow);
+  const hollowIdx = trees.findIndex((t) => t.hollow);
   if (hollowIdx >= 0 && deg.has(hollowIdx)) picks.push(hollowIdx);
   // Frog Pond hub: highest-degree bridged tree near the pond
   let hub = -1, hd = 0;
   for (const [i, d] of deg) {
-    const t = S.trees[i];
+    const t = trees[i];
     if (Math.hypot(t.x - 92, t.z + 5) < 48 && d > hd && !picks.includes(i)) { hd = d; hub = i; }
   }
   if (hub >= 0) picks.push(hub);
@@ -342,8 +335,8 @@ function pickCacheTrees(edges) {
   for (const [i] of byDeg) {
     if (picks.length >= CACHE_COUNT) break;
     if (picks.includes(i)) continue;
-    const t = S.trees[i];
-    if (picks.every((p) => Math.hypot(S.trees[p].x - t.x, S.trees[p].z - t.z) >= 25)) picks.push(i);
+    const t = trees[i];
+    if (picks.every((p) => Math.hypot(trees[p].x - t.x, trees[p].z - t.z) >= 25)) picks.push(i);
   }
   return { picks, adj };
 }
@@ -353,8 +346,8 @@ function pickCacheTrees(edges) {
 // Pond sightline: a platform disc off its canopy, a support limb, and
 // the stream cam itself - small box, lens, red eye - pointed east
 // across the Common, the way the real one watches.
-function buildPerch(scene) {
-  const cand = S.trees
+function buildPerch(scene, trees) {
+  const cand = trees
     .filter((t) => !t.hollow && !t.snag && t.x > -45 && t.x < -15 && t.canopyR >= 3.3)
     .sort((a, b) => Math.hypot(a.x + 38, a.z + 2) - Math.hypot(b.x + 38, b.z + 2));
   if (!cand.length) return null;
@@ -409,38 +402,44 @@ function buildPerch(scene) {
 }
 
 // ----------------------------------------------------------------- build
-export function buildCanopy(scene) {
+export function buildCanopy(scene, trees) {
   if (built) return;
   built = true;
   barkMat = new THREE.MeshStandardMaterial({ map: barkTex(), roughness: 1 });
+  routeMat = barkMat.clone();
+  routeMat.emissive.setHex(0xb3c2dc);
+  routeMat.emissiveMap = barkMat.map;
+  routeMat.emissiveIntensity = 0;
   snagMat = new THREE.MeshStandardMaterial({ map: barkTex(), color: 0x9d968c, roughness: 1 });
 
-  const crossing = buildSnag(scene);
-  const edges = computeNetwork(S.trees);
+  const crossing = buildSnag(scene, trees);
+  const edges = computeNetwork(trees);
+  const batches = new Map();
   const summaries = [];
   let totalLen = 0;
   for (const e of edges) {
-    totalLen += buildBridge(scene, S.trees[e.i], S.trees[e.j]);
-    summaries.push({ a: [S.trees[e.i].x, S.trees[e.i].z], b: [S.trees[e.j].x, S.trees[e.j].z], d: +e.d.toFixed(1), gap: +e.gap.toFixed(1) });
+    totalLen += buildBridge(batches, trees[e.i], trees[e.j]);
+    summaries.push({ a: [trees[e.i].x, trees[e.i].z], b: [trees[e.j].x, trees[e.j].z], d: +e.d.toFixed(1), gap: +e.gap.toFixed(1) });
   }
   if (crossing) {
-    const si = S.trees.indexOf(crossing.rec);
-    const ai = S.trees.indexOf(crossing.A), bi = S.trees.indexOf(crossing.B);
+    const si = trees.indexOf(crossing.rec);
+    const ai = trees.indexOf(crossing.A), bi = trees.indexOf(crossing.B);
     for (const [i, j] of [[ai, si], [si, bi]]) {
-      const a = S.trees[i], b = S.trees[j];
+      const a = trees[i], b = trees[j];
       const d = Math.hypot(a.x - b.x, a.z - b.z);
-      totalLen += buildBridge(scene, a, b);
+      totalLen += buildBridge(batches, a, b);
       summaries.push({ a: [a.x, a.z], b: [b.x, b.z], d: +d.toFixed(1), gap: 0, via: 'snag' });
       // crossing legs join the adjacency the cache picker sees
       edges.push({ i, j, d, gap: 0, dy: Math.abs(platY(a) - platY(b)) });
     }
   }
+  addBranchMeshes(scene, batches);
 
-  const { picks, adj } = pickCacheTrees(edges);
+  const { picks, adj } = pickCacheTrees(trees, edges);
   for (const i of picks) {
-    buildCache(scene, S.trees[i], (adj.get(i) || []).map((j) => S.trees[j]));
+    buildCache(scene, trees[i], (adj.get(i) || []).map((j) => trees[j]));
   }
-  const perch = buildPerch(scene);
+  const perch = buildPerch(scene, trees);
 
   // ledger for debugging / verification
   S.canopy = {
@@ -461,6 +460,9 @@ export function buildCanopy(scene) {
 // pickups, and restock raided hollows on a slow timer.
 export function updateCanopy(dt) {
   if (!built) return;
+  const hour = S.timeHours;
+  routeMat.emissiveIntensity = S.lowQ ? .8 * (
+    THREE.MathUtils.smoothstep(hour, 18, 21) + 1 - THREE.MathUtils.smoothstep(hour, 5, 8)) : 0;
   const now = performance.now() / 1000;
   const P = S.player.pos;
   for (const slot of caches) {

@@ -31,18 +31,21 @@ export function createCollisionSweep({player, scene, place, step, diag}) {
       return -Infinity;
     };
   })();
-  let route, previous, result, colliders, unitX, unitZ, start, length, stalled, progress;
+  let route, previous, result, colliders, unitX, unitZ, path, leg, passed, length, stalled, progress;
   let active = false, arenaLeg;
 
   // Expand instanced targets into individual raycast candidates and use
   // world AABBs to avoid testing the entire park's ironwork per substep.
-  function candidates(meshes, a, b) {
+  function candidates(meshes, path) {
+    const xs = path.map(p => p[0]), zs = path.map(p => p[2]);
+    const lowX = Math.min(...xs)-1, highX = Math.max(...xs)+1;
+    const lowZ = Math.min(...zs)-1, highZ = Math.max(...zs)+1;
     const items = [];
     function add(mesh, world) {
       mesh.geometry.computeBoundingBox();
       const bounds = mesh.geometry.boundingBox.clone().applyMatrix4(world);
-      if (bounds.max.x < Math.min(a[0],b[0])-1 || bounds.min.x > Math.max(a[0],b[0])+1 ||
-          bounds.max.z < Math.min(a[2],b[2])-1 || bounds.min.z > Math.max(a[2],b[2])+1) return;
+      if (bounds.max.x < lowX || bounds.min.x > highX ||
+          bounds.max.z < lowZ || bounds.min.z > highZ) return;
       const probe = new THREE.Mesh(mesh.geometry,mesh.material);
       probe.matrixWorld.copy(world);
       items.push({probe,bounds});
@@ -77,8 +80,23 @@ export function createCollisionSweep({player, scene, place, step, diag}) {
     if (!result.first[metric]) result.first[metric] = {x:p.x,y:p.y,z:p.z,step:result.steps,...detail};
   }
 
+  const legLength = i => Math.hypot(path[i+1][0]-path[i][0],path[i+1][2]-path[i][2]);
+  function aim(i) {
+    leg = i;
+    const l = legLength(i);
+    unitX = (path[i+1][0]-path[i][0])/l; unitZ = (path[i+1][2]-path[i][2])/l;
+  }
+  // Curved limbs are walked waypoint to waypoint, turning like a player would.
+  function steer(p) {
+    const alongLeg = () => (p.x-path[leg][0])*unitX + (p.z-path[leg][2])*unitZ;
+    while (leg < path.length-2 && alongLeg() >= legLength(leg)) { passed += legLength(leg); aim(leg+1); }
+    const [x,,z] = path[leg+1];
+    if (path.length > 2 && Math.hypot(x-p.x,z-p.z) > .05) player.yaw = Math.atan2(p.x-x,p.z-z);
+    return passed+Math.min(alongLeg(),leg < path.length-2 ? legLength(leg) : Infinity);
+  }
+
   function sample(p,dt,postClamp) {
-    const along = (p.x-start[0])*unitX + (p.z-start[2])*unitZ;
+    const along = steer(p);
     const floor = floorAt(p.x,p.z,Math.max(previous.y,p.y)+1.35);
     if (Number.isFinite(floor)) {
       result.meshSamples++;
@@ -158,17 +176,17 @@ export function createCollisionSweep({player, scene, place, step, diag}) {
     prepare(realm,index,reverse) {
       route = sweepTargets.get(realm)?.[index];
       if (!route) throw Error('missing sweep target '+realm+'/'+index);
-      const a = reverse ? route.b : route.a, b = reverse ? route.a : route.b;
-      const dx = b[0]-a[0], dz = b[2]-a[2];
-      length = Math.hypot(dx,dz);
-      unitX = dx/length; unitZ = dz/length;
+      path = reverse ? route.path.toReversed() : route.path;
+      const a = path[0];
+      passed = 0;
+      aim(0);
+      length = path.slice(1).reduce((sum,_,i) => sum+legLength(i),0);
       scene.updateMatrixWorld(true);
-      colliders = candidates(route.meshes,a,b);
-      start = a;
+      colliders = candidates(route.meshes,path);
       result = {realm,name:route.name,kind:route.kind,reverse,length,distance:0,steps:0,
         meshSamples:0,minGap:Infinity,first:{}};
       const actual = floorAt(a[0],a[2],a[1]+.65);
-      place(a[0],Number.isFinite(actual) ? Math.max(a[1],actual) : a[1],a[2],Math.atan2(-dx,-dz));
+      place(a[0],Number.isFinite(actual) ? Math.max(a[1],actual) : a[1],a[2],Math.atan2(-unitX,-unitZ));
       previous = player.pos.clone();
       stalled = progress = 0;
       active = true;
@@ -188,7 +206,7 @@ export function createCollisionSweep({player, scene, place, step, diag}) {
     prepareArenaProbe(a,b) {
       const meshes=sweepTargets.get('garden')[0].meshes;
       scene.updateMatrixWorld(true);
-      colliders=candidates(meshes,a,b);
+      colliders=candidates(meshes,[a,b]);
       const dx=b[0]-a[0], dz=b[2]-a[2], len=Math.hypot(dx,dz);
       const y=floorAt(a[0],a[2],a[1]+.25);
       if (!Number.isFinite(y)) throw Error('arena probe lacks a rendered starting floor');

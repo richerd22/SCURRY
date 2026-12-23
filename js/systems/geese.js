@@ -30,8 +30,7 @@ import { GARDEN_BRIDGE,gardenBridgeDeck,gardenBridgeLanding,gardenBridgeHeight }
 import { groundHeight } from '../world/world.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
-import { setCarriedVisual } from './player.js';
-import { removeFoodItem } from './food.js';
+import { removeFoodItem, takeCarriedSnack } from './food.js';
 
 // ---------------------------------------------------------------- tuning
 const BRIDGE_X = GARDEN_BRIDGE.x;      // centre of the new east-west deck
@@ -306,7 +305,7 @@ function gooseJustice(P) {
   }
   if (S.fadeCatch) {
     try {
-      S.fadeCatch(0, { pos: dest, message: CATCH_TOAST, grounded: true });
+      S.fadeCatch(0, { pos: dest, cause: 'geese', grounded: true });
       return;
     } catch (e) { /* fall through to the hard teleport below */ }
   }
@@ -355,8 +354,7 @@ export function updateGeese(dt) {
       if (d < bd) { bd = d; best = g; }
     }
     if (best) {
-      S.carried = null;
-      try { setCarriedVisual(null); } catch (e) { /* visual only */ }
+      takeCarriedSnack();
       chomp();
       best.happyT = 1.2;
       feedFlock(TOLL_FED_TIME);

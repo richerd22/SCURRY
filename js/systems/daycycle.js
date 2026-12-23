@@ -1,7 +1,7 @@
 // SCURRY - day cycle: golden hour -> dusk -> night -> dawn, on a slow loop.
 // Drives the sun (shadow camera follows the squirrel), sky gradient + sun
 // disc, layered fog ranges, a PMREM environment rebuilt per phase (that's
-// what makes the wet paths and ponds shine), lamp glow + light cones,
+// what makes the wet paths and ponds shine), lamp glow + ground pools,
 // city windows, the State House windows, clouds, and water shimmer.
 
 import * as THREE from 'three';
@@ -9,6 +9,7 @@ import { S, MAP } from '../state.js';
 import { swanPedalPose } from '../world/swan-passengers.js';
 import { lagoonContains } from '../world/garden-lagoon-layout.js';
 import { dayGrade } from './daycycle-grade.js';
+import { postLampLevel } from '../world/post-lamps.js';
 
 const DAY_LENGTH = 780; // seconds per full day (13 min) - a long golden evening
 
@@ -37,6 +38,9 @@ const white = new THREE.Color(0xffffff);
 const moonDir = new THREE.Vector3(-0.27, 0.73, -0.63).normalize();
 const skySunDir = new THREE.Vector3();
 const grade = {};
+const nightSkyFill = new THREE.Color(0x8194ba);
+const nightGroundFill = new THREE.Color(0x4e605e);
+const pondNightSheen = new THREE.Color(0x587385);
 
 export function initDaycycle(scene) {
   sun = new THREE.DirectionalLight(0xffc98a, 1.3);
@@ -159,6 +163,11 @@ export function updateDaycycle(dt, reducedFx) {
   }
   const lamp = lerpKeyNum(a, b, t, 8);
   S.lampFactor = lamp; // shared so far-flung places (Fenway) can burn their own lamps
+  const nightFill = THREE.MathUtils.smoothstep(lamp, 0.55, 1);
+  hemi.color.lerp(nightSkyFill, nightFill * 0.48);
+  hemi.groundColor.lerp(nightGroundFill, nightFill);
+  hemi.intensity += 0.06 * nightFill;
+  postLampLevel.value = lamp * 1.15;
   // water grade: a faint emissive sheen keyed to the horizon colour, warmed
   // toward lamp-orange as the lamps come up. The PMREM reflection does the
   // sky; this guarantees the pond/lagoon never reads as a black mirror at
@@ -166,6 +175,13 @@ export function updateDaycycle(dt, reducedFx) {
   if (S.waterMat) {
     S.waterMat.emissive.copy(hemiMid).lerp(lampWarm, lamp * 0.45);
     S.waterMat.emissiveIntensity = 0.22 + lamp * 0.2;
+  }
+  if (S.frogPondMat) {
+    const pond = S.frogPondMat;
+    pond.emissive.copy(hemiMid).lerp(pondNightSheen, lamp);
+    pond.emissiveIntensity = 0.22 - lamp * 0.13;
+    pond.envMapIntensity = 2.3 - lamp * 1.25;
+    pond.opacity = 0.93 + lamp * 0.055;
   }
   // grass tuft floor (v0.6.1): at low sun the tuft cards' unlit faces went
   // black against the lawn. Their emissive (textured by the blade map, set
@@ -183,7 +199,6 @@ export function updateDaycycle(dt, reducedFx) {
     if (L.light) L.light.intensity = lamp * 19;
     if (L.cone) L.cone.visible = !reducedFx && lamp > .003;
   }
-  if (S.lampConeMat) S.lampConeMat.uniforms.uOpacity.value = lamp * (0.21 + 0.16 * (1 - day));
   if (S.starMat) S.starMat.opacity = stars * 0.88;
   if (S.cityMats) for (const m of S.cityMats) m.emissiveIntensity = 0.05 + lamp * 1.25;
   if (S.stateHouseMat) S.stateHouseMat.emissiveIntensity = lamp * 1.5;
@@ -240,7 +255,9 @@ export function updateDaycycle(dt, reducedFx) {
   // offset would swirl the surface like a drain, and a world-space
   // detail map would have to ride the shared material into every
   // destination's water too. Value-only, like the foam.
-  if (S.waterMat) S.waterMat.roughness = 0.13 + 0.018 * Math.sin(now * 0.7) * Math.sin(now * 0.23 + 0.8);
+  const waterRoughness = 0.13 + 0.018 * Math.sin(now * 0.7) * Math.sin(now * 0.23 + 0.8);
+  if (S.waterMat) S.waterMat.roughness = waterRoughness;
+  if (S.frogPondMat) S.frogPondMat.roughness = waterRoughness;
   // water volume (v0.6.28): when the eye dips under a pond/lagoon plane,
   // lay the murk on - fog pulled in and re-tealed, plus a flat tint
   // (z 2: over the canvas, under the HUD). Eased both ways so wading

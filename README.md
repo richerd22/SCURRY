@@ -9,7 +9,7 @@ site with no build step. For local play, run
 `python3 -m http.server 8000 --bind 127.0.0.1` from the checkout and open
 [localhost:8000](http://127.0.0.1:8000/).
 
-**Current version: v0.7.21.** Common and Public Garden sitters have visible seats,
+**Current version: v0.9.0.** Common and Public Garden sitters have visible seats,
 park props and food follow the rendered ground, and park model swaps and texture
 uploads are spread across frames. The park has directional ambient audio and a
 deeper day/night grade. Fenway, TD Garden, City Hall Plaza and the Esplanade
