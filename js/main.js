@@ -13,7 +13,7 @@ import { buildHumans, updateHumans, passerbyDebugState } from './systems/humans.
 import { leavePerch, seatSlots } from './systems/seating.js';
 import { initFood, updateFood, nearestFoodAction, buryAction } from './systems/food.js';
 import { buildDogs, updateDogs, biteDogs, nearestDogThreatDist } from './systems/dogs.js';
-import { buildRanger, updateRanger, biteRanger } from './systems/ranger.js';
+import { buildRanger, updateRanger, carryNet, biteRanger } from './systems/ranger.js';
 import { buildHawk, updateHawk, biteHawk } from './systems/hawk.js';
 import { buildHollow, initHollowInteractables, updateHollow } from './systems/hollow.js';
 import { buildBurrows, initBurrows, updateBurrows, debugEnterBurrow } from './systems/burrows.js';
@@ -28,14 +28,20 @@ import { updateCanopy } from './systems/canopy.js';
 import { initSwanRide, updateSwanRide, qaFinishSwanRide, qaAdvanceSwanRide, swanRideStatus } from './systems/swan-ride.js';
 import { buildWildlife, updateWildlife, biteWildlife } from './systems/wildlife.js';
 import { buildMBTA, initMBTA, updateMBTA, mbtaDebugState, qaAdvanceMBTA } from './systems/mbta.js';
-import { initAudio, setMuted, isMuted, setGameAudioPaused, isGameAudioPaused } from './systems/audio.js';
+import { initAudio, setMuted, isMuted, setGameAudioPaused, isGameAudioPaused, audioOutput, ambienceProfile, sfx } from './systems/audio.js';
 import { sampleAudioZones } from './systems/audio-zones.js';
-import { initHUD, showCatchRecap, dismissCatchRecap, updateHUD, toast } from './ui/hud.js';
+import { initHUD, showDeed, showCatchRecap, dismissCatchRecap, updateHUD, toast } from './ui/hud.js';
 import { initTouch } from './ui/touch.js';
 import { initParkMap, updateParkMap, closeParkMap, isParkMapOpen } from './ui/park-map.js';
 import { startFirstForage, updateFirstForage, dismissFirstForage } from './systems/first-forage.js';
 import { observeSave } from './systems/save.js';
-import { initDiscoveries, updateDiscoveries } from './systems/discoveries.js';
+import { initDiscoveries, updateDiscoveries, discoveryProgress } from './systems/discoveries.js';
+import { initDeeds, updateDeeds, deedProgress } from './systems/deeds.js';
+import { loadSettings } from './systems/settings.js';
+import { initSettingsPanel } from './ui/settings-panel.js';
+import { closeTitle, openTitle, rollTitle, titleIsMoving, updateTitle } from './ui/title-sequence.js';
+import { updateMusic } from './systems/music.js';
+import { buildActors, updateWinter } from './world/winter.js';
 import { createContactRecorder } from './systems/contact-recorder.js';
 import { createCollisionSweep } from './world/qa-collision-sweep.js';
 import { boxSurfaceHeight, walkSurface } from './systems/collision.js';
@@ -79,14 +85,14 @@ buildWorld(scene);
 buildTrees(scene);
 buildLandmarks(scene);
 buildProps(scene);
-buildHumans(scene);
-buildDogs(scene);
-buildRanger(scene);
-buildHawk(scene);
+buildActors(scene, buildHumans);
+buildActors(scene, buildDogs);
+buildActors(scene, buildRanger);
+buildActors(scene, buildHawk);
 buildHollow(scene);
-buildGeese(scene);
-buildCrows(scene);
-buildWildlife(scene);
+buildActors(scene, buildGeese);
+buildActors(scene, buildCrows);
+buildActors(scene, buildWildlife);
 buildBurrows(scene);
 buildFenway(scene);
 buildFenwayHood(scene);
@@ -105,8 +111,11 @@ initEsplanade();
 initMBTA();
 initDaycycle(scene);
 initPlayer(scene, camera);
+loadSettings();
 initHUD();
 initDiscoveries();
+initDeeds((done, count) => { sfx.fanfare(); showDeed(done, count, deedProgress().total); });
+initSettingsPanel();
 
 // ---------- interaction plumbing ----------
 let currentE = null;   // {label, action}
@@ -208,6 +217,7 @@ function startGame() {
   if (!S.started) startFirstForage();
   S.started = true;
   S.paused = false;
+  closeTitle(camera);
   titleEl.style.display = 'none';
   pauseEl.style.display = 'none';
   finishEl.hidden = true;
@@ -276,12 +286,27 @@ function suspendAt(button) {
 const suspendGame = () => suspendAt(resumeButton);
 S.onPantryEarned = () => {
   observeSave();
+  const notes = discoveryProgress(), deeds = deedProgress();
+  document.getElementById('finish-stats').textContent = [
+    notes.count + ' of ' + notes.total + ' places found', deeds.count + ' of ' + deeds.total + ' deeds done'].join(' · ');
   suspendAt(exploreButton);
 };
 finishEl.addEventListener('keydown', e => {
   if (e.code === 'Tab') {
     e.preventDefault();
-    exploreButton.focus();
+    (document.activeElement === exploreButton ? shareButton : exploreButton).focus();
+  }
+});
+const shareButton = document.getElementById('share-badge');
+shareButton.addEventListener('click', async () => {
+  const data = { title: 'SCURRY', url: 'https://scurry.cold.fyi/',
+    text: 'I filled my winter pantry. I am a squirrel in Boston Common.' };
+  try {
+    if (navigator.share && S.isTouch) { await navigator.share(data); return; }
+    await navigator.clipboard.writeText(data.text + ' ' + data.url);
+    shareButton.textContent = 'Copied';
+  } catch (e) {
+    if (e.name !== 'AbortError') shareButton.textContent = 'scurry.cold.fyi';
   }
 });
 document.getElementById('pause-game').addEventListener('click', suspendGame);
@@ -326,6 +351,7 @@ if (Q.has('shot')) {
   titleEl.style.display = 'none';
   pauseEl.style.display = 'none';
   if (Q.get('t')) S.timeHours = parseFloat(Q.get('t'));
+  S.debugSnow = Q.has('snow');
   const P = S.player;
   const pose = (x, z, tx, tz, pitch = 0) => {
     P.pos.set(x, visibleGroundHeight(x, z), z);
@@ -343,7 +369,7 @@ if (Q.has('shot')) {
       pose(-141, -25, -154, -11);
       break;
     case 'parkst': // Brewer plaza with Park Street T headhouse at the east Common
-      pose(133, -54, PARK_ST_ENTRY.x, PARK_ST_ENTRY.z);
+      pose(168, -21, PARK_ST_ENTRY.x, PARK_ST_ENTRY.z);
       break;
     case 'fountain': pose(BREWER_FOUNTAIN.x-9, BREWER_FOUNTAIN.z+7, BREWER_FOUNTAIN.x, BREWER_FOUNTAIN.z, 0.24); break;
     case 'headhouse': pose(PARK_ST_HEADHOUSE.x-11, PARK_ST_HEADHOUSE.z+8, PARK_ST_HEADHOUSE.x, PARK_ST_HEADHOUSE.z); break;
@@ -358,7 +384,7 @@ if (Q.has('shot')) {
     case 'beacon': pose(40, -38, 40, -112); break; // the Mall looking north at the Beacon St row
     case 'beaconwest': pose(-120, -40, -140, -108); break; // Garden north edge, Beacon row west segment
     case 'beaconclose': pose(36, -93, 43, -111); break; // one Beacon unit at stoop distance
-    case 'charles': pose(-44, 52, -64, -4); break; // Charles St: shopfronts, awnings, parked cars
+    case 'charles': pose(-44, 52, -64, -4); break; // Charles St between the parks
     case 'charlesnorth': pose(-50, -34, -52, -78); break; // up Charles St toward the Beacon end
     case 'tremont': pose(66, 10, 214, 4); break; // Frog Pond looking east at the Tremont row
     case 'tremontclose': pose(194, -30, 216, -33); break; // Tremont fronts at fence distance
@@ -1209,6 +1235,7 @@ function loop() {
     if (!S.debugShot && !S.relocating) {
       updateDogs(dt); updateRanger(dt); updateHawk(dt);
     } // no second catch during fade; frozen in screenshot mode
+    carryNet(dt);
     updateHollow(dt);
     updateBurrows(dt);
     updateSwanRide(dt);
@@ -1223,6 +1250,9 @@ function loop() {
     updateWildlife(dt);
     updateCanopy(dt);
     updateDiscoveries(dt);
+    updateDeeds(discoveryProgress());
+    updateWinter(dt, S.lowQ || appliedQualityTier >= 3);
+    updateMusic(audioOutput(), S.settings.music, S.player.inBurrow || S.player.inMBTA ? 'under' : ambienceProfile(S.timeHours), S.snowLevel > .3);
     // Realm clamps, catches, and portals may move the feet after physics.
     syncPlayerCamera(camera);
     scanInteractions();
@@ -1234,7 +1264,13 @@ function loop() {
   // Title/pause overlays are CSS, while the underlying 3D world is static.
   // Keep a modest 4fps backdrop refresh instead of burning full GPU power
   // behind a pause screen on iOS. Resume returns to full-rate instantly.
-  if (running) renderer.render(scene, camera);
+  if (!S.started && titleIsMoving()) {
+    updateTitle(dt, camera);
+    updateHumans(dt);
+    carryNet(dt);
+    updateGeese(dt);
+  }
+  if (running || (!S.started && titleIsMoving())) renderer.render(scene, camera);
   else if (performance.now() - lastIdleRender >= 250) {
     renderer.render(scene, camera);
     lastIdleRender = performance.now();
@@ -1242,8 +1278,9 @@ function loop() {
   advanceParkModelWork(renderer, scene, camera, S.isTouch);
 }
 if (!S.started) {
-  camera.position.set(-96, visibleGroundHeight(-96, 6) + 2.4, 6);
-  camera.lookAt(-140, 1.5, 0);
+  openTitle(camera);
+  // The QA browser renders in software; a moving backdrop would only slow it.
+  if (!qaLocal) whenModelsSettled().then(() => { if (!S.started) rollTitle(); });
 }
 loop();
 playButton.disabled = false;

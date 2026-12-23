@@ -14,7 +14,7 @@ import { SWAN_SEATS } from './swan-passengers.js';
 import { GARDEN_ART } from './garden-art-facts.js';
 import { DUCKLING_COUNT, DUCKLING_YAW, MOTHER_RADIUS, DUCKLING_RADIUS, ducklingPose } from './ducklings-layout.js';
 import { GARDEN_BRIDGE,GARDEN_BRIDGE_PIER,GARDEN_DOCK,gardenBridgeRamp,gardenBridgeHeight } from './garden-lagoon-layout.js';
-import { graniteTex, stateHouseFacade, glowTex, drumTex, arcadeTex, fluteTex, reliefTex, plankTex } from './textures.js';
+import { graniteTex, brickCourseTex, stateHouseFacade, glowTex, drumTex, arcadeTex, fluteTex, reliefTex, plankTex } from './textures.js';
 
 const graniteT = graniteTex();
 const stone = new THREE.MeshStandardMaterial({ map: graniteT, color: 0xd8d2c4, roughness: 0.9 });
@@ -64,12 +64,65 @@ export function buildLandmarks(scene) {
 
 // --- Massachusetts State House, NE hill edge, gold dome ---
 const drumMat = new THREE.MeshStandardMaterial({ map: drumTex(), roughness: 0.75 });
+const arcadeBrick = new THREE.MeshStandardMaterial({ map: brickCourseTex(), roughness: 0.92 });
 const arcadeMat = new THREE.MeshStandardMaterial({ map: arcadeTex(), roughness: 0.9 });
+// The Bulfinch front: five brick arches at the top of the steps, a balcony over
+// them, and the white colonnade standing on the balcony. The arches are open,
+// so a squirrel can walk behind the piers and along the doors.
+const ARCH = { bays: 5, pitch: 3, half: 1.02, floor: 2, spring: 4, top: 5.8, z: 8.95, depth: .55, outer: 8.3 };
+function buildPortico(g, x, z, gy) {
+  const { bays, pitch, half, floor, spring, top, z: az, depth, outer } = ARCH;
+  const centres = Array.from({ length: bays }, (_, i) => (i - (bays - 1) / 2) * pitch);
+  const wall = new THREE.Shape();
+  wall.moveTo(-outer, floor);
+  for (const c of centres) {
+    wall.lineTo(c - half, floor); wall.lineTo(c - half, spring);
+    wall.absarc(c, spring, half, Math.PI, 0, true);
+    wall.lineTo(c + half, floor);
+  }
+  wall.lineTo(outer, floor); wall.lineTo(outer, top); wall.lineTo(-outer, top); wall.closePath();
+  const arcade = new THREE.Mesh(new THREE.ExtrudeGeometry(wall, { depth, bevelEnabled: false, curveSegments: 10 }), arcadeBrick);
+  arcade.position.z = az; arcade.castShadow = arcade.receiveShadow = true; g.add(arcade);
+  // Plain wall behind the arches; extruded so its bricks match in scale.
+  const plain = new THREE.Shape();
+  plain.moveTo(-outer, floor); plain.lineTo(outer, floor); plain.lineTo(outer, top); plain.lineTo(-outer, top); plain.closePath();
+  const inner = new THREE.Mesh(new THREE.ExtrudeGeometry(plain, { depth: .06, bevelEnabled: false }), arcadeBrick);
+  inner.position.z = 8; inner.receiveShadow = true; g.add(inner);
+  box(15, 2, .06, granite, 0, 1, 9.53, g, false);             // riser under the arcade
+  for (const c of centres) {
+    const ring = new THREE.Shape();
+    ring.absarc(0, 0, half + .24, 0, Math.PI, false); ring.absarc(0, 0, half, Math.PI, 0, true); ring.closePath();
+    const trimRing = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: .07, bevelEnabled: false, curveSegments: 10 }), white);
+    trimRing.position.set(c, spring, az + depth); g.add(trimRing);
+    box(.3, .5, .14, white, c, spring + half + .2, az + depth + .05, g, false);       // keystone
+    box(1.7, 2.75, .06, white, c, floor + 1.375, 8.07, g, false);                     // door case
+    box(1.34, 2.5, .06, darkWood, c, floor + 1.25, 8.1, g, false);
+    box(.04, 2.5, .03, bronze, c, floor + 1.25, 8.14, g, false);                      // where the leaves meet
+    for (const side of [-1, 1]) box(.05, .3, .06, bronze, c + side * .12, floor + 1.1, 8.15, g, false);
+  }
+  box(outer * 2 + .5, .32, 2.1, white, 0, top + .16, 9.05, g); // balcony the columns stand on
+  const feet = top + .32, head = 12.8;
+  const posts = Array.from({ length: bays + 1 }, (_, i) => (i - bays / 2) * pitch);
+  for (const px of posts) {
+    box(1.12, .3, 1.12, white, px, feet + .15, 9.3, g);
+    cyl(.4, .47, head - feet - .75, white, px, (feet + .3 + head - .45) / 2, 9.3, g, 14);
+    box(1.08, .45, 1.08, white, px, head - .225, 9.3, g);
+  }
+  for (const c of centres) {                                  // balcony rail between the columns
+    box(pitch - 1, .1, .14, white, c, feet + .85, 9.3, g, false);
+    for (const dx of [-.72, -.24, .24, .72]) box(.1, .8, .1, white, c + dx, feet + .4, 9.3, g, false);
+  }
+  box(18.4, 1.2, 2.5, white, 0, 13.4, 9.05, g);               // lintel, resting on the capitals
+  const edges = [-outer, ...centres.flatMap(c => [c - half, c + half]), outer];
+  for (let i = 0; i < edges.length; i += 2)
+    solidBox(x + (edges[i] + edges[i + 1]) / 2, z + az + depth / 2, (edges[i + 1] - edges[i]) / 2, depth / 2, gy + top, gy + floor - .1);
+  solidBox(x, z + 9.05, outer + .2, 1.05, gy + 14.4, gy + spring + half);
+}
 function buildStateHouse(scene) {
   const g = new THREE.Group();
   const {x,z,halfWidth,halfDepth}=STATE_HOUSE, gy = groundHeight(x, z);
   box(56, 13, 16, brick, 0, 6.5, 0, g);                       // main block
-  box(halfWidth*2, 2, 19, white, 0, 1, 0, g);                 // base trim
+  const trim = box(halfWidth*2, 2, 19, white, 0, 1, 0, g);    // base trim
   // foundation steps (v0.6.20): the terrace plateau falls away west and
   // the block floated up to 5.4 m over the slope at its SW corner. Each
   // 10 m band whose ground dips below the plateau gets a granite plinth
@@ -108,12 +161,11 @@ function buildStateHouse(scene) {
   box(58, 0.38, 0.3, white, 0, 14.62, 8.2, g, false);
   for (let px = -27; px <= 27; px += 3.4) box(0.22, 0.55, 0.22, white, px, 14.35, 8.2, g, false);
   box(18, 5, 12, brick, 0, 15.5, 0, g);                       // drum block
-  for (let i = -2; i <= 2; i++) cyl(0.55, 0.55, 7, white, i * 3.4, 9.5, 9.6, g, 8); // portico columns
-  box(20, 1.2, 4, white, 0, 13.4, 9.6, g);                    // portico lintel
+  buildPortico(g, x, z, gy);
   { // triangular pediment over the portico - the Bulfinch signature
     const tri = new THREE.Shape();
-    tri.moveTo(-10.6, 0); tri.lineTo(10.6, 0); tri.lineTo(0, 2.7); tri.closePath();
-    const ped = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: 3.2, bevelEnabled: false }), white);
+    tri.moveTo(-9.8, 0); tri.lineTo(9.8, 0); tri.lineTo(0, 2.7); tri.closePath();
+    const ped = new THREE.Mesh(new THREE.ExtrudeGeometry(tri, { depth: 2.5, bevelEnabled: false }), white);
     ped.position.set(0, 14.05, 8.0);
     ped.castShadow = true; ped.receiveShadow = true;
     g.add(ped);
@@ -144,7 +196,14 @@ function buildStateHouse(scene) {
   // (windows live in the facade texture now - they glow at dusk via emissiveMap)
   g.position.set(x, gy, z);
   scene.add(g);
-  solidBox(x, z, halfWidth-1, halfDepth, gy + 14.4, gy - 1);
+  // The front wall is the brick face. The trim in front of it is a walkable
+  // ledge at portico level, open at the steps and solid to either side.
+  const back = -halfDepth, face = 8.08;
+  solidBox(x, z + (back + face) / 2, halfWidth-1, (face - back) / 2, gy + 14.4, gy - 1);
+  for (const side of [-1, 1]) solidBox(x + side * 18.25, z + 9, 10.75, .5, gy + 1.95, gy - 1);
+  S.platformBoxes.push({ minX: x - halfWidth, maxX: x + halfWidth, minZ: z + 8, maxZ: z + 9.5, y: gy + 2 });
+  registerSweepTarget('park','State House arcade','roof',
+    [x-6.6,gy+2,z+8.5],[x+6.6,gy+2,z+8.5],[trim]);
   // The main-block roof is walkable; tower geometry has its own collision.
   S.platformBoxes.push({ minX: x - 27.8, maxX: x + 27.8, minZ: z - 7.8, maxZ: z + 7.8, y: gy + 14.4 });
   S.solids.push({ x, z, r: 5.2, minY: gy + 14.4, maxY: gy + 21.55 });

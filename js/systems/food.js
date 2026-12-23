@@ -2,6 +2,7 @@
 // Sources: begging tosses, benches, the pretzel cart, trash cans (jackpot),
 // and picnic blankets (steal it when they're not looking... or don't).
 
+import { deed } from './deeds.js';
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { visibleGroundHeight, isGrass } from '../world/world.js';
@@ -299,6 +300,7 @@ export function nearestFoodAction() {
           sfx.yelp();
           toast('SPOTTED. the ranger has been informed. rude.', 3);
         } else {
+          deed('smooth');
           toast('smooth. a true professional.', 2);
         }
       },
@@ -374,6 +376,7 @@ export function buryAction() {
       if (!canBuryHere()) return;
       const value = pantryCarryValue(S.carried, S.cheekNuts.length);
       const previousStash = S.stash;
+      if (S.cheekNuts.length === NUT_CARRY_LIMIT - 1) deed('cheeks');
       clearCarried();
       S.stash += value;
       sfx.dig();

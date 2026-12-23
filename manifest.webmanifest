@@ -1,0 +1,13 @@
+{
+  "name": "SCURRY",
+  "short_name": "SCURRY",
+  "description": "You're a squirrel in Boston Common.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "background_color": "#070b08",
+  "theme_color": "#0c0f0a",
+  "icons": [
+    { "src": "icons/acorn-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/acorn-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

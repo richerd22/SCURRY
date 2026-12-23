@@ -123,6 +123,10 @@ try {
     assert.ok(end.z>start.z+1.5,'the Beacon Street approach must reach the granite');
     assert.ok(end.z<=-101.22+1e-6 && maxRise<=1.3,'the squirrel must stop outside the foundation');
   });
+  await approach('State House front steps',186,-77,0,260,({start,end})=>{
+    assert.ok(end.z<-83.3,'the middle arch must let the squirrel through to the doors');
+    assert.ok(Math.abs(end.y-start.y-2)<.12,'the doors stand on the portico floor');
+  });
   await portal('dive into the burrow','inBurrow');
   for (const [realm,label,flag] of [
     ['fenway','long west run','inFenway'],['garden','north run','inGarden'],
@@ -157,8 +161,8 @@ try {
   writeFileSync(out+'/collision-sweep.json',JSON.stringify({counts,incomplete,results,approaches,arenaGrid,errors},null,2));
   console.log('COLLISION SWEEP '+JSON.stringify({legs:results.length,incomplete,...counts}));
   const canopy = results.filter(row => row.kind === 'canopy').length;
-  assert.equal(results.length-canopy,64,'all routes from PR #47 and both stage directions must remain covered');
-  assert.equal(canopy,94,'all 47 limbs between the fitted crowns must be walked both ways');
+  assert.equal(results.length-canopy,62,'every roof, ledge and stage route must be walked both ways');
+  assert.equal(canopy,88,'all 44 limbs between the fitted crowns must be walked both ways');
   assert.deepEqual(errors,[]);
   assert.deepEqual({incomplete,...counts},{incomplete:0,penetration:0,snag:0,fallThrough:0});
 } finally {

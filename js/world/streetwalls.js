@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { S } from '../state.js';
-import { brownstoneFacade, storefrontFacade, tremontFacade } from './textures.js';
+import { brownstoneFacade, tremontFacade } from './textures.js';
 import { makeCharlesSidewalkLayout } from './sidewalk-layout.js';
 import { registerSweepTarget } from './sweep-targets.js';
 
@@ -281,6 +281,24 @@ export function buildSouthWestRows(scene, groundHeight) {
   if (relief.lit.length) scene.add(instanced(planeGeo(), glassLitMat, relief.lit));
 }
 
+// A paved strip along z, top and both kerb faces, that follows the ground.
+function gradedStrip(minX, maxX, lift, groundHeight) {
+  const pos = [], idx = [], n = 192;
+  for (let i = 0; i <= n; i++) {
+    const z = -96 + i, a = groundHeight(minX, z) + lift, b = groundHeight(maxX, z) + lift;
+    pos.push(minX, a - .3, z, minX, a, z, minX, a, z, maxX, b, z, maxX, b, z, maxX, b - .3, z);
+    if (i < n) for (const k of [0, 2, 4]) {
+      const p = i * 6 + k, q = p + 6;
+      idx.push(p, q, p + 1, p + 1, q, q + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 // ---------- Tremont Street: the downtown edge, east side of the Common ----------
 // The Common's east fence had only ring blocks behind it. Now the full
 // streetscape: sidewalk + asphalt + crosswalks + lamps + parked cars,
@@ -289,7 +307,7 @@ export function buildSouthWestRows(scene, groundHeight) {
 // One notch more dressing than Boylston/Arlington because this edge is
 // in constant view from the Mall and Frog Pond. Fronts face WEST (-x);
 // they sit across the street from the fence, like the real Tremont.
-export function buildTremontRow(scene, groundHeight) {
+export function buildTremontRow(scene, groundHeight, lawnHeight) {
   const R = rng(20261121);
   const FRONT = 215.8, DEPTH = 9, CX = FRONT + DEPTH / 2;
   const bases = ['#6b5a48', '#59524e', '#716354'];
@@ -321,18 +339,21 @@ export function buildTremontRow(scene, groundHeight) {
   });
   if (S.cityMats) S.cityMats.push(glassLitT);
 
-  // the street itself: asphalt slabs + a raised sidewalk on the park curb
-  const street = [], walks = [];
-  for (let z = -96; z < 96; z += 16) {
-    street.push({ p: [209.9, groundHeight(209.9, z + 8) + 0.02, z + 8], s: [13.2, 0.1, 16.4] });
-    const curbY = groundHeight(206.1, z + 8);
-    walks.push({ p: [206.1, curbY + 0.09, z + 8], s: [3.0, 0.16, 16.4] });
-    S.platformBoxes.push({ minX: 204.6, maxX: 207.6, minZ: z - 0.2, maxZ: z + 16.2, y: curbY + 0.17 });
+  // The lawn mesh cuts corners where the hill bends; stay above it too.
+  const paved = (x, z) => Math.max(groundHeight(x, z), lawnHeight(x, z));
+  // The street climbs with State House hill, so it is laid along the ground a
+  // metre at a time. Whole flat slabs stood up out of the slope like shelves.
+  scene.add(new THREE.Mesh(gradedStrip(203.3, 216.5, .07, paved), asphaltMat));
+  scene.add(new THREE.Mesh(gradedStrip(204.6, 207.6, .17, paved), concrete));
+  for (let z = -96; z < 96;) {
+    const graded = Math.abs(groundHeight(206.1, z + 2) - groundHeight(206.1, z)) > .02;
+    const end = Math.min(96, z + (graded ? .4 : 2));
+    S.platformBoxes.push({ minX: 204.6, maxX: 207.6, minZ: z, maxZ: end,
+      y: paved(206.1, (z + end) / 2) + 0.17 });
+    z = end;
   }
-  scene.add(instanced(boxGeo(), asphaltMat, street));
-  scene.add(instanced(boxGeo(), concrete, walks));
 
-  // crosswalk zebras where the park paths meet the street (Park St, Frog Pond)
+  // crosswalk zebras where the park paths meet the street (State House, Frog Pond)
   const stripes = [];
   for (const cz of [-80, 14]) {
     for (let i = 0; i < 5; i++) stripes.push({ p: [208.6 + i * 1.55, groundHeight(210, cz) + 0.1, cz], s: [1.1, 0.05, 4.4] });
@@ -341,7 +362,7 @@ export function buildTremontRow(scene, groundHeight) {
 
   // street lamps on the park-side sidewalk (emissive bulbs only)
   const posts = [], bulbs = [];
-  for (let i = 0; i < 8; i++) {
+  for (let i = 1; i < 8; i++) {
     const z = -91 + i * 26, x = 205.3;
     const gy = groundHeight(x, z);
     posts.push({ p: [x, gy + 2.3, z], s: [1, 4.6, 1] });
@@ -366,7 +387,7 @@ export function buildTremontRow(scene, groundHeight) {
     }
     S.solidBoxes.push({ minX: x - 0.95, maxX: x + 0.95, minZ: z - 2.25, maxZ: z + 2.25, minY: gy - 0.1, maxY: gy + 1.6 });
   }
-  for (const z of [-92, -58, -40, -8, 34, 52, 78, 92]) car(213.4, z);
+  for (const z of [65, -27, -40, -8, 34, 52, 78, 92]) car(213.4, z); // none on the steep block
   scene.add(instanced(boxGeo(), paintMat, carBodies));
   scene.add(instanced(boxGeo(), cabinMat, carCabins));
   scene.add(instanced(wheelGeo, wheelMat, carWheels));
@@ -380,6 +401,9 @@ export function buildTremontRow(scene, groundHeight) {
     const cz = z + 5.5, v = (R() * 3) | 0, h = 15 + R() * 9;
     const base = groundHeight(CX, cz) - 0.6, tone = 0.82 + R() * 0.3;
     bodies[v].push({ p: [CX, base + h / 2, cz], s: [DEPTH, h, 11], c: new THREE.Color(tone, tone, tone).getHex() });
+    // On the hill a stone footing carries the downhill end to the pavement.
+    const foot = Math.min(groundHeight(CX, cz - 5.5), groundHeight(CX, cz + 5.5)) - 0.6;
+    if (base - foot > .3) cornices.push({ p: [CX, (foot + base) / 2, cz], s: [DEPTH + 0.2, base - foot + .1, 11] });
     cornices.push({ p: [CX, base + h + 0.12, cz], s: [DEPTH + 0.5, 0.5, 11.4] });
     caps.push({ p: [CX, base + h + 0.55, cz], s: [DEPTH - 0.3, 0.4, 10.7] });
     awnings.push({
@@ -413,11 +437,9 @@ export function buildTremontRow(scene, groundHeight) {
   if (tpanesLit.length) scene.add(instanced(boxGeo(), glassLitT, tpanesLit));
 }
 
-// ---------- Charles Street: shopfronts + streetscape between the parks ----------
-// The asphalt band alone read as a gap. Now it has sidewalks, crosswalks,
-// street lamps, parked cars, and a low shopfront row (Beacon Hill's Charles
-// St shops are the reference) facing it from behind the Garden fence, with
-// gaps left at the three path crossings (z -70, -18, 30).
+// ---------- Charles Street: the streetscape between the parks ----------
+// Sidewalks, crosswalks, street lamps and parked cars. No shops: Charles
+// Street's are north of Beacon. Here it runs open between the two parks.
 export function buildCharlesStreet(scene, groundHeight) {
   const R = rng(20261118);
   const concrete = new THREE.MeshStandardMaterial({ color: 0x9b968b, roughness: 0.95 });
@@ -427,13 +449,6 @@ export function buildCharlesStreet(scene, groundHeight) {
     color: 0x443b28, emissive: 0xffc37a, emissiveIntensity: 0.12, roughness: 0.4,
   });
   if (S.cityMats) S.cityMats.push(bulbMat);
-  // recessed upper glass (v0.6.23), same trick as the Beacon panes
-  const glassDarkC = new THREE.MeshStandardMaterial({ color: 0x232b36, roughness: 0.16, metalness: 0.35 });
-  const glassLitC = new THREE.MeshStandardMaterial({
-    color: 0x2a2118, emissive: 0xffc37a, emissiveIntensity: 0.12, roughness: 0.3,
-  });
-  if (S.cityMats) S.cityMats.push(glassLitC);
-
   // Terrain-fitted sidewalks: 1.2m raised paving flanked by two 0.75m
   // graded shoulders. The prior hard-edged 0.13m slab made the squirrel
   // instantly pop 13cm at 90Hz (captured in the Charles Street walk trace).
@@ -508,69 +523,4 @@ export function buildCharlesStreet(scene, groundHeight) {
   scene.add(instanced(boxGeo(), paintMat, carBodies));
   scene.add(instanced(boxGeo(), cabinMat, carCabins));
   scene.add(instanced(wheelGeo, wheelMat, carWheels));
-
-  // shopfront row: two segments on the west side, fronts facing the street
-  const shopDefs = [
-    ['#6e4636', '#274435'], ['#5d4a3a', '#5e2430'], ['#71564a', '#24344e'],
-  ];
-  const shopMats = shopDefs.map(([b, band], i) => {
-    const f = storefrontFacade(611 + i * 7, b, band);
-    const m = new THREE.MeshStandardMaterial({
-      map: f.map, emissiveMap: f.emissiveMap, emissive: 0xffc37a,
-      emissiveIntensity: 0.12, roughness: 0.92,
-    });
-    if (S.cityMats) S.cityMats.push(m);
-    return m;
-  });
-  const awnMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
-  const awnCols = [0x2e4a34, 0x6e2430, 0x24344e, 0x1c1c1e, 0x74552a];
-  const parapetMat = new THREE.MeshStandardMaterial({ color: 0x59524a, roughness: 1 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0xcfc4ae, roughness: 0.9 });
-  const shopBodies = [[], [], []], awnings = [], parapets = [];
-  const crelLintels = [], crelSills = [];
-  const cpanesDark = [], cpanesLit = [];
-  let cpaneSeq = 0;
-  const FRONT = -63.8, DEPTH = 7.5, H = 7.8;
-  for (const [z0, z1] of [[-58, -26], [-8, 22]]) {
-    const segBase = groundHeight(FRONT - DEPTH / 2, (z0 + z1) / 2) - 0.4;
-    S.solidBoxes.push({ minX: FRONT - DEPTH, maxX: FRONT, minZ: z0, maxZ: z1,
-      minY: segBase, maxY: segBase + H });
-    S.platformBoxes.push({ minX: FRONT - DEPTH + 0.3, maxX: FRONT - 0.3,
-      minZ: z0 + 0.3, maxZ: z1 - 0.3, y: segBase + H + 0.35 });
-    parapets.push({ p: [FRONT - DEPTH / 2, segBase + H + 0.18, (z0 + z1) / 2], s: [DEPTH + 0.3, 0.34, z1 - z0 + 0.3] });
-    for (let z = z0; z + 6.2 <= z1 + 0.01; z += 6.2) {
-      const cz = z + 3.1, v = (R() * 3) | 0;
-      const base = groundHeight(FRONT - DEPTH / 2, cz) - 0.4;
-      shopBodies[v].push({ p: [FRONT - DEPTH / 2, base + H / 2, cz], s: [DEPTH, H, 6.2] });
-      awnings.push({
-        p: [FRONT + 0.95, base + 3.08, cz], s: [2.2, 0.09, 5.5], rz: -0.38,
-        c: awnCols[(R() * awnCols.length) | 0],
-      });
-      // fence-line relief (v0.6.21): lintel + sill on the upper windows,
-      // from the storefrontFacade grid (cols px 14+i*60 ww 42, wy 26
-      // wh 82, 256x320 canvas over the 6.2 m unit). The front is the +x
-      // face, where canvas u runs toward -z. The shopfront glass below
-      // keeps its awning; no R() calls here (seeded layout stays put).
-      const topY = base + H * (1 - 26 / 320), botY = base + H * (1 - 108 / 320);
-      for (const off of [2.25, 0.80, -0.65, -2.11]) {
-        crelLintels.push({ p: [FRONT + 0.05, topY + 0.13, cz + off], s: [0.14, 0.22, 1.2] });
-        crelSills.push({ p: [FRONT + 0.05, botY - 0.08, cz + off], s: [0.2, 0.14, 1.15] });
-        const lit = (cpaneSeq++ * 37) % 10 < 2;
-        (lit ? cpanesLit : cpanesDark).push({ p: [FRONT + 0.015, (topY + botY) / 2, cz + off], s: [0.03, (topY - botY) - 0.05, 0.82] });
-      }
-    }
-  }
-  shopBodies.forEach((items, i) => { if (items.length) scene.add(instanced(boxGeo(), shopMats[i], items)); });
-  scene.add(instanced(boxGeo(), awnMat, awnings));
-  const roofs = instanced(boxGeo(), parapetMat, parapets);
-  scene.add(roofs);
-  for (const [i,{p,s}] of parapets.entries()) {
-    registerSweepTarget('park',`Charles Street roof ${i+1}`,'roof',
-      [p[0],p[1]+s[1]/2,p[2]-s[2]/2+.7],
-      [p[0],p[1]+s[1]/2,p[2]+s[2]/2-.7],[roofs]);
-  }
-  if (crelLintels.length) scene.add(instanced(boxGeo(), trimMat, crelLintels));
-  if (crelSills.length) scene.add(instanced(boxGeo(), trimMat, crelSills));
-  if (cpanesDark.length) scene.add(instanced(boxGeo(), glassDarkC, cpanesDark));
-  if (cpanesLit.length) scene.add(instanced(boxGeo(), glassLitC, cpanesLit));
 }

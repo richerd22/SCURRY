@@ -1,10 +1,12 @@
 // SCURRY - trees. Big elms everywhere: climbable trunks, walkable canopy discs,
 // and one great tree near the Frog Pond that hides the Hollow's front door.
 
+import { ARLINGTON_ENTRY, PARK_ST_HEADHOUSE, STATE_HOUSE } from './boston-landmark-layout.js';
+import { takesSnow } from './winter.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { S, MAP } from '../state.js';
-import { groundHeight, visibleGroundHeight, distToPaths, inWater, isGrass } from './world.js';
+import { groundHeight, visibleGroundHeight, seedDistToPaths, inWater, isSeedGrass, isPlantable } from './world.js';
 import { barkTex, leafTex, grassBladeTex } from './textures.js';
 import { stageParkModel, scheduleParkWork, trackParkWork, fitModel, shadowify } from '../systems/models.js';
 import { buildCanopy } from '../systems/canopy.js';
@@ -12,6 +14,13 @@ import { GARDEN_ISLAND,isGardenIsland } from './garden-lagoon-layout.js';
 
 // small deterministic rng so the park is the same park every load
 let seed = 1337;
+// Built ground: a scattered tree landing here would grow through the landmark.
+const LANDMARK_GROUND = [
+  [STATE_HOUSE.x, STATE_HOUSE.z, STATE_HOUSE.halfWidth + 2, STATE_HOUSE.halfDepth + 5],
+  [-186, -73, 5.5, 5.5],                             // Ether Monument
+  [ARLINGTON_ENTRY.x + 3, ARLINGTON_ENTRY.z, 6, 4],  // Arlington station
+  [PARK_ST_HEADHOUSE.x + 2, PARK_ST_HEADHOUSE.z, 8, 5],
+];
 function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
 
 const bark = barkTex();
@@ -163,7 +172,7 @@ export function buildTrees(scene) {
     const inGarden = rnd() < 0.36;
     const x = inGarden ? -200 + rnd() * 138 : -32 + rnd() * 232;
     const z = -96 + rnd() * 192;
-    if (inWater(x, z) || distToPaths(x, z) < 3.4) continue;
+    if (inWater(x, z) || seedDistToPaths(x, z) < 3.4) continue;
     if (Math.hypot(x - 95, z - 12) < 26 || Math.hypot(x - 140, z - z * 0 - 42) < 16) continue; // pond + bandstand plaza
     if (Math.hypot(x - 60, z + 45) < 15) continue;   // monument plaza
     if (Math.hypot(x + 25, z + 58) < 12) continue;  // fountain
@@ -223,6 +232,7 @@ export function buildTrees(scene) {
     crown.castShadow = true;
     tree.add(crown);
     leaves.push(crown);
+    if (LANDMARK_GROUND.some(([lx, lz, hw, hd]) => Math.abs(x - lx) < hw && Math.abs(z - lz) < hd)) continue;
     tree.position.set(x, gy, z);
     scene.add(tree);
     const rec = { x, z, r: 0.55, trunkRadius: 0.62, gy, trunkTop: gy + h, canopyY, canopyR };
@@ -337,15 +347,16 @@ function buildUnderstory(scene) {
   const bushMat = new THREE.MeshStandardMaterial({ map: leafTex(), color: 0x39511f, roughness: 1 });
   const bushes = new THREE.InstancedMesh(bushGeo, bushMat, 110);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), SC = new THREE.Vector3();
-  let bi = 0, guard = 0;
-  while (bi < 110 && guard++ < 3000) {
+  let bi = 0, guard = 0, grown = 0;
+  while (grown < 110 && guard++ < 3000) {
     const x = -200 + rnd() * 405, z = -100 + rnd() * 200;
-    if (!isGrass(x, z) || distToPaths(x, z) < 2.8) continue;
+    if (!isSeedGrass(x, z) || seedDistToPaths(x, z) < 2.8) continue;
     if (Math.hypot(x - 95, z - 12) < 24) continue;
     const s = 0.55 + rnd() * 0.95;
     Q.setFromAxisAngle(V.set(0, 1, 0), rnd() * Math.PI * 2);
     M.compose(new THREE.Vector3(x, groundHeight(x, z) + s * 0.32, z), Q, SC.set(s, s * 0.62, s));
-    bushes.setMatrixAt(bi++, M);
+    grown++;
+    if (isPlantable(x, z, 2.8)) bushes.setMatrixAt(bi++, M);
   }
   bushes.count = bi;
   bushes.castShadow = true;
@@ -364,6 +375,7 @@ function buildUnderstory(scene) {
     // against the sunlit lawn at low sun. See daycycle.js (S.tuftMat).
     emissiveMap: bladeTex, emissive: 0x000000,
   });
+  tuftMat.onBeforeCompile = shader => takesSnow(shader, tuftMat, 1, .55);
   S.tuftMat = tuftMat;
   const COUNT = 6800; // 5200 -> 6800 (v0.6.27): tufts are the last rnd()
   // consumers in this module, so the extra 1600 append after the old
@@ -371,17 +383,19 @@ function buildUnderstory(scene) {
   const tufts = new THREE.InstancedMesh(tuftGeo, tuftMat, COUNT);
   const tufts2 = new THREE.InstancedMesh(tuftGeo2, tuftMat, COUNT);
   const col = new THREE.Color();
-  let ti = 0; guard = 0;
-  while (ti < COUNT && guard++ < COUNT * 30) {
+  let ti = 0; guard = grown = 0;
+  while (grown < COUNT && guard++ < COUNT * 30) {
     const x = -205 + rnd() * 415, z = -102 + rnd() * 204;
-    if (!isGrass(x, z)) continue;
+    if (!isSeedGrass(x, z)) continue;
     const s = 0.55 + rnd() * 0.85;
     const y = groundHeight(x, z);
     Q.setFromAxisAngle(V.set(0, 1, 0), rnd() * Math.PI);
     M.compose(new THREE.Vector3(x, y, z), Q, SC.set(s, s * (0.8 + rnd() * 0.5), s));
+    col.setHSL(0.26 + rnd() * 0.05, 0.5, 0.37 + rnd() * 0.2);
+    grown++;
+    if (!isPlantable(x, z)) continue;
     tufts.setMatrixAt(ti, M);
     tufts2.setMatrixAt(ti, M);
-    col.setHSL(0.26 + rnd() * 0.05, 0.5, 0.37 + rnd() * 0.2);
     tufts.setColorAt(ti, col); tufts2.setColorAt(ti, col);
     ti++;
   }
@@ -468,6 +482,7 @@ function clearNearLeaves(material) {
   material.userData.clearNear = true;
   material.customProgramCacheKey = () => 'near-leaves';
   material.onBeforeCompile = (shader) => {
+    takesSnow(shader, material, 1, .5);
     shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
       float leafGrain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
       if (length(vViewPosition) < mix(.8, 2.1, leafGrain)) discard;
@@ -578,8 +593,8 @@ async function swapHeroTrees(scene, routeTrees) {
   // placement guarantees they stand >= 3.4 m off a path, the near ones
   // are the most-read canopies in the park at ground level.
   const pathAll = elmVisuals
-    .filter(({ rec }) => distToPaths(rec.x, rec.z) < 7.5)
-    .sort((a, b) => distToPaths(a.rec.x, a.rec.z) - distToPaths(b.rec.x, b.rec.z));
+    .filter(({ rec }) => seedDistToPaths(rec.x, rec.z) < 7.5)
+    .sort((a, b) => seedDistToPaths(a.rec.x, a.rec.z) - seedDistToPaths(b.rec.x, b.rec.z));
   const pathside = take(pathAll, 16);
 
   // Spawn lawn: whatever stands near the player's first view (24, 30).

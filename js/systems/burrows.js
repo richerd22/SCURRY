@@ -10,6 +10,7 @@
 // (rooms + corridors, local coords relative to TUN); the walkable area is
 // the union of all of them, and updateBurrows() clamps the player into it.
 
+import { deed } from './deeds.js';
 import * as THREE from 'three';
 import { burrowMound } from '../world/burrow-mound.js';
 import { S } from '../state.js';
@@ -417,10 +418,11 @@ function buildMarket(g) {
   // signage: the whole business model, three lines
   const s1 = makeSign('THE EXCHANGE', 2.8);
   s1.position.set(STALL.x, 2.0, STALL.z - 1.35); s1.rotation.y = 0; g.add(s1);
-  const s2 = makeSign('1 CROISSANT = 3 CAPS', 2.6);
-  s2.position.set(STALL.x - 1.1, 1.35, STALL.z + 0.72); s2.rotation.y = 0.15; g.add(s2);
-  const s3 = makeSign('NO CREDIT. NO DOGS.', 2.4);
-  s3.position.set(STALL.x + 1.2, 1.3, STALL.z + 0.72); s3.rotation.y = -0.15; g.add(s3);
+  // On the counter front, clear of the awning and near squirrel eye height.
+  const s2 = makeSign('1 CROISSANT = 3 CAPS', 1.7);
+  s2.position.set(STALL.x - 0.9, 0.6, STALL.z + 0.72); g.add(s2);
+  const s3 = makeSign('NO CREDIT. NO DOGS.', 1.7);
+  s3.position.set(STALL.x + 0.9, 0.6, STALL.z + 0.72); g.add(s3);
   const s4 = makeSign('THE EXCHANGE - DEEP END', 2.6);
   s4.position.set(MARKET.cx, 1.7, MARKET.cz - 5.75); g.add(s4);
 }
@@ -621,6 +623,7 @@ export function initBurrows() {
         S.caps -= 3;
         spawnFood('croissant', TUN.x + STALL_FRONT.x, TUN.z + STALL_FRONT.z + 0.6);
         clink();
+        deed('trade');
         toast('the rat nods once. a croissant appears. no receipt.', 3.2);
         setGossip(RAT_TRADE[tradeIdx++ % RAT_TRADE.length]);
       } else {

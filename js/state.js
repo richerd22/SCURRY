@@ -54,6 +54,10 @@ export const S = {
   stash: 0,
   firstForageDone: false,
   pantryEarned: false,
+  settings: { sound: 1, music: .6, look: 1, invertY: false, snow: true }, // systems/settings.js
+  snowLevel: 0,        // how far the first snow has settled (world/winter.js)
+  debugSnow: false,
+  daylight: 1,         // 0 night to 1 day (daycycle.js)
   caps: 0,             // bottle caps: rat-market currency (systems/burrows.js owns)
   gooseWarn: 0,        // seconds of goose warning left for the HUD (systems/geese.js manages)
   shotPose: null,      // ?shot= pose name in debug mode (main.js sets; systems read)

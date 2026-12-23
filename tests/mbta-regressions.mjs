@@ -9,7 +9,7 @@ test('the real line identities remain correct, only Park Street is a Red transfe
  assert.equal(MBTA_STATIONS.filter(s=>s.line.includes('RED')).length,1);
  assert.equal(MBTA_STATIONS[2].name,'PARK STREET');
  assert.ok(MBTA_STATIONS[0].surfaceX<-150);
- assert.ok(MBTA_STATIONS[2].surfaceX>-50&&MBTA_STATIONS[2].surfaceZ<-65);
+ assert.ok(MBTA_STATIONS[2].surfaceX>165&&MBTA_STATIONS[2].surfaceZ<-20);
 });
 test('every station, staff shelter and rat outlet lies on an actual walk surface',()=>{
  for(const s of MBTA_STATIONS)assert.ok(withinTransit(s.x,s.z),s.id);

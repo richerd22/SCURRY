@@ -4,6 +4,7 @@
 // Visuals: CC0 Quaternius dogs (rigged + animated) swap in when they load;
 // the code-built dog stays as the fallback.
 
+import { deed } from './deeds.js';
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { visibleGroundHeight, inWater, onRoad } from '../world/world.js';
@@ -334,6 +335,7 @@ export function biteDogs() {
     if (!d.profile.leashed && d.mesh.visible && d.pos.distanceTo(P) < 1.5 && d.state !== 'flee') {
       d.state = 'flee'; d.timer = 3.5; d.fleeFrom = P.clone();
       sfx.yelp();
+      deed('snoot');
       toast('nose booped. the dog reconsiders everything.', 2.2);
       return true;
     }

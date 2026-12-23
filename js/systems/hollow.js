@@ -3,6 +3,7 @@
 // that grows with your stash, and an elder with park gossip. Another world
 // is stacked here for later (canopy highways, burrows); tonight, the door.
 
+import { deedProgress } from './deeds.js';
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight } from '../world/world.js';
@@ -122,12 +123,15 @@ export function makeSquirrelMesh(scale = 1, color = 0x8a6a4e) {
   return g;
 }
 
+const vaultMat = new THREE.MeshStandardMaterial({ color: 0x7a4a22, roughness: 0.9 });
+const vaultGeo = new THREE.SphereGeometry(0.14, 7, 5);
+const goldMat = new THREE.MeshStandardMaterial({ color: 0xffc845, emissive: 0x8a5200, emissiveIntensity: .6, roughness: .28, metalness: .55 });
+const goldCapMat = new THREE.MeshStandardMaterial({ color: 0xb87a1e, emissive: 0x4a2a00, emissiveIntensity: .5, roughness: .5, metalness: .5 });
 function rebuildVault() {
   if (!vaultPile) return;
   while (vaultPile.children.length) vaultPile.remove(vaultPile.children[0]);
   const n = Math.min(46, S.stash);
-  const mat = new THREE.MeshStandardMaterial({ color: 0x7a4a22, roughness: 0.9 });
-  const geo = new THREE.SphereGeometry(0.14, 7, 5);
+  const mat = vaultMat, geo = vaultGeo;
   for (let i = 0; i < n; i++) {
     const layer = Math.floor(i / 9);
     const a = i * 2.4, r = Math.max(0, 1.05 - layer * 0.3) * (0.4 + (i % 5) * 0.14);
@@ -136,6 +140,17 @@ function rebuildVault() {
     acorn.position.set(Math.cos(a) * r, 0.1 + layer * 0.17, Math.sin(a) * r);
     acorn.rotation.y = a;
     vaultPile.add(acorn);
+  }
+  // Every deed done: the family heirloom goes on top of the pile.
+  if (deedProgress().complete) {
+    const y = .34 + Math.floor(Math.max(0, n - 1) / 9) * .17;
+    const nut = new THREE.Mesh(new THREE.SphereGeometry(.17, 16, 12), goldMat);
+    nut.scale.set(1, 1.25, 1); nut.position.y = y;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(.19, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), goldCapMat);
+    cap.scale.y = .7; cap.position.y = y + .07;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(.018, .026, .1, 8), goldCapMat);
+    stem.position.y = y + .24;
+    vaultPile.add(nut, cap, stem);
   }
   vaultCount = S.stash;
 }

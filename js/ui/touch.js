@@ -3,6 +3,7 @@
 // buttons: JUMP (hold), BITE, ACT (interact/beg), BURY, SPRINT (toggle).
 // No pointer lock anywhere on this path; start is a plain tap (main.js).
 
+import { turnHead } from '../systems/settings.js';
 import { S } from '../state.js';
 import { pressBite, setTouchKey } from '../systems/player.js';
 
@@ -64,10 +65,7 @@ export function initTouch({ onInteract, onBury, onToggleMute, isMuted }) {
   });
   window.addEventListener('pointermove', (e) => {
     if (e.pointerId !== lookId || !S.started || S.paused) return;
-    const P = S.player;
-    P.yaw -= (e.clientX - lx) * 0.0046;
-    P.pitch -= (e.clientY - ly) * 0.0046;
-    P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch));
+    turnHead(S.player, e.clientX - lx, e.clientY - ly, 0.0046);
     lx = e.clientX; ly = e.clientY;
   });
   const lookEnd = (e) => { if (e.pointerId === lookId) lookId = null; };

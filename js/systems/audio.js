@@ -5,6 +5,7 @@ let ctx = null;
 let master = null;
 let muted = false;
 let gameAudioPaused = false;
+let volume = 1;
 let sampleZones = null;
 let landscape = null;
 let room = null;
@@ -39,7 +40,7 @@ export function initAudio(readZones) {
   try {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.5;
+    master.gain.value = muted ? 0 : 0.5 * volume;
     master.connect(ctx.destination);
     if (gameAudioPaused) changeContextState('suspend');
     else {
@@ -51,11 +52,17 @@ export function initAudio(readZones) {
 
 export function setMuted(m) {
   muted = !!m;
-  if (master) master.gain.value = muted ? 0 : 0.5;
+  if (master) master.gain.value = muted ? 0 : 0.5 * volume;
   if (muted) stopAmbience();
   else if (ctx && !gameAudioPaused) startAmbience();
 }
 export function isMuted() { return muted; }
+export function setVolume(v) {
+  volume = v;
+  if (master && !muted) master.gain.value = 0.5 * volume;
+}
+// For the music layer: null whenever nothing should be scheduled.
+export const audioOutput = () => ctx && !muted && !gameAudioPaused ? { ctx, master } : null;
 
 function env(gainNode, t0, a, peak, d) {
   const g = gainNode.gain;
@@ -144,6 +151,7 @@ export const sfx = {
     tone(3100, 750, 0.55, 'sawtooth', 0.07, 0.02);
   },
   gossip() { tone(1100, 1300, 0.06, 'sine', 0.08); tone(1300, 1500, 0.06, 'sine', 0.08, 0.08); },
+  fanfare() { [0, .11, .22, .37].forEach((when, i) => tone([660, 830, 990, 1320][i], [660, 830, 990, 1320][i], .3, 'sine', .12, when)); },
   clink() { tone(3400, 2900, 0.05, 'square', 0.07); tone(4300, 3800, 0.07, 'square', 0.05, 0.045); },
   honk() { tone(340, 260, 0.16, 'sawtooth', 0.2); tone(330, 250, 0.14, 'sawtooth', 0.14, 0.05); },
   caw() { tone(1150, 700, 0.13, 'sawtooth', 0.13); noiseBurst(0.1, 1800, 0.08); tone(1050, 650, 0.11, 'sawtooth', 0.1, 0.16); },
