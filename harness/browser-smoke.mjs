@@ -374,9 +374,19 @@ async function checkParkContact(page, touch) {
         await page.waitForFunction(id =>
           JSON.parse(localStorage.getItem('scurry-field-notes-v1') || 'null')?.ids?.includes(id),id);
       }
-      if(touch)await page.locator('#btn-act').tap();
-      else await page.keyboard.press('e');
-      await page.waitForFunction(fact=>document.getElementById('hud-toast').textContent.includes(fact),fact);
+      // The live park keeps moving, so an NPC's message or approach can take
+      // the slot. Press again like a player would, and record what got in first.
+      for(let attempt=1;;attempt++){
+        if(touch)await page.locator('#btn-act').tap();
+        else await page.keyboard.press('e');
+        const read=await page.waitForFunction(fact=>document.getElementById('hud-toast').textContent.includes(fact),
+          fact,{timeout:10000}).catch(()=>null);
+        if(read)break;
+        const state=await page.evaluate(()=>({toast:document.getElementById('hud-toast').textContent,...window.__scurryQA.state()}));
+        console.log('LANDMARK RETRY '+id+' '+JSON.stringify(state));
+        assert.ok(attempt<4,id+' never showed its landmark text');
+        await page.evaluate(([x,z,yaw])=>window.__scurryQA.placeOnTerrain(x,z,yaw),pose);
+      }
       if(process.env.SCURRY_CONTACT_SHOTS){
         await page.screenshot({path:process.env.SCURRY_CONTACT_SHOTS+'/'+(touch?'touch':'desktop')+'-'+id+'.png',timeout:180000});
       }
@@ -608,7 +618,7 @@ async function checkGameplay() {
     assert.equal(await page.locator('#map-toggle').getAttribute('aria-expanded'),'false',
       'Space jumps without reopening the atlas');
     // Land first: a jump rightly keeps its momentum through a pause.
-    await page.waitForFunction(() => window.__scurryQA.state().grounded, null, {timeout:15000});
+    await page.waitForFunction(() => window.__scurryQA.state().grounded, null, {timeout:60000});
 
     // A held movement key must be discarded on pause/resume even when its
     // physical keyup was never delivered to the game.

@@ -75,6 +75,9 @@ export function showCatchRecap(text) {
   recovery = { text, remaining: 7 };
 }
 
+// The player has moved on: let the answer to their action show.
+export function dismissCatchRecap() { recovery = null; }
+
 export function toast(text, seconds = 3.2) {
   S.message = { text, until: performance.now() + seconds * 1000 };
 }

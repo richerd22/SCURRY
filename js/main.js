@@ -30,7 +30,7 @@ import { buildWildlife, updateWildlife, biteWildlife } from './systems/wildlife.
 import { buildMBTA, initMBTA, updateMBTA, mbtaDebugState, qaAdvanceMBTA } from './systems/mbta.js';
 import { initAudio, setMuted, isMuted, setGameAudioPaused, isGameAudioPaused } from './systems/audio.js';
 import { sampleAudioZones } from './systems/audio-zones.js';
-import { initHUD, showCatchRecap, updateHUD, toast } from './ui/hud.js';
+import { initHUD, showCatchRecap, dismissCatchRecap, updateHUD, toast } from './ui/hud.js';
 import { initTouch } from './ui/touch.js';
 import { initParkMap, updateParkMap, closeParkMap, isParkMapOpen } from './ui/park-map.js';
 import { startFirstForage, updateFirstForage, dismissFirstForage } from './systems/first-forage.js';
@@ -141,12 +141,12 @@ function scanInteractions() {
 function interactNow() {
   if (!S.started || S.paused || S.relocating || isParkMapOpen()) return;
   scanInteractions();
-  if (currentE) currentE.action();
+  if (currentE) { dismissCatchRecap(); currentE.action(); }
 }
 function buryNow() {
   if (!S.started || S.paused || S.relocating || isParkMapOpen()) return;
   scanInteractions();
-  if (currentF) currentF.action();
+  if (currentF) { dismissCatchRecap(); currentF.action(); }
 }
 document.addEventListener('keydown', (e) => {
   if (!S.started || S.paused || e.repeat) return; // actions should not auto-repeat
