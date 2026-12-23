@@ -389,7 +389,9 @@ function applyGroundDetail(mat, detail, gravel) {
 // low-roughness finish: the scene.environment sky sheen makes them read WET,
 // which is the whole Saltline look. Plaza discs get the same treatment.
 const wetPathMat = new THREE.MeshStandardMaterial({
-  color: 0xc9b28a, roughness: 0.27, metalness: 0.06, envMapIntensity: 1.5,
+  // A damp sheen only: at full quality a glossier finish mirrors the whole sky
+  // and turns every path snow white.
+  color: 0xc2a878, roughness: 0.68, metalness: 0, envMapIntensity: 0.5,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
 });
 // path shoulder (v0.6.27): a slightly wider, darker packed-earth ribbon
