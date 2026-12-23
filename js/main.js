@@ -339,6 +339,8 @@ if (S.isTouch) {
 // Poses: spawn, down (look at your own feet - the v0 horror check), garden,
 // statehouse, canopy, bench, cart, lamps. Sets window.__scurryReady when
 // models have settled and enough frames have rendered to capture.
+// Nobody sees the frames drawn before that, so a shot skips them.
+let shotLoading = Q.has('shot');
 if (Q.has('shot')) {
   S.debugShot = true;
   S.shotPose = Q.get('shot');
@@ -470,6 +472,7 @@ if (Q.has('shot')) {
     default: break; // 'spawn' = the regular spawn pose
   }
   Promise.race([whenModelsSettled(), new Promise((r) => setTimeout(r, 45000))]).then(() => {
+    shotLoading = false;
     let frames = 0;
     const tick = () => { if (++frames > 6) window.__scurryReady = true; else requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
@@ -1270,7 +1273,8 @@ function loop() {
     carryNet(dt);
     updateGeese(dt);
   }
-  if (running || (!S.started && titleIsMoving())) renderer.render(scene, camera);
+  if (shotLoading) { /* loading for a posed screenshot */ }
+  else if (running || (!S.started && titleIsMoving())) renderer.render(scene, camera);
   else if (performance.now() - lastIdleRender >= 250) {
     renderer.render(scene, camera);
     lastIdleRender = performance.now();

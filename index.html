@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0c0f0a">
-<meta name="scurry-version" content="1.0.0">
+<meta name="scurry-version" content="1.0.1">
 <meta name="description" content="Play a first-person squirrel game in Boston Common. Forage, fill your winter pantry, and explore a park full of secrets.">
 <title>SCURRY - a Boston Common squirrel game</title>
 <link rel="icon" href="icons/acorn.svg" type="image/svg+xml">
@@ -23,7 +23,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="A squirrel’s view across Boston Common in the first snow, with the title SCURRY">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"SCURRY","url":"https://scurry.cold.fyi/","image":"https://scurry.cold.fyi/icons/share.jpg","description":"A first-person squirrel game set in Boston Common and the Public Garden. Bury sixty snacks, dodge the ranger, and bring on the first snow.","genre":["Adventure","Exploration","Comedy"],"gamePlatform":["Web browser","iPhone","Android","Windows","macOS"],"applicationCategory":"Game","operatingSystem":"Any","playMode":"SinglePlayer","softwareVersion":"1.0.0","author":{"@type":"Organization","name":"Third Polar Arch"},"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"contentLocation":{"@type":"Place","name":"Boston Common, Boston, Massachusetts"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"VideoGame","name":"SCURRY","url":"https://scurry.cold.fyi/","image":"https://scurry.cold.fyi/icons/share.jpg","description":"A first-person squirrel game set in Boston Common and the Public Garden. Bury sixty snacks, dodge the ranger, and bring on the first snow.","genre":["Adventure","Exploration","Comedy"],"gamePlatform":["Web browser","iPhone","Android","Windows","macOS"],"applicationCategory":"Game","operatingSystem":"Any","playMode":"SinglePlayer","softwareVersion":"1.0.1","author":{"@type":"Organization","name":"Third Polar Arch"},"isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"contentLocation":{"@type":"Place","name":"Boston Common, Boston, Massachusetts"}}</script>
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0c0f0a;
     font-family: var(--ui);
@@ -112,10 +112,10 @@
 } }
 </script>
 
-<!-- tpa-meta-pixel: Meta base code. Measurement only - see the footer note. -->
+<!-- tpa-meta-pixel: Meta base code. Measurement only - players are told in the
+     two .px-note lines below: beside About and Press on the title, and in Settings. -->
 <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init','1106684958853714');fbq('track','PageView');</script>
 <noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=1106684958853714&amp;ev=PageView&amp;noscript=1"/></noscript>
-<style>.px-note{display:block;margin-top:.6em;font-size:.82em;opacity:.72}.px-note a{color:inherit}</style>
 </head>
 <body>
 <div id="app"></div>
@@ -185,7 +185,10 @@
 <main class="overlay" id="title" aria-labelledby="game-title">
   <div class="title-body">
     <p id="briefing" aria-hidden="true"></p>
-    <nav class="title-links" aria-label="About the game"><a href="about/">About</a><a href="press/">Press</a></nav>
+    <div class="title-corner">
+      <nav class="title-links" aria-label="About the game"><a href="about/">About</a><a href="press/">Press</a></nav>
+      <p class="px-note">A Meta pixel counts visits from our ads - <a href="https://thirdpolararch.com/privacy" target="_blank" rel="noopener">what we collect</a>.</p>
+    </div>
     <div>
       <h1 id="game-title">SCURRY</h1>
       <p class="title-objective">You’re a squirrel in Boston. Fill the pantry before winter.</p>
@@ -218,6 +221,7 @@
       <label>Look speed <input type="range" data-setting="look" min=".4" max="2.2" step=".1"></label>
       <label>Invert up and down <input type="checkbox" data-setting="invertY"></label>
       <label id="snow-setting" hidden>Winter snow <input type="checkbox" data-setting="snow"></label>
+      <p class="px-note">A Meta pixel counts visits from our ads - <a href="https://thirdpolararch.com/privacy" target="_blank" rel="noopener">what we collect</a>.</p>
     </details>
     <small>Carry up to three nuts or one prepared snack. Bury on grass.</small>
   </div>
