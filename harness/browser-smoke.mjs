@@ -712,12 +712,15 @@ async function checkGameplay() {
       const { playerGroundHeight, surfaceAt } = await import('/js/systems/player.js');
       const { Vector3 } = await import('three');
       return S.blankets.every(b => {
-        const cloth = b.mesh.children[0];
-        const { width, height } = cloth.geometry.parameters;
-        return [-1, 1].every(i => [-1, 1].every(j => {
-          const p = cloth.localToWorld(new Vector3(i * (width / 2 - .01), j * (height / 2 - .01), 0));
-          return Math.abs(surfaceAt(p.x, p.z, playerGroundHeight(p.x, p.z), .08) - p.y) < 1e-6;
-        }));
+        // The cloth is draped, so measure its drawn corner vertices.
+        const cloth = b.mesh.getObjectByName('picnic-cloth');
+        const vertices = cloth.geometry.attributes.position;
+        const { widthSegments: w, heightSegments: h } = cloth.geometry.parameters;
+        return [0, w, h * (w + 1), h * (w + 1) + w].every(i => {
+          const p = cloth.localToWorld(new Vector3().fromBufferAttribute(vertices, i));
+          const x = p.x + (b.x - p.x) * .005, z = p.z + (b.z - p.z) * .005;
+          return Math.abs(surfaceAt(x, z, playerGroundHeight(x, z), .08) - p.y) < .005;
+        });
       });
     });
     assert.equal(blanketFloorsMatch, true, 'walking support must reach every visible picnic cloth corner');
