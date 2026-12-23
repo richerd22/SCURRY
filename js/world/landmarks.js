@@ -8,6 +8,7 @@ import { ETHER, etherColliders } from './ether-layout.js';
 import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE } from './boston-landmark-layout.js';
 import { toast } from '../ui/hud.js';
 import { registerSeat } from '../systems/seating.js';
+import { branchSurfaceHeight } from '../systems/collision.js';
 import { SWAN_SEATS } from './swan-passengers.js';
 import { GARDEN_ART } from './garden-art-facts.js';
 import { DUCKLING_COUNT, DUCKLING_YAW, MOTHER_RADIUS, DUCKLING_RADIUS, ducklingPose } from './ducklings-layout.js';
@@ -230,6 +231,10 @@ function buildMonument(scene) {
   // walkable steps
   S.platformBoxes.push({ minX: x - 5.5, maxX: x + 5.5, minZ: z - 5.5, maxZ: z + 5.5, y: gy + 1.2 });
   S.platformBoxes.push({ minX: x - 4.25, maxX: x + 4.25, minZ: z - 4.25, maxZ: z + 4.25, y: gy + 2.4 });
+  addParkArtInteraction({
+    x,z:z+6.45,r:2.8,label:'E - inspect Soldiers and Sailors Monument',
+    message:'Soldiers and Sailors Monument (1877). Martin Milmore’s memorial to those who served in the Civil War.',
+  },gy+.55);
 }
 
 // --- Parkman Bandstand (respawn roof lives here) ---
@@ -245,6 +250,9 @@ function buildBandstand(scene) {
     cyl(0.22, 0.22, 4.6, white, cx, 3.4, cz, g, 8);
     box(0.52, 0.26, 0.52, white, cx, 5.78, cz, g, false); // capitals
     box(0.46, 0.3, 0.46, white, cx, 1.25, cz, g, false);  // bases
+    S.solids.push({ x:x+cx, z:z+cz, r:.22, minY:gy+1.1, maxY:gy+5.7 });
+    solidBox(x+cx,z+cz,.23,.23,gy+1.4,gy+1.1);
+    solidBox(x+cx,z+cz,.26,.26,gy+5.91,gy+5.65);
   }
   cyl(6.75, 6.75, 0.5, white, 0, 5.95, 0, g, 24); // entablature ring
   { // dentil course under the entablature (v0.6.27): a ring of small
@@ -271,6 +279,23 @@ function buildBandstand(scene) {
     dome.position.y = 5.33;
     dome.castShadow = true;
     g.add(dome);
+    const geometry = dome.geometry;
+    const positions = geometry.getAttribute('position'), indices = geometry.index.array;
+    const vertices = Array.from({ length:positions.count }, (_, i) => ({
+      x:x+positions.getX(i), y:gy+dome.position.y+dome.scale.y*positions.getY(i),
+      z:z+positions.getZ(i),
+    }));
+    const roof = { isBandstandRoof:true, branchTop:[], minX:Infinity, maxX:-Infinity, minZ:Infinity, maxZ:-Infinity };
+    for (let i = 0; i < indices.length; i += 3) {
+      const tri = [vertices[indices[i]], vertices[indices[i+1]], vertices[indices[i+2]]];
+      roof.branchTop.push(tri);
+      for (const v of tri) {
+        roof.minX = Math.min(roof.minX,v.x); roof.maxX = Math.max(roof.maxX,v.x);
+        roof.minZ = Math.min(roof.minZ,v.z); roof.maxZ = Math.max(roof.maxZ,v.z);
+      }
+    }
+    S.platformSegments.push(roof);
+    S.respawnPoint = new THREE.Vector3(x+1, branchSurfaceHeight(roof,x+1,z), z);
   }
   cyl(0.1, 0.15, 0.9, gold, 0, 9.45, 0, g, 6);
   const finial = new THREE.Mesh(new THREE.SphereGeometry(0.23, 8, 7), gold);
@@ -278,11 +303,11 @@ function buildBandstand(scene) {
   g.add(finial);
   g.position.set(x, gy, z);
   scene.add(g);
-  // no solid box: the stage edge is a squirrel-sized step up (player step tolerance handles it)
-  // stage top + roof are walkable
-  S.platformBoxes.push({ minX: x - 7.4, maxX: x + 7.4, minZ: z - 7.4, maxZ: z + 7.4, y: gy + 1.1 });
-  S.platforms.push({ x, z, r: 4.4, y: gy + 9.1 });
-  S.respawnPoint = new THREE.Vector3(x, gy + 9.3, z);
+  S.platforms.push({ x, z, r: 8.4, y: gy + .345 }, { x, z, r: 7.5, y: gy + 1.1 });
+  addParkArtInteraction({
+    x,z,r:9,label:'E - inspect Parkman Bandstand',
+    message:'Parkman Bandstand (1912). Named for George F. Parkman, whose bequest helped care for Boston’s parks.',
+  },gy+.55);
 }
 
 // --- Brewer Fountain near Park St ---
@@ -434,7 +459,7 @@ function buildBrewerFountain(scene) {
   S.solids.push({ x, z, r: 4.11, minY: gy + .96, maxY: gy + 3.5 });
   // The geometry, collision and historical E prompt all use the SAME anchor.
   S.interactables.push({
-    x,z,y:gy,r:6.8,
+    x,z,y:gy,r:6.8,heightRange:1.6,
     label:()=>S.player.inHollow||S.player.inBurrow||S.player.inMBTA||
       S.player.inFenway||S.player.inGarden||S.player.inCityHall||
       S.player.inEsplanade||S.player.onSwanBoat?null:
@@ -1134,9 +1159,9 @@ function buildSwanBoats(scene) {
 
 // Shared lightweight E action: validate realm, horizontal and vertical
 // reach at execution time. Reading plaques on a rooftop cannot trigger it.
-function addGardenArtInteraction(fact,groundY) {
+function addParkArtInteraction(fact,groundY) {
   S.interactables.push({
-    x:fact.x,z:fact.z,y:groundY,r:fact.r,
+    x:fact.x,z:fact.z,y:groundY,r:fact.r,heightRange:1.65,
     label:()=>{
       const p=S.player;
       return p.inHollow||p.inBurrow||p.inMBTA||p.inFenway||
@@ -1197,7 +1222,7 @@ function buildDucklings(scene) {
     const p=ducklingPose(i,x,z);
     S.solids.push({x:p.x,z:p.z,r:DUCKLING_RADIUS,minY:gy-.1,maxY:gy+.65});
   }
-  addGardenArtInteraction(GARDEN_ART.ducklings,gy);
+  addParkArtInteraction(GARDEN_ART.ducklings,gy);
 }
 
 // --- George Washington statue, Garden south mall ---
@@ -1288,7 +1313,7 @@ function buildWashington(scene) {
   S.platformBoxes.push({ minX: x - 2.2, maxX: x + 2.2, minZ: z - 1.6, maxZ: z + 1.6, y: gy + 2.2 });
   S.platformBoxes.push({ minX: x - 1.8, maxX: x + 1.8, minZ: z - 1.3, maxZ: z + 1.3, y: gy + 2.9 });
   S.solids.push({ x, z, r: 0.95, minY: gy + 2.9, maxY: gy + 7.0 });
-  addGardenArtInteraction(GARDEN_ART.washington,gy);
+  addParkArtInteraction(GARDEN_ART.washington,gy);
 }
 
 

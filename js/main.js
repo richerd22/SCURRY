@@ -8,7 +8,7 @@ import { buildTrees } from './world/trees.js';
 import { buildLandmarks } from './world/landmarks.js';
 import { buildProps } from './world/props.js';
 import { initDaycycle, updateDaycycle, setSunShadows, setShadowSize } from './systems/daycycle.js';
-import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput, playerTrunkContact } from './systems/player.js';
+import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput, playerTrunkContact, playerGroundHeight, interactionLineClear } from './systems/player.js';
 import { buildHumans, updateHumans, passerbyDebugState } from './systems/humans.js';
 import { leavePerch, seatSlots } from './systems/seating.js';
 import { initFood, updateFood, nearestFoodAction, buryAction } from './systems/food.js';
@@ -110,13 +110,13 @@ function scanInteractions() {
   const P = S.player.pos;
   let bestLabel = null, bestAction = null, bd = 1e9;
   for (const it of S.interactables) {
-    const label = it.label();
-    if (!label) continue;
     const d = Math.hypot(P.x - it.x, P.z - it.z);
-    // Can't beg a tourist / interact with a burrow door from a roof 10m up.
-    if (d < it.r && d < bd && (!Number.isFinite(it.y) || Math.abs(P.y - it.y) < (it.heightRange || 1.8))) {
-      bd = d; bestLabel = label; bestAction = it.action;
-    }
+    if (d >= it.r || d >= bd) continue;
+    const y = Number.isFinite(it.y) ? it.y : playerGroundHeight(it.x,it.z);
+    if (Math.abs(P.y - y) >= (it.heightRange ?? 1.8)) continue;
+    const label = it.label();
+    if (!label || !interactionLineClear(P,it.x,it.sightY ?? y+.25,it.z)) continue;
+    bd = d; bestLabel = label; bestAction = it.action;
   }
   const fa = nearestFoodAction();
   if (fa) {
@@ -162,6 +162,7 @@ S.fadeCatch = (lost, opts = {}) => {
   const dest = opts.pos || S.respawnPoint;
   setTimeout(() => {
     const P = S.player;
+    leavePerch(P);
     P.pos.copy(dest);
     P.vel.set(0, 0, 0);
     P.climbing = null; P.climbRegrab = 0;
