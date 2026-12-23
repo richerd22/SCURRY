@@ -34,3 +34,9 @@ test('share cards, structured data and the sitemap point at real pages', () => {
 test('the jokes stay honest: no invented reviews, scores or awards', () => {
   for (const page of PAGES) assert.doesNotMatch(read(page), /aggregateRating|reviewRating|"award"|10\/10/i);
 });
+test('players are told about the Meta pixel wherever its comment says they are', () => {
+  const html = read('index.html');
+  const note = /<p class="px-note">A Meta pixel counts visits from our ads - <a href="https:\/\/thirdpolararch\.com\/privacy"[^>]*>what we collect<\/a>\.<\/p>/;
+  assert.match(html.match(/<div class="title-corner">.*?<\/div>/s)[0], note);
+  assert.match(html.match(/<details id="settings">.*?<\/details>/s)[0], note);
+});
