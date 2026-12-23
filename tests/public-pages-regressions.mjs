@@ -9,7 +9,7 @@ test('every local link and picture on the public pages exists', () => {
   for (const page of PAGES) {
     const urls = [...read(page).matchAll(/(?:href|src)="([^"#]+)"/g)].map(m => m[1])
       .concat([...read(page).matchAll(/srcset="([^"]+)"/g)].flatMap(m => m[1].split(',').map(s => s.trim().split(' ')[0])))
-      .filter(u => !/^(https?:|data:|\/\/)/.test(u));
+      .filter(u => !/^(https?:|data:|mailto:|\/\/)/.test(u));
     for (const url of urls) {
       const path = url.startsWith('/') ? '.' + url : join(dirname(page), url);
       assert.ok(existsSync(path), page + ' -> ' + url);
