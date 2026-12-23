@@ -3,6 +3,7 @@
 // SPOTTED stealing. Bite his ankle to end the chase. If he nets you: fade out,
 // wake up on the bandstand roof, stash raided by 25%. Relocated, never harmed.
 
+import { deed } from './deeds.js';
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { visibleGroundHeight, inWater, onRoad } from '../world/world.js';
@@ -158,6 +159,7 @@ export function biteRanger() {
     ranger.state = 'patrol';
     S.rangerAlert = 0;
     sfx.yelp();
+    deed('ankle');
     toast('ANKLE BITTEN. the ranger hops. freedom.', 2.6);
     return true;
   }

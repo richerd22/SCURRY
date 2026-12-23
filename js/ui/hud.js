@@ -12,7 +12,7 @@ const write = (node, value) => { if (node.textContent !== value) node.textConten
 export function initHUD() {
   for (const id of ['hud-stash', 'hud-carried', 'hud-clock', 'hud-act', 'hud-bury', 'hud-warn',
     'hud-toast', 'hud-gossip', 'hud-climb', 'hud-bar', 'pantry-meter', 'pantry-count', 'pantry-label',
-    'pantry-award', 'pantry-forage', 'btn-act', 'btn-bury']) {
+    'pantry-award', 'pantry-forage', 'hud-deed', 'btn-act', 'btn-bury']) {
     el[id] = document.getElementById(id);
   }
   // Save persistence (systems/save.js): load at boot - applies the saved
@@ -21,8 +21,8 @@ export function initHUD() {
   // Title screen: one dry line for returning squirrels, nothing if no save.
   if (save && save.exists) {
     const line = document.getElementById('hud-save-line');
-    line.textContent = (save.pantryEarned ? 'Winter badge earned · ' : '')
-      + 'Previous stash: ' + save.stash + (save.caps > 0 ? ' · Caps: ' + save.caps : '');
+    line.textContent = save.pantryEarned ? 'Welcome back. The pantry’s at ' + save.stash + '.'
+      : 'Your pantry’s at ' + save.stash + ' of ' + pantryProgress(0).goal + '.';
   }
 }
 
@@ -64,11 +64,28 @@ export function updateHUD(act, bury, warnText, dt) {
   updatePrompt('bury', bury);
   el['hud-climb'].hidden = !S.player.climbing || S.relocating;
   write(el['hud-warn'], warnText || '');
+  updateDeedBanner(dt);
   if (recovery && (recovery.remaining -= dt) <= 0) recovery = null;
   const message = recovery?.text || (S.message && performance.now() < S.message.until ? S.message.text : '');
   el['hud-toast'].classList.toggle('catch-recovery', !!recovery);
   el['hud-toast'].style.opacity = message ? 1 : 0;
   write(el['hud-toast'], message);
+}
+
+// Deeds get their own banner so they never cover what the park just said.
+const deeds = [];
+let deedTime = 0;
+export function showDeed(deed, count, total) {
+  deeds.push({ deed, count, total });
+}
+function updateDeedBanner(dt) {
+  if (deedTime > 0 && (deedTime -= dt) <= 0) { deeds.shift(); el['hud-deed'].hidden = true; }
+  if (deedTime > 0 || !deeds.length) return;
+  const { deed, count, total } = deeds[0];
+  deedTime = 4.5;
+  write(el['hud-deed'].querySelector('strong'), deed.name);
+  write(el['hud-deed'].querySelector('span'), 'Squirrel deed ' + count + ' / ' + total);
+  el['hud-deed'].hidden = false;
 }
 
 export function showCatchRecap(text) {

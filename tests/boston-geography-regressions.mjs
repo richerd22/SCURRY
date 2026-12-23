@@ -9,11 +9,9 @@ const {BREWER_FOUNTAIN,PARK_ST_HEADHOUSE,PARK_ST_ENTRY,BOYLSTON_ENTRY,ARLINGTON_
 const {MBTA_STATIONS}=await from('../js/systems/mbta-rules.js');
 const {LANDMARKS}=await from('../js/systems/discovery-rules.js');
 test('Brewer and Park Street are at the EAST/northeast Common entrance, not Charles Street',()=>{
- assert.ok(PARK_ST_HEADHOUSE.x>135 && PARK_ST_HEADHOUSE.z< -65);
+ assert.ok(PARK_ST_HEADHOUSE.x>165 && PARK_ST_HEADHOUSE.z< -20);
  assert.ok(BREWER_FOUNTAIN.x>130 && BREWER_FOUNTAIN.z< -50);
  assert.ok(BREWER_FOUNTAIN.x<PARK_ST_HEADHOUSE.x);
- assert.ok(BREWER_FOUNTAIN.z>PARK_ST_HEADHOUSE.z,
-   'Brewer Fountain lies southwest of the T entrance');
  assert.ok(Math.hypot(BREWER_FOUNTAIN.x-PARK_ST_HEADHOUSE.x,
   BREWER_FOUNTAIN.z-PARK_ST_HEADHOUSE.z)>12);
 });
@@ -31,8 +29,8 @@ test('all three surface station E spots match actual neighborhoods',()=>{
 });
 test('Park Street headhouse and stair clear the State House foundation',()=>{
  const south=STATE_HOUSE.z+STATE_HOUSE.halfDepth;
- assert.ok(PARK_ST_HEADHOUSE.z-2.6>south);
- assert.ok(PARK_ST_ENTRY.z-2.2>south);
+ assert.ok(PARK_ST_HEADHOUSE.z-2.6>south+30,'the station stands at Tremont, not in the hill');
+ assert.ok(PARK_ST_ENTRY.z-2.2>south+30);
 });
 test('Park Street headhouse plinth reaches downhill terrain without moving its top',()=>{
  const art=readFileSync(new URL('../js/world/landmarks.js',import.meta.url),'utf8');
@@ -66,4 +64,16 @@ test('rendered plaza paint, wet paving, terrain contact and fountain props never
  assert.match(world,/\[BREWER_FOUNTAIN\.x,BREWER_FOUNTAIN\.z,10\]/);
  assert.match(world,/PLAZA_TOPS = .*BREWER_FOUNTAIN\.x/);
  assert.match(art,/const \{ x,z \} = BREWER_FOUNTAIN, gy = groundHeight/);
+});
+
+test('no path runs under the State House, and the station stands on level ground',()=>{
+ const world=readFileSync(new URL('../js/world/world.js',import.meta.url),'utf8');
+ const PATHS=runInNewContext(world.match(/export const PATHS = (\[[\s\S]*?\n\]);/)[1],{PARK_ST_HEADHOUSE});
+ const {x,z,halfWidth,halfDepth}=STATE_HOUSE;
+ for(const line of PATHS)for(let i=1;i<line.length;i++)for(let k=0;k<=200;k++){
+  const px=line[i-1][0]+(line[i][0]-line[i-1][0])*k/200,pz=line[i-1][1]+(line[i][1]-line[i-1][1])*k/200;
+  assert.ok(Math.abs(px-x)>halfWidth+1||Math.abs(pz-z)>halfDepth+1,'path under the building at '+px+','+pz);
+ }
+ // The terrace and the Brewer rise have both died away here.
+ assert.ok(PARK_ST_HEADHOUSE.z-3> -50 && Math.hypot(PARK_ST_HEADHOUSE.x-BREWER_FOUNTAIN.x,PARK_ST_HEADHOUSE.z-BREWER_FOUNTAIN.z)>42);
 });

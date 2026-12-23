@@ -1,6 +1,7 @@
 // SCURRY - world core: terrain height field, painted ground, water, sky dome.
 // The map is one continuous park: Public Garden (west), Charles St, Boston Common (east).
 
+import { takesSnow } from './winter.js';
 import * as THREE from 'three';
 import { S, MAP } from '../state.js';
 import { meshTerrainHeight } from '../systems/collision.js';
@@ -78,19 +79,19 @@ export function groundHeight(x, z) {
 // ---------- path network (also drives ground painting + human waypoints) ----------
 // Each path is a polyline of [x, z] points.
 export const PATHS = [
-  // Common perimeter
-  [[-34, -94], [196, -94], [196, 94], [-34, 94], [-34, -94]],
+  // Common perimeter. Steps around the State House instead of under it.
+  [[-34, -94], [151, -94], [151, -80], [163, -75], [196, -75], [196, 94], [-34, 94], [-34, -94]],
   // Central promenade (the Mall)
   [[-36, -18], [40, -18], [110, -18], [196, -18]],
   // North-south spines
   [[60, -94], [60, -52], [60, -18], [60, 30], [60, 94]],
   [[112, -60], [112, -18], [112, 8], [112, 60], [112, 94]],
-  [[158, -94], [158, -40], [158, -18], [158, 42], [158, 94]],
+  [[158, -77], [158, -40], [158, -18], [158, 42], [158, 94]],
   // Historic west Common connector (retained for continuous traversal)
   [[-34, -80], [30, -40], [80, 0], [140, 42]],
-  // Real east-Common Park Street headhouse route toward the Bandstand.
+  // State House front steps toward the Bandstand.
   // Curves around, rather than through, the Brewer Fountain basin.
-  [[PARK_ST_HEADHOUSE.x+5.6,PARK_ST_HEADHOUSE.z],[163,-76],[158,-58],[148,-41],[143,-12],[140,42]],
+  [[186,-79],[186,-75],[163,-75],[158,-58],[148,-41],[143,-12],[140,42]],
   // Frog pond loop feeders
   [[60, 12], [80, 12], [112, 12]],
   [[140, 42], [112, 42], [60, 42]],
@@ -100,21 +101,34 @@ export const PATHS = [
   // Garden: actual east-west historic central footbridge crossing
   [[-161,0],[-103,0]],
   // Garden: western perimeter promenade to Washington at Arlington St
-  [[-182, -34], [-193, 0], [-182, 34]],
+  [[-182, -34], [-187.4, -7], [-187.4, 7], [-182, 34]],
   // Garden north path + Charles St crossings
-  [[-196, -70], [-100, -70], [-60, -70]],
+  [[-179.5, -70], [-100, -70], [-60, -70]], // from the Ether Monument's basin
   [[-36, -70], [-44, -70], [-60, -70]],
   [[-36, 30], [-44, 30], [-76, 30]],
   [[-36, -18], [-44, -18], [-76, -14]],
+  // Park Street station to the Mall
+  [[PARK_ST_HEADHOUSE.x+5.6,PARK_ST_HEADHOUSE.z+2.6],[PARK_ST_HEADHOUSE.x+5.6,-18]],
 ];
+// The seeded scatter rejects spots near these lines, and every rejection moves
+// everything after it. It keeps reading the layout it was grown on, so a new
+// path can never reshuffle the park's trees or the canopy routes through them.
+const SEED_PATHS = PATHS.slice(0, -1);
+SEED_PATHS[0] = [[-34, -94], [196, -94], [196, 94], [-34, 94], [-34, -94]];
+SEED_PATHS[4] = [[158, -94], ...PATHS[4].slice(1)];
+SEED_PATHS[6] = [[165.6, -79], [163, -76], ...PATHS[6].slice(3)];
+SEED_PATHS[11] = [[-182, -34], [-193, 0], [-182, 34]];
+SEED_PATHS[12] = [[-196, -70], ...PATHS[12].slice(1)];
 
 // Immutable PATHS data also drives terrain painting, tree placement and
 // NPC movement. This index is for bounded *contact* queries only.
 const pathProximity = createPathProximityIndex(PATHS,12,2.5);
 
-export function distToPaths(x, z) {
+export const distToPaths = (x, z) => distToLines(PATHS, x, z);
+export const seedDistToPaths = (x, z) => distToLines(SEED_PATHS, x, z);
+function distToLines(lines, x, z) {
   let best = 1e9;
-  for (const line of PATHS) {
+  for (const line of lines) {
     for (let i = 0; i < line.length - 1; i++) {
       const [ax, az] = line[i], [bx, bz] = line[i + 1];
       const abx = bx - ax, abz = bz - az;
@@ -133,6 +147,12 @@ export function inWater(x, z) {
   return lagoonContains(x,z) || df < 1;
 }
 export function onRoad(x, z) { return x > MAP.charlesMinX - 1 && x < MAP.charlesMaxX + 1; }
+// Lawn as the seeded scatter knows it. Test the result with isPlantable.
+export function isSeedGrass(x, z) {
+  return insideParkLawn(x, z, MAP) && !inWater(x, z) && !onRoad(x, z) && seedDistToPaths(x, z) >= 2.4;
+}
+export const isPlantable = (x, z, margin = 2.4) => isGrass(x, z) && distToPaths(x, z) >= margin
+  && !(Math.abs(z - PARK_ST_HEADHOUSE.z) < 3.6 && x > PARK_ST_HEADHOUSE.x - 4.6 && x < PARK_ST_HEADHOUSE.x + 8.4);
 export function isGrass(x, z) {
   // The texture canvas paints grass beneath paved city apron too. That is
   // visual fill, not permission to bury food on the sidewalk or outside the
@@ -361,7 +381,7 @@ export function buildWorld(scene) {
   buildCharlesStreet(scene, groundHeight);
   buildRingBlocks(scene);
   buildSouthWestRows(scene, groundHeight);
-  buildTremontRow(scene, groundHeight);
+  buildTremontRow(scene, groundHeight, visibleGroundHeight);
 }
 
 // ---------- wet path ribbons ----------
@@ -382,6 +402,7 @@ function applyGroundDetail(mat, detail, gravel) {
     if (gravel) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>',
       '#include <roughnessmap_fragment>\nroughnessFactor *= 0.72 + grain * 0.56;');
     addPostLampPools(sh);
+    takesSnow(sh, mat, gravel ? .47 : 1); // trodden paths stay readable
   };
 }
 

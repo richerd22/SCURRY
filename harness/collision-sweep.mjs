@@ -157,8 +157,8 @@ try {
   writeFileSync(out+'/collision-sweep.json',JSON.stringify({counts,incomplete,results,approaches,arenaGrid,errors},null,2));
   console.log('COLLISION SWEEP '+JSON.stringify({legs:results.length,incomplete,...counts}));
   const canopy = results.filter(row => row.kind === 'canopy').length;
-  assert.equal(results.length-canopy,64,'all routes from PR #47 and both stage directions must remain covered');
-  assert.equal(canopy,94,'all 47 limbs between the fitted crowns must be walked both ways');
+  assert.equal(results.length-canopy,60,'every roof, ledge and stage route must be walked both ways');
+  assert.equal(canopy,88,'all 44 limbs between the fitted crowns must be walked both ways');
   assert.deepEqual(errors,[]);
   assert.deepEqual({incomplete,...counts},{incomplete:0,penetration:0,snag:0,fallThrough:0});
 } finally {

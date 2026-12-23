@@ -16,6 +16,7 @@
 // she swoops in boops her off the line and she remembers it for a
 // long while (the longest cooldown of all, feather tax paid).
 
+import { deed } from './deeds.js';
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight } from '../world/world.js';
@@ -777,6 +778,7 @@ export function biteHawk() {
   // of all - a booped Hawk Dua does not come back for minutes
   if (S.scene) spawnFeatherPuff(S.scene, hawk.pos);
   else spawnFeatherPuff(hawk.mesh && hawk.mesh.parent ? hawk.mesh.parent : null, hawk.pos);
+  deed('hawk');
   toast(BITE_TOAST, 3);
   startRecover(randCooldown(CD_BITE[0], CD_BITE[1]));
   return true;

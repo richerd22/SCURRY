@@ -3,6 +3,7 @@
 // Push into a trunk to climb it; canopy discs are walkable; leap tree to tree.
 
 import * as THREE from 'three';
+import { turnHead } from './settings.js';
 import { S } from '../state.js';
 import { visibleGroundHeight, inWater } from '../world/world.js';
 import { walkSurface, resolveHorizontal, resolveLayeredStride, createSurfaceIndex, createObstacleIndex, segmentHeight } from './collision.js';
@@ -66,16 +67,22 @@ export function initPlayer(scene, camera) {
   // Pointer lock is preferred, but desktop browsers may deny it. In that
   // case drag on the game canvas to look and click to bite, no dead camera.
   let lookDrag = null;
-  const lookBy = (dx, dy, sensitivity) => {
-    P.yaw -= dx * sensitivity;
-    P.pitch -= dy * sensitivity;
-    P.pitch = Math.max(-1.45, Math.min(1.45, P.pitch));
-  };
+  const lookBy = (dx, dy, sensitivity) => turnHead(P, dx, dy, sensitivity);
+  // Browsers report the cursor's jump to the lock point as the first locked
+  // real move. Taken as aim, it threw the camera at the sky on Play and Resume.
+  let lockSettled = false;
+  document.addEventListener('pointerlockchange', () => {
+    if (!document.pointerLockElement) lockSettled = false;
+  });
   document.addEventListener('mousemove', (e) => {
     if (S.paused || S.relocating || !S.started || S.isTouch) return;
     const locked = document.pointerLockElement === document.body ||
       document.pointerLockElement === S.renderer.domElement;
-    if (locked) { lookBy(e.movementX, e.movementY, 0.0021); return; }
+    if (locked) {
+      if (lockSettled) lookBy(e.movementX, e.movementY, 0.0021);
+      else lockSettled = !!(e.movementX || e.movementY);
+      return;
+    }
     if (!lookDrag || !(e.buttons & 1)) return;
     const dx = e.clientX - lookDrag.x, dy = e.clientY - lookDrag.y;
     lookDrag.x = e.clientX; lookDrag.y = e.clientY;

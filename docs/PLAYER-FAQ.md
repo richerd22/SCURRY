@@ -67,9 +67,21 @@ dusk, night (lamps on, windows lit, stars out), dawn. The park is best at
 golden hour. The squirrel has opinions about this and so do we.
 
 **Is my progress saved?**
-Yes, in your current browser. Your stash, caps, winter badge and Field
-Notes survive a reload. The ranger can still raid your stash, but you
+Yes, in your current browser. Your stash, caps, winter badge, Field
+Notes, deeds and settings survive a reload. The ranger can still raid your stash, but you
 won’t lose a badge you’ve earned.
+
+**What happens when I fill the pantry?**
+You get your winter badge and the first snow starts to fall. It settles over
+about a minute and stays. Prefer summer? Pause, open Settings, and turn
+Winter snow off.
+
+**What are deeds?**
+Twelve small acts of squirrelhood, listed on the map's Deeds tab. Finish
+them all, then go look in the Hollow.
+
+**Can I change the sound or the camera?**
+Pause and open Settings: sound, music, look speed, and inverted look.
 
 **Who made this?**
 Third Polar Arch. The dogs, visitors and benches are models by

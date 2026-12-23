@@ -72,6 +72,7 @@ async function harness() {
     .replace("import { S } from '../state.js';", 'const S = globalThis.__foodTest.S;')
     .replace("import { visibleGroundHeight, isGrass } from '../world/world.js';",
       'const {visibleGroundHeight,isGrass} = globalThis.__foodTest;')
+    .replace("import { deed } from './deeds.js';", 'const deed = id => (globalThis.__foodTest.deeds ??= []).push(id);')
     .replace("import { sfx } from './audio.js';", 'const sfx = globalThis.__foodTest.audio;')
     .replace("import { toast, setGossip } from '../ui/hud.js';",
       'const {toast,setGossip} = globalThis.__foodTest;')
@@ -212,6 +213,7 @@ test('three mixed nuts can be banked together; a fourth remains in the world', a
   bury.action(); bury.action();
   assert.deepEqual([h.S.stash, h.S.carried, ...h.S.cheekNuts], [61, null]);
   assert.equal(finishes, 1);
+  assert.deepEqual(globalThis.__foodTest.deeds, ['cheeks']);
 });
 test('taking one snack for a thief or wildlife leaves the other nuts carried', async () => {
   const h = await harness();

@@ -92,7 +92,7 @@ test('ambience follows shore distance, ear direction, street edges and station p
   assert.equal(sample(-103,0,{},0,45).water,0);
   assert.ok(sample(-46,0).street>.9);
   assert.equal(sample(54,0).street,0);
-  assert.ok(sample(165.6,-79).transit>.5);
+  assert.ok(sample(185.6,-32).transit>.5);
   assert.equal(sample(54,0).transit,0);
   for(const realm of ['inFenway','inGarden','inCityHall','inEsplanade','inBurrow','inHollow']){
     const z=sample(-103,0,{[realm]:true});
@@ -121,7 +121,7 @@ test('Charles Street gain and pan stay continuous across both curbs and the cent
 });
 test('train rumble follows the simulated MBTA maintenance window without muting station enclosure',()=>{
   const underground={pos:{x:8076,y:0,z:-7990},yaw:0,inMBTA:true};
-  const surface={pos:{x:165.6,y:0,z:-79},yaw:0};
+  const surface={pos:{x:185.6,y:0,z:-32},yaw:0};
   for(const hour of [1.5,3,4.99,27]){
     const station=sampleAudioZones(underground,hour,false);
     assert.equal(station.transit,0);

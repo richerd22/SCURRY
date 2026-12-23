@@ -1,6 +1,7 @@
 // Hand-drawn 2D Boston Common / Public Garden map. Zero network assets.
 // Optional G-key / MAP button, ~5 redraws/sec only while open.
 // Uses the SAME map dimensions, paths and landmark positions as the world.
+import { DEEDS, deedProgress } from '../systems/deeds.js';
 import { S, MAP } from '../state.js';
 import { PATHS } from '../world/world.js';
 import { GARDEN_LAGOON_SHORE,GARDEN_ISLAND_SHORE } from '../world/garden-lagoon-layout.js';
@@ -53,10 +54,25 @@ export function initParkMap({ onOpen: opened, onReturn: returned }) {
         FIELD_NOTES.find(x=>x.id===item.dataset.noteId).label;
     }
   };
+  const deedList = document.getElementById('map-deeds'), deedItems = deedList.querySelector('ul');
+  for (const { name, how } of DEEDS) {
+    const item = document.createElement('li'), title = document.createElement('strong');
+    title.textContent = name;
+    item.append(title, how);
+    deedItems.append(item);
+  }
+  const refreshDeeds = () => {
+    const progress = deedProgress();
+    DEEDS.forEach((d, i) => { deedItems.children[i].dataset.found = String(progress.done.has(d.id)); });
+    deedList.querySelector('p').textContent = progress.complete
+      ? 'All ' + progress.total + ' done. There’s something new on the pile in the Hollow.'
+      : progress.count + ' of ' + progress.total + ' done. Finish them all and the Hollow will have something to show for it.';
+  };
   const viewButtons = {
     overview: document.getElementById('map-overview-toggle'),
     forage: document.getElementById('map-forage-toggle'),
     notes: guideToggle,
+    deeds: document.getElementById('map-deeds-toggle'),
   };
   const setView = next => {
     view = next;
@@ -65,6 +81,8 @@ export function initParkMap({ onOpen: opened, onReturn: returned }) {
     guide.style.display = view === 'notes' ? 'grid' : 'none';
     canvas.hidden = note.hidden = legend.hidden = view !== 'overview';
     forage.hidden = view !== 'forage';
+    deedList.hidden = view !== 'deeds';
+    if (view === 'deeds') refreshDeeds();
     if (view === 'notes') refreshGuide();
     if (view === 'overview') draw();
     if (view === 'forage') refreshForage();
@@ -282,9 +300,9 @@ function draw() {
   if (realm) {
     if (legend) legend.style.display = 'none';
     ctx.fillStyle = '#c6dbbd'; ctx.textAlign = 'center';
-    ctx.font = '700 17px ui-monospace, monospace';
+    ctx.font = '700 17px "Barlow Semi Condensed", sans-serif';
     ctx.fillText(realm, w / 2, h / 2 - 28);
-    ctx.font = '12px ui-monospace, monospace';
+    ctx.font = '12px "Barlow Semi Condensed", sans-serif';
     ctx.fillStyle = '#94ae96';
     ctx.fillText('THIS ATLAS COVERS THE COMMON + GARDEN', w/2, h/2 + 5);
     ctx.fillText(S.player.inMBTA?'EXIT AT A STATION OR RETURN VIA THE RATS':
@@ -351,7 +369,7 @@ function draw() {
   ctx.closePath();ctx.fillStyle='#305542';ctx.fill();ctx.stroke();
   pond(MAP.frogPond,'#457782');
   ctx.textAlign = 'center'; ctx.fillStyle = '#9fbe9b';
-  ctx.font = '700 '+Math.max(9,Math.min(13,w/48))+'px ui-monospace, monospace';
+  ctx.font = '700 '+Math.max(9,Math.min(13,w/48))+'px "Barlow Semi Condensed", sans-serif';
   const garden = p(-138,-56), common = p(70,85);
   ctx.fillText('PUBLIC GARDEN',garden.x,garden.y);
   ctx.fillText('BOSTON COMMON',common.x,common.y);
@@ -363,7 +381,7 @@ function draw() {
     ctx.fillStyle = fill;ctx.fill();
     ctx.strokeStyle = '#17231c';ctx.lineWidth = 1.5;ctx.stroke();
     ctx.textAlign='center';ctx.fillStyle='#1a251b';
-    ctx.font='700 9px ui-monospace,monospace';
+    ctx.font='700 9px "Barlow Semi Condensed",sans-serif';
     ctx.fillText(text,q.x,q.y+3);
   }
   MARKERS.forEach((marker,i) => pin(marker.x,marker.z,String(i+1),
@@ -387,7 +405,7 @@ function draw() {
   ctx.lineTo(q.x-dir.x*r*.58+side.x*r*.55,q.y-dir.z*r*.58+side.z*r*.55);
   ctx.lineTo(q.x-dir.x*r*.58-side.x*r*.55,q.y-dir.z*r*.58-side.z*r*.55);
   ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.textAlign='left';ctx.fillStyle='#c8dab0';ctx.font='700 12px ui-monospace,monospace';
+  ctx.textAlign='left';ctx.fillStyle='#c8dab0';ctx.font='700 12px "Barlow Semi Condensed",sans-serif';
   ctx.fillText('N ↑', 14, 22);
   note.textContent = S.isTouch
     ? 'YOU ARE THE GOLD ARROW · North up · tap MAP to close'

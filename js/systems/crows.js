@@ -22,6 +22,7 @@
 // Visuals are procedural only: a glossy near-black body, a fanned tail,
 // shoulder-pivoted wings. No imagery, generated or otherwise.
 
+import { deed } from './deeds.js';
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { groundHeight } from '../world/world.js';
@@ -686,6 +687,7 @@ export function biteCrow() {
     spawnFeatherPuff(c.pos);
     sfx.boop();
     if (sfx.caw) sfx.caw();
+    deed('crow');
     toast('crow booped. it remembers.', 2.4);
     if (c.state === 'SWOOP') {
       startReturn(c, SULK_BITTEN); // sulk starts when it lands

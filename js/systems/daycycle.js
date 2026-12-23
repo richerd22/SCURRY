@@ -119,6 +119,7 @@ export function setSunShadows(on) { if (sun) sun.castShadow = !!on; }
 export function updateDaycycle(dt, reducedFx) {
   if (!S.debugShot) S.timeHours = (S.timeHours + dt * 24 / DAY_LENGTH) % 24;
   const {a, b, t, segment, day, sunX, sunY, sunZ, sunDisc, warmHaze, stars} = dayGrade(S.timeHours, grade);
+  S.daylight = day;
   skySunDir.set(sunX, sunY, sunZ).normalize();
   sunDirV.set(sunX, Math.max(0.13, sunY), sunZ).normalize().lerp(moonDir, 1 - day).normalize();
 

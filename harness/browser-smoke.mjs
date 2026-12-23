@@ -1522,12 +1522,27 @@ async function checkPantryEnding() {
     await page.screenshot({ path: out + '/' + title + '.png' });
     await page.getByRole('button', { name: 'Keep exploring' }).click();
     await page.locator('#pantry-award').waitFor();
+    // The ending is the first snow, and the pause drawer can turn it off.
+    await page.waitForFunction(async () => (await import('/js/state.js')).S.snowLevel > .01);
+    await page.keyboard.press('p');
+    await page.locator('#settings summary').click();
+    await page.locator('[data-setting="snow"]').uncheck();
+    await page.locator('#resume-game').click();
+    await page.waitForFunction(async () => (await import('/js/state.js')).S.snowLevel === 0);
+    await page.keyboard.press('p');
+    await page.locator('[data-setting="snow"]').check();
+    await page.locator('#resume-game').click();
+    await page.keyboard.press('g');
+    await page.locator('#map-deeds-toggle').click();
+    assert.equal(await page.locator('#map-deeds li').count(), 12);
+    await page.locator('#map-close').click();
     assert.equal(await page.evaluate(() => window.__scurryQA.state().paused),false);
     assert.equal(await finish.isHidden(),true);
     await page.reload({ waitUntil:'domcontentloaded', timeout:60000 });
     await page.locator('#play-game').click({ timeout:120000 });
     await page.locator('#pantry-award').waitFor();
     assert.equal(await finish.isHidden(),true,'the finish should not reopen on reload');
+    await page.waitForFunction(async () => (await import('/js/state.js')).S.snowLevel === 1);
     assert.equal(await page.locator('#pantry-count').innerText(),'61 / 60');
     await page.evaluate(() => {
       const [x,,z] = window.__scurryQA.state().rangerPosition;
