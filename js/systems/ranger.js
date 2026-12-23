@@ -21,36 +21,49 @@ const PATROL = RANGER_PATROL;
 const RANGER_RADIUS=.34;
 const rangerProbe={x:0,y:0,z:0},rangerStep={x:0,z:0},patrolTarget={x:0,z:0};
 let rangerObstacleIndex=null;
+// Metres from the grip: pole above and below it, and the hoop's radius.
+const NET_REACH=.95,NET_BUTT=.5,NET_HOOP=.36;
+const HAT_AT=.72; // how far up the head the brim sits
+// Upright and clear of the hat on patrol; levelled at the squirrel in a chase.
+const NET_CARRY={x:.12,z:.3},NET_CHASE={x:1.2,z:.12};
 
 export function buildRanger(scene) {
   const mesh = makeHuman(1.04);
   // ranger uniform: recolor torso green + add a hat and net
   const p = mesh.userData.parts;
   p.torso.material = new THREE.MeshStandardMaterial({ color: 0x39543c, roughness: 0.95 });
-  const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.1, 10),
-    new THREE.MeshStandardMaterial({ color: 0x4a5a38, roughness: 1 }));
-  hat.position.y = 1.82; hat.userData.keep = true; mesh.add(hat);
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.03, 12), hat.material);
-  brim.position.y = 1.77; brim.userData.keep = true; mesh.add(brim);
-  // the net: pole + hoop + mesh cone, carried in the right hand
+  // The hat's origin is the middle of its brim, so carryNet() can seat it.
+  const hat = new THREE.Group(), felt = new THREE.MeshStandardMaterial({ color: 0x4a5a38, roughness: 1 });
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.15, 0.13, 12), felt);
+  crown.position.y = .065;
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.27, 0.02, 16), felt);
+  crown.castShadow = brim.castShadow = true;
+  hat.add(crown, brim);
+  hat.position.y = 1.74; hat.userData.keep = true; mesh.add(hat);
+  // The net. Its origin is the grip, so carryNet() can put it in the right
+  // hand; the pole runs up from there and ends at the bottom of the hoop.
   const net = new THREE.Group();
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.5, 6),
-    new THREE.MeshStandardMaterial({ color: 0x8a6a3c }));
-  pole.rotation.z = 0.5; net.add(pole);
-  const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.035, 6, 16),
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, NET_REACH + NET_BUTT, 7),
+    new THREE.MeshStandardMaterial({ color: 0x8a6a3c, roughness: .8 }));
+  pole.position.y = (NET_REACH - NET_BUTT) / 2; net.add(pole);
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(NET_HOOP, 0.026, 7, 24),
     new THREE.MeshStandardMaterial({ color: 0xbbbbbb, metalness: 0.6, roughness: 0.4 }));
-  hoop.position.set(0.55, 0.72, 0); net.add(hoop);
-  const bag = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.7, 10, 1, true),
-    new THREE.MeshStandardMaterial({ color: 0xdddddd, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
-  bag.rotation.x = Math.PI; bag.position.set(0.55, 0.35, 0); net.add(bag);
-  net.position.set(0.42, 0.9, 0.15);
-  net.rotation.z = -0.4;
+  hoop.position.y = NET_REACH + NET_HOOP; net.add(hoop);
+  const bagShape = new THREE.ConeGeometry(NET_HOOP, 0.62, 14, 4, true).rotateX(-Math.PI / 2);
+  const bag = new THREE.Mesh(bagShape,
+    new THREE.MeshStandardMaterial({ color: 0xf2efe4, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
+  bag.position.set(0, hoop.position.y, -0.31); net.add(bag);
+  const cords = new THREE.Mesh(bagShape,
+    new THREE.MeshBasicMaterial({ color: 0xd9d4c2, wireframe: true, transparent: true, opacity: 0.55 }));
+  cords.position.copy(bag.position); net.add(cords);
+  pole.castShadow = hoop.castShadow = true;
+  net.rotation.set(NET_CARRY.x, 0, NET_CARRY.z);
   net.userData.keep = true;
   mesh.add(net);
   setActorRole(mesh, 'ranger');
   scene.add(mesh);
   ranger = {
-    mesh,net,wi:0,state:'patrol',stumble:0,searchTime:0,lastSeen:new THREE.Vector3(),moving:false,
+    mesh,net,hat,wi:0,state:'patrol',stumble:0,searchTime:0,lastSeen:new THREE.Vector3(),moving:false,
     pos: new THREE.Vector3(PATROL[0][0], 0, PATROL[0][1]), phase: 1,
   };
   ranger.presence=registerHumanActor(mesh,ranger.pos.x,ranger.pos.z,RANGER_RADIUS);
@@ -114,7 +127,40 @@ export function updateRanger(dt) {
     p.legL.rotation.x = sw; p.legR.rotation.x = -sw;
     p.armL.rotation.x = -sw * 0.6;
   }
-  ranger.net.rotation.z = -0.4 + (ranger.state === 'chase' ? Math.sin(now * 10) * 0.15 - 0.3 : 0);
+}
+
+// Runs after the figure's animation and movement, so the grip never trails the
+// hand. The figure faces +z, which puts the right hand on the -x side.
+const grip = new THREE.Vector3(), knuckle = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+export function carryNet(dt) {
+  if (!ranger) return;
+  const { mesh, net } = ranger, actor = mesh.userData.actor;
+  if (actor?.model) {
+    ranger.palm ||= mesh.getObjectByName('PalmR') || mesh.getObjectByName('Palm.R');
+    ranger.head ||= mesh.getObjectByName('Head');
+    ranger.scalp ||= mesh.getObjectByName('Head_end');
+    ranger.hand ||= mesh.getObjectByName('MiddleHandR') || mesh.getObjectByName('MiddleHand.R');
+  }
+  if (ranger.palm && ranger.hand) {
+    mesh.updateWorldMatrix(true, true);
+    ranger.palm.getWorldPosition(grip);
+    grip.lerp(ranger.hand.getWorldPosition(knuckle), .6);
+    net.position.copy(mesh.worldToLocal(grip));
+    if (ranger.head && ranger.scalp) { // the hat sits on the head, wherever it leans
+      mesh.worldToLocal(ranger.head.getWorldPosition(knuckle));
+      mesh.worldToLocal(ranger.scalp.getWorldPosition(grip));
+      ranger.hat.position.lerpVectors(knuckle, grip, HAT_AT);
+      ranger.hat.quaternion.setFromUnitVectors(up, grip.sub(knuckle).normalize());
+    }
+  } else {
+    const arm = mesh.userData.parts.armL; // the stand-in's -x arm
+    arm.updateMatrix();
+    net.position.copy(grip.set(0, -.28, .04).applyMatrix4(arm.matrix));
+  }
+  const chasing = ranger.state === 'chase', k = Math.min(1, dt * 6);
+  const swipe = chasing ? Math.sin(performance.now() / 1000 * 10) * .14 : 0;
+  net.rotation.x += ((chasing ? NET_CHASE : NET_CARRY).x + swipe - net.rotation.x) * k;
+  net.rotation.z += ((chasing ? NET_CHASE : NET_CARRY).z - net.rotation.z) * k;
 }
 
 function moveToward(target, speed, dt) {

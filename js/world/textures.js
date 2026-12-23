@@ -174,6 +174,23 @@ export function plankTex() {
   return t;
 }
 
+// Plain brick courses matching the State House, one repeat per 2.5 m.
+export function brickCourseTex() {
+  const [cv, g] = canvas(128, 128);
+  g.fillStyle = '#8a4a38'; g.fillRect(0, 0, 128, 128);
+  for (let r = 0; r < 16; r++) {
+    g.fillStyle = 'rgba(40,16,10,0.38)'; g.fillRect(0, r * 8, 128, 1.4);
+    for (let i = 0; i < 5; i++) {
+      const x = i * 32 - (r % 2) * 16;
+      g.fillStyle = 'rgba(255,190,150,' + (.03 + ((r * 7 + i * 5) % 6) * .018) + ')'; g.fillRect(x + 1, r * 8 + 1, 30, 6.4);
+      g.fillStyle = 'rgba(40,16,10,0.32)'; g.fillRect(x, r * 8, 1.2, 8);
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(.4, .4); t.anisotropy = 4;
+  return t;
+}
+
 // --- State House facade: brick courses + window grid (front face reads correctly) ---
 // Returns { map, emissiveMap } sharing window positions; windows glow at dusk.
 export function stateHouseFacade() {

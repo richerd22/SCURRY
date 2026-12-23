@@ -92,6 +92,26 @@ export async function checkParkGrounding(page) {
       const floor = f.blanket ? f.blanket.clothHeight(f.x,f.z) : world.visibleGroundHeight(f.x,f.z);
       near('food floor', f.floorY, floor, .005);
     }
+    // The ranger holds the net and wears the hat, on patrol and in a chase.
+    const { updateRanger, carryNet } = await import('/js/systems/ranger.js');
+    const ranger = S.ranger, home = ranger.pos.clone(), feet = S.player.pos.clone(), alert = S.rangerAlert;
+    const at = (o, y = 0) => o.localToWorld(new THREE.Vector3(0, y, 0));
+    const [pole, hoop] = ranger.net.children, poleTop = pole.geometry.parameters.height / 2;
+    for (const mode of ['patrol', 'chase']) {
+      const [x, z] = mode === 'chase' ? [113, -18] : [40, 60];
+      S.player.pos.set(x, world.visibleGroundHeight(x, z), z); S.player.grounded = true;
+      ranger.pos.set(100, 0, -18); S.rangerAlert = mode === 'chase' ? 20 : 0;
+      for (let i = 0; i < 24; i++) {
+        updateHumans(.05); updateRanger(.05); carryNet(.05);
+        ranger.mesh.updateWorldMatrix(true, true);
+        const palm = at(ranger.mesh.getObjectByName('PalmR')), head = at(ranger.mesh.getObjectByName('Head'));
+        if (at(ranger.net).distanceTo(palm) > .1) failures.push(['net left the hand', mode, i]);
+        if (Math.abs(at(ranger.hat).distanceTo(head) - .14 * 1.04) > .04) failures.push(['hat left the head', mode, i]);
+        if (at(pole, poleTop).distanceTo(at(hoop, -hoop.geometry.parameters.radius)) > .03) failures.push(['pole misses the hoop', mode, i]);
+      }
+      if (ranger.state !== mode) failures.push(['ranger did not ' + mode, ranger.state]);
+    }
+    ranger.pos.copy(home); ranger.state = 'patrol'; S.player.pos.copy(feet); S.rangerAlert = alert;
     // Nothing scattered may grow through something built, and nobody's walk may
     // run through it. The Monument's spine is meant to arrive at the Monument.
     const low = (o, x, z) => !(o.minY > world.groundHeight(x, z) + .6);

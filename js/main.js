@@ -13,7 +13,7 @@ import { buildHumans, updateHumans, passerbyDebugState } from './systems/humans.
 import { leavePerch, seatSlots } from './systems/seating.js';
 import { initFood, updateFood, nearestFoodAction, buryAction } from './systems/food.js';
 import { buildDogs, updateDogs, biteDogs, nearestDogThreatDist } from './systems/dogs.js';
-import { buildRanger, updateRanger, biteRanger } from './systems/ranger.js';
+import { buildRanger, updateRanger, carryNet, biteRanger } from './systems/ranger.js';
 import { buildHawk, updateHawk, biteHawk } from './systems/hawk.js';
 import { buildHollow, initHollowInteractables, updateHollow } from './systems/hollow.js';
 import { buildBurrows, initBurrows, updateBurrows, debugEnterBurrow } from './systems/burrows.js';
@@ -1235,6 +1235,7 @@ function loop() {
     if (!S.debugShot && !S.relocating) {
       updateDogs(dt); updateRanger(dt); updateHawk(dt);
     } // no second catch during fade; frozen in screenshot mode
+    carryNet(dt);
     updateHollow(dt);
     updateBurrows(dt);
     updateSwanRide(dt);
@@ -1266,6 +1267,7 @@ function loop() {
   if (!S.started && titleIsMoving()) {
     updateTitle(dt, camera);
     updateHumans(dt);
+    carryNet(dt);
     updateGeese(dt);
   }
   if (running || (!S.started && titleIsMoving())) renderer.render(scene, camera);
