@@ -33,6 +33,10 @@ const TERRAIN_X = 150, TERRAIN_Z = 86;
 let terrainGrid = null;
 // Static plaza footprint cache: never allocate in the per-substep height query.
 const PLAZA_TOPS = [[140,42,13.6],[BREWER_FOUNTAIN.x,BREWER_FOUNTAIN.z,BREWER_FOUNTAIN.plazaRadius],[60,-45,13.1]];
+// Walkers still ford the shallow pond, but no gravel is laid across its basin.
+const POND_BASIN = MAP.frogPond;
+const inFrogPondBasin = (x, z) =>
+  ((x - POND_BASIN.x) / POND_BASIN.rx) ** 2 + ((z - POND_BASIN.z) / POND_BASIN.rz) ** 2 < 1;
 // Match actual rendered triangle faces, rather than the interpolated math hill.
 export function visibleGroundHeight(x, z) {
   const h = meshTerrainHeight(terrainGrid, x, z, MAP.minX, MAP.maxX, MAP.minZ, MAP.maxZ, TERRAIN_X, TERRAIN_Z);
@@ -42,7 +46,7 @@ export function visibleGroundHeight(x, z) {
   const analytic = groundHeight(x, z);
   // Path ribbons are relevant only within 2.15m of a path; the cache
   // preserves exact segment projection without an entire park scan.
-  const d2 = pathProximity.nearestSquaredWithin(x,z,2.15);
+  const d2 = inFrogPondBasin(x, z) ? Infinity : pathProximity.nearestSquaredWithin(x,z,2.15);
   let top = h;
   if (d2 <= 2.15*2.15) top = Math.max(top, analytic + (d2 <= 1.8*1.8 ? 0.04 : 0.022));
   // The Mall's broad gravel apron overlays the ordinary path ribbon.
@@ -371,7 +375,9 @@ function applyGroundDetail(mat, detail, gravel) {
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;\nuniform sampler2D uDetail;')
       .replace('#include <map_fragment>', gravel
-        ? '#include <map_fragment>\nfloat grain = texture2D(uDetail, vGroundXZ * 0.8).g;\ndiffuseColor.rgb *= 0.76 + grain * 0.48;'
+        ? `#include <map_fragment>
+          vec2 pond = (vGroundXZ - vec2(${POND_BASIN.x}.0, ${POND_BASIN.z}.0)) / vec2(float(${POND_BASIN.rx}), float(${POND_BASIN.rz}));
+          if (dot(pond, pond) < 1.0) discard;` + '\nfloat grain = texture2D(uDetail, vGroundXZ * 0.8).g;\ndiffuseColor.rgb *= 0.76 + grain * 0.48;'
         : '#include <map_fragment>\nfloat grain = texture2D(uDetail, vGroundXZ * 0.5).r;\ndiffuseColor.rgb *= 0.69 + grain * 0.62;');
     if (gravel) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>',
       '#include <roughnessmap_fragment>\nroughnessFactor *= 0.72 + grain * 0.56;');
@@ -394,12 +400,18 @@ const pathBorderMat = new THREE.MeshStandardMaterial({
   color: 0x9a8256, roughness: 1,
   polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
 });
+// Paving is drawn over the lawn's triangles, so where a facet bulges above the
+// smooth hill the paving has to ride over it or grass pokes through.
+function pavedHeight(x, z, yOff) {
+  const lawn = meshTerrainHeight(terrainGrid, x, z, MAP.minX, MAP.maxX, MAP.minZ, MAP.maxZ, TERRAIN_X, TERRAIN_Z);
+  return Math.max(groundHeight(x, z) + yOff, (lawn ?? -Infinity) + yOff * .3);
+}
 export function terrainDisc(cx, cz, r, mat, yOff = 0.045) {
-  const geo = new THREE.CircleGeometry(r, 36);
+  const geo = new THREE.RingGeometry(0, r, 48, Math.ceil(r));
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
-    pos.setY(i, groundHeight(cx + pos.getX(i), cz + pos.getZ(i)) + yOff);
+    pos.setY(i, pavedHeight(cx + pos.getX(i), cz + pos.getZ(i), yOff));
   }
   geo.computeVertexNormals();
   const m = new THREE.Mesh(geo, mat);
@@ -411,15 +423,16 @@ function buildWetPaths(scene, detail) {
   applyGroundDetail(wetPathMat, detail, true);
   applyGroundDetail(pathBorderMat, detail, true);
   // one ribbon geometry over a set of polylines at a given half width
-  // and seating height; resampled every ~2 m so it hugs the terrain
+  // and seating height; resampled about every metre so it hugs the terrain
   function ribbonGeo(lines, W2, yOff) {
+    const across = Math.ceil(W2 * 2);
     const verts = [], norms = [], idx = [];
     let vi = 0;
     function ribbon(line) {
       const pts = [];
       for (let i = 0; i < line.length - 1; i++) {
         const [ax, az] = line[i], [bx, bz] = line[i + 1];
-        const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / 2));
+        const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len));
         for (let j = (i === 0 ? 0 : 1); j <= n; j++) pts.push([ax + (bx - ax) * j / n, az + (bz - az) * j / n]);
       }
       const start = vi;
@@ -429,12 +442,15 @@ function buildWetPaths(scene, detail) {
         let dx = nx - px, dz = nz - pz;
         const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
         const ox = -dz * W2, oz = dx * W2;
-        verts.push(x + ox, groundHeight(x + ox, z + oz) + yOff, z + oz, x - ox, groundHeight(x - ox, z - oz) + yOff, z - oz);
-        norms.push(0, 1, 0, 0, 1, 0);
-        vi += 2;
-        if (i > 0) {
-          const a = start + (i - 1) * 2;
-          idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        for (let k = 0; k <= across; k++) {
+          const s = 1 - 2 * k / across, vx = x + ox * s, vz = z + oz * s;
+          verts.push(vx, pavedHeight(vx, vz, yOff), vz);
+          norms.push(0, 1, 0);
+        }
+        vi += across + 1;
+        if (i > 0) for (let k = 0; k < across; k++) {
+          const a = start + (i - 1) * (across + 1) + k, b = a + across + 1;
+          idx.push(a, b, a + 1, a + 1, b, b + 1);
         }
       }
     }
@@ -472,6 +488,12 @@ function buildWetPaths(scene, detail) {
   scene.add(terrainDisc(140, 42, 13.6, pathBorderMat, 0.028));
   scene.add(terrainDisc(BREWER_FOUNTAIN.x,BREWER_FOUNTAIN.z,BREWER_FOUNTAIN.plazaRadius,pathBorderMat,0.028));
   scene.add(terrainDisc(60, -45, 13.1, pathBorderMat, 0.028));
+  // At a squirrel's feet both polygon offsets clamp to the near plane and tie.
+  // Drawing shoulders first lets the gravel on top win that tie.
+  for (const paving of scene.children) {
+    if (paving.material === pathBorderMat) paving.renderOrder = -2;
+    else if (paving.material === wetPathMat) paving.renderOrder = -1;
+  }
 }
 
 // ---------- pond edging (v0.6.27) ----------

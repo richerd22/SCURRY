@@ -210,6 +210,11 @@ function setSeatLook(mesh, angle) {
 function attachPersonModel(a) {
   const url = personModelFor(a.personIndex, a.role);
   a.modelUrl = url;
+  // Hold the stand-in back while its figure loads, so nobody flashes up as a
+  // stack of boxes. It only steps in when the figure cannot be used.
+  const standIn = a.group.children.filter(c => !c.userData.keep && c.visible);
+  const show = (on) => { for (const c of standIn) c.visible = on; };
+  if (a.role !== 'ranger') show(false); // the ranger's hat needs a head under it
   stageParkModel(url, (tpl) => {
     const m = cloneModel(tpl);
     fitModel(m, tpl, 1.78);
@@ -231,8 +236,8 @@ function attachPersonModel(a) {
       a.mixer = a.actions = null;
       return;
     }
-    for (const c of a.group.children) { if (c !== m && !c.userData.keep) c.visible = false; }
     a.model = true;
+    show(false);
     if (!blanketSeat) {
       if (a.group.userData.seatVisitor) {
         if (!seatedHips.has(url)) seatRigHip(a, m, url);
@@ -244,7 +249,7 @@ function attachPersonModel(a) {
       }
       applyActorClip(a);
     }
-  });
+  }).then(() => show(!a.model));
 }
 // Defer the swap one microtask so setActorRole (ranger) lands first.
 function queuePersonModel(a) {

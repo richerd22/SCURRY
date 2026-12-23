@@ -8,7 +8,7 @@ import { buildTrees } from './world/trees.js';
 import { buildLandmarks } from './world/landmarks.js';
 import { buildProps } from './world/props.js';
 import { initDaycycle, updateDaycycle, setSunShadows } from './systems/daycycle.js';
-import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput, playerTrunkContact, playerGroundHeight, interactionLineClear } from './systems/player.js';
+import { initPlayer, updatePlayer, syncPlayerCamera, clearPlayerInput, playerTrunkContact, playerGroundHeight, interactionLineClear, surfaceAt } from './systems/player.js';
 import { buildHumans, updateHumans, passerbyDebugState } from './systems/humans.js';
 import { leavePerch, seatSlots } from './systems/seating.js';
 import { initFood, updateFood, nearestFoodAction, buryAction } from './systems/food.js';
@@ -120,7 +120,9 @@ function scanInteractions() {
     const y = Number.isFinite(it.y) ? it.y : playerGroundHeight(it.x,it.z);
     if (Math.abs(P.y - y) >= (it.heightRange ?? 1.8)) continue;
     const label = it.label();
-    if (!label || !interactionLineClear(P,it.x,it.sightY ?? y+.25,it.z)) continue;
+    if (!label) continue;
+    const seen = it.sightAt?.(P) ?? it;
+    if (!interactionLineClear(P,seen.x,it.sightY ?? y+.25,seen.z)) continue;
     bd = d; bestLabel = label; bestAction = it.action;
   }
   const fa = nearestFoodAction();
@@ -346,7 +348,7 @@ if (Q.has('shot')) {
     case 'fountain': pose(BREWER_FOUNTAIN.x-9, BREWER_FOUNTAIN.z+7, BREWER_FOUNTAIN.x, BREWER_FOUNTAIN.z, 0.24); break;
     case 'headhouse': pose(PARK_ST_HEADHOUSE.x-11, PARK_ST_HEADHOUSE.z+8, PARK_ST_HEADHOUSE.x, PARK_ST_HEADHOUSE.z); break;
     case 'ducklings': pose(-88, -62, -78, -80, 0.1); break; // Beacon/Charles north-east Garden
-    case 'promenade': pose(2, -18, 150, -18); break; // ON the Mall apron (v0.6.27), east down the promenade
+    case 'promenade': pose(2.3, -18, 150, -18); break; // ON the Mall apron (v0.6.27), east down the promenade
     case 'pondedge': pose(74.5, 21.5, 95, 12, -0.1); break; // Frog Pond SW shore (v0.6.27): curb stones + water at eye height
     case 'wade': pose(-132, 10, -132, -2); break; // IN the lagoon (v0.6.28): bed level, eye under the water plane, looking at the bridge
     case 'swanclose':
@@ -374,11 +376,16 @@ if (Q.has('shot')) {
     case 'cart': pose(122.5, 50.5, 128, 56); break;
     case 'lamps': pose(58, -8, 150, 44); break;
     case 'canopy': {
-      const t = S.trees.find((tr) => tr.hollow) || S.trees[0];
-      P.pos.set(t.x + 2.2, t.canopyY - 0.55, t.z + 1.2);
-      P.yaw = Math.atan2(-(95 - P.pos.x), -(12 - P.pos.z));
-      P.pitch = -0.12;
-      P.grounded = true;
+      // The Hollow crown is refitted to its leaves and joined by limbs once
+      // models settle, so take the final footing from the finished canopy.
+      const stand = () => {
+        const { crown } = S.trees.find((tr) => tr.hollow);
+        const aim = Math.atan2(95 - crown.x, 12 - crown.z);
+        pose(crown.x + Math.sin(aim) * crown.r * .7, crown.z + Math.cos(aim) * crown.r * .7, 95, 12, -.12);
+        P.pos.y = surfaceAt(P.pos.x, P.pos.z, crown.y + .5, .3);
+      };
+      stand();
+      whenModelsSettled().then(stand);
       break;
     }
     case 'burrow': debugEnterBurrow('entry'); break;   // inside an entry chamber, torch-lit

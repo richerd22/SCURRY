@@ -166,7 +166,7 @@ export function updateDaycycle(dt, reducedFx) {
   const nightFill = THREE.MathUtils.smoothstep(lamp, 0.55, 1);
   hemi.color.lerp(nightSkyFill, nightFill * 0.48);
   hemi.groundColor.lerp(nightGroundFill, nightFill);
-  hemi.intensity += 0.06 * nightFill;
+  hemi.intensity += 0.13 * nightFill;
   postLampLevel.value = lamp * 1.15;
   // water grade: a faint emissive sheen keyed to the horizon colour, warmed
   // toward lamp-orange as the lamps come up. The PMREM reflection does the

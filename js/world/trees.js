@@ -25,6 +25,7 @@ const leafMats = [0x517d33, 0x5f8a38, 0x6f9a42, 0x7fa34a].map(c =>
 // flat ball of the same green
 const leafDarkMats = [0x38591f, 0x406325].map(c =>
   new THREE.MeshStandardMaterial({ map: leaf, color: c, roughness: 1 }));
+for (const material of [...leafMats, ...leafDarkMats]) clearNearLeaves(material);
 
 // Canopy geometry variants (v0.6.9): a plain sphere reads as a lollipop
 // at human height. These four share the sphere's topology but displace
@@ -460,6 +461,20 @@ function heroYaw(x, z) {
   return (s - Math.floor(s)) * Math.PI * 2;
 }
 
+// A squirrel in a crown has its eyes among the leaf cards, and one card at arm's
+// length fills the screen with flat green. Dissolve foliage right at the lens.
+function clearNearLeaves(material) {
+  if (material.userData.clearNear) return;
+  material.userData.clearNear = true;
+  material.customProgramCacheKey = () => 'near-leaves';
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      float leafGrain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+      if (length(vViewPosition) < mix(.8, 2.1, leafGrain)) discard;
+      #include <map_fragment>`);
+  };
+}
+
 // Build one fitted hero visual: height matched to the tree's registered
 // canopy, trunk axis re-centred on the wrapper origin.
 function stageHeroTree(file, targetH, mount, background) {
@@ -471,6 +486,7 @@ function stageHeroTree(file, targetH, mount, background) {
     m.position.x -= (meta.ax - meta.cx) * s;
     m.position.z -= (meta.az - meta.cz) * s;
     shadowify(m);
+    m.traverse(o => { if (o.isMesh && o.material.name.endsWith('_Leaves')) clearNearLeaves(o.material); });
     const g = new THREE.Group();
     g.add(m);
     return g;

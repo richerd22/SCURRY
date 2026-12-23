@@ -368,11 +368,15 @@ function fountainFigure() {
 function buildBrewerFountain(scene) {
   const g = new THREE.Group();
   const { x,z } = BREWER_FOUNTAIN, gy = groundHeight(x,z);
-  cyl(4.6, 5, 0.8, granite, 0, 0.4, 0, g, 20);
+  const basin = cyl(4.6, 5, 0.8, granite, 0, 0.4, 0, g, 40);
+  // Tile the stone around the 30 m rim instead of smearing one tile along it.
+  const basinUv = basin.geometry.attributes.uv;
+  for (let i = 0; i < basinUv.count; i++) basinUv.setXY(i, basinUv.getX(i) * 12, basinUv.getY(i) * .35);
   const rim = new THREE.Mesh(new THREE.LatheGeometry([
-    new THREE.Vector2(4.24, .78), new THREE.Vector2(4.24, .91),
-    new THREE.Vector2(4.29, .96), new THREE.Vector2(4.63, .96),
-    new THREE.Vector2(4.68, .90), new THREE.Vector2(4.68, .78),
+    // Bottom to top on the outside, then inward: the coping faces the sky.
+    new THREE.Vector2(4.68, .78), new THREE.Vector2(4.68, .90),
+    new THREE.Vector2(4.63, .96), new THREE.Vector2(4.29, .96),
+    new THREE.Vector2(4.24, .91), new THREE.Vector2(4.24, .78),
   ], 40), granite);
   rim.castShadow = true;
   rim.receiveShadow = true;
@@ -1409,6 +1413,8 @@ function buildEtherMonument(scene) {
   S.solidBoxes.push(...collision.walls,collision.center);
   S.interactables.push({
     x,z,y:gy,r:5.2,
+    // Look at the near face of the basin: its low walls ring the centre.
+    sightAt:p=>({x:Math.max(x-side/2,Math.min(x+side/2,p.x)),z:Math.max(z-side/2,Math.min(z+side/2,p.z))}),
     label:()=>!S.player.inHollow&&!S.player.inBurrow&&!S.player.inFenway&&
       !S.player.inGarden&&!S.player.inCityHall&&!S.player.inEsplanade&&
       !S.player.onSwanBoat?'E - inspect Ether Monument':null,

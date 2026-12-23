@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from 'three/addons/utils/SkeletonUtils.js';
+import { S } from '../state.js';
 import { createModelFrameSlot, createModelWorkQueue } from './model-work.js';
 
 const loader = new GLTFLoader();
@@ -77,6 +78,8 @@ export function trackParkWork(work) {
 let renderContext;
 export function advanceParkModelWork(renderer, scene, camera, touch) {
   renderContext ??= { renderer, scene, camera };
+  // A posed screenshot has no frame rate to protect; finish the park sooner.
+  if (S.debugShot) { work.drain(200, Infinity); return; }
   runFrameSlot(touch ? 0.75 : 1);
 }
 
