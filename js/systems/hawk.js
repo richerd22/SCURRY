@@ -22,6 +22,7 @@ import { groundHeight } from '../world/world.js';
 import { sfx } from './audio.js';
 import { toast } from '../ui/hud.js';
 import { dropCarried } from './food.js';
+import { branchSurfaceHeight } from './collision.js';
 
 const CIRCLE_CENTRE = { x: 95, z: 12 };   // Frog Pond / Mall area
 const CIRCLE_R = 45;                       // 35-55 m band, mid-picked
@@ -66,6 +67,11 @@ function onPlatformOrBox(P) {
   for (const b of S.platformBoxes || []) {
     if (P.pos.x > b.minX && P.pos.x < b.maxX && P.pos.z > b.minZ && P.pos.z < b.maxZ &&
         Math.abs(P.pos.y - b.y) <= 0.75) return true;
+  }
+  for (const strip of S.platformSegments) {
+    if (!strip.branchTop) continue;
+    const y = branchSurfaceHeight(strip, P.pos.x, P.pos.z);
+    if (y !== null && Math.abs(P.pos.y - y) <= 0.75) return true;
   }
   return false;
 }
@@ -523,7 +529,8 @@ function doCatch() {
   const P = S.player;
   const catchPoint = P.pos.clone();
   // carried food drops at the catch point (trivial via food.js, dogs do it)
-  if (S.carried) { try { dropCarried(); } catch (e) { /* food is a bonus */ } }
+  let dropped = false;
+  if (S.carried) { try { dropped = !!dropCarried(); } catch (e) { /* food is a bonus */ } }
   sfx.caught();
   // relocation: a random registered tree's canopy platform
   const cands = (S.trees || []).filter((t) => t && typeof t.canopyY === 'number');
@@ -546,7 +553,8 @@ function doCatch() {
   // bandstand roof). Stash is INTACT: lost is 0 and S.stash is untouched.
   let handled = false;
   if (S.fadeCatch) {
-    try { handled = S.fadeCatch(0, { pos: dest, message: CATCH_TOAST, grounded: true }) !== false; } catch (e) { handled = false; }
+    try { handled = S.fadeCatch(0, { pos: dest, cause: 'hawk', dropped, grounded: true,
+      landing: cands.length ? 'Treetop' : S.respawnPoint ? 'Bandstand roof' : null }) !== false; } catch (e) { handled = false; }
   }
   if (!handled) {
     P.pos.copy(dest);

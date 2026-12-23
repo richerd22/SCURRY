@@ -18,7 +18,12 @@ try {
   page.on('pageerror',error => errors.push(error.message));
   await page.goto(base+'/?qa=1&diag=1&lowq=1&nolock=1',{waitUntil:'domcontentloaded'});
   await page.waitForFunction(() => !!window.__scurryCollisionSweep,null,{timeout:120000});
-  await page.locator('#title').click();
+  // Canopy limbs are built on the fitted trees, so wait for those models.
+  await page.evaluate(async () => {
+    const { whenModelsSettled } = await import('/js/systems/models.js');
+    await whenModelsSettled();
+  });
+  await page.locator('#play-game').click();
 
   const portal = async (label,flag) => {
     await page.evaluate(label => {
@@ -151,7 +156,9 @@ try {
   const incomplete = results.filter(row => !row.completed || row.meshSamples === 0).length;
   writeFileSync(out+'/collision-sweep.json',JSON.stringify({counts,incomplete,results,approaches,arenaGrid,errors},null,2));
   console.log('COLLISION SWEEP '+JSON.stringify({legs:results.length,incomplete,...counts}));
-  assert.equal(results.length,166,'all routes from PR #47 and both stage directions must remain covered');
+  const canopy = results.filter(row => row.kind === 'canopy').length;
+  assert.equal(results.length-canopy,64,'all routes from PR #47 and both stage directions must remain covered');
+  assert.equal(canopy,94,'all 47 limbs between the fitted crowns must be walked both ways');
   assert.deepEqual(errors,[]);
   assert.deepEqual({incomplete,...counts},{incomplete:0,penetration:0,snag:0,fallThrough:0});
 } finally {

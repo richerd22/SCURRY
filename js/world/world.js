@@ -14,6 +14,7 @@ import { insideParkLawn } from './ground-rules.js';
 import { GARDEN_LAGOON_SHORE,GARDEN_ISLAND_SHORE,lagoonContains,lagoonBasin } from './garden-lagoon-layout.js';
 import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE, STATE_HOUSE } from './boston-landmark-layout.js';
 import { groundDetailTex, cityFacade, glassFacade, clockTex, cloudTex, graniteTex } from './textures.js';
+import { addPostLampPools } from './post-lamps.js';
 import { buildBeaconRow, buildCharlesStreet, buildRingBlocks, buildSouthWestRows, buildTremontRow } from './streetwalls.js';
 
 // ---------- terrain height ----------
@@ -32,6 +33,10 @@ const TERRAIN_X = 150, TERRAIN_Z = 86;
 let terrainGrid = null;
 // Static plaza footprint cache: never allocate in the per-substep height query.
 const PLAZA_TOPS = [[140,42,13.6],[BREWER_FOUNTAIN.x,BREWER_FOUNTAIN.z,BREWER_FOUNTAIN.plazaRadius],[60,-45,13.1]];
+// Walkers still ford the shallow pond, but no gravel is laid across its basin.
+const POND_BASIN = MAP.frogPond;
+const inFrogPondBasin = (x, z) =>
+  ((x - POND_BASIN.x) / POND_BASIN.rx) ** 2 + ((z - POND_BASIN.z) / POND_BASIN.rz) ** 2 < 1;
 // Match actual rendered triangle faces, rather than the interpolated math hill.
 export function visibleGroundHeight(x, z) {
   const h = meshTerrainHeight(terrainGrid, x, z, MAP.minX, MAP.maxX, MAP.minZ, MAP.maxZ, TERRAIN_X, TERRAIN_Z);
@@ -41,7 +46,7 @@ export function visibleGroundHeight(x, z) {
   const analytic = groundHeight(x, z);
   // Path ribbons are relevant only within 2.15m of a path; the cache
   // preserves exact segment projection without an entire park scan.
-  const d2 = pathProximity.nearestSquaredWithin(x,z,2.15);
+  const d2 = inFrogPondBasin(x, z) ? Infinity : pathProximity.nearestSquaredWithin(x,z,2.15);
   let top = h;
   if (d2 <= 2.15*2.15) top = Math.max(top, analytic + (d2 <= 1.8*1.8 ? 0.04 : 0.022));
   // The Mall's broad gravel apron overlays the ordinary path ribbon.
@@ -232,18 +237,8 @@ export function buildWorld(scene) {
   }
   geo.computeVertexNormals();
   const groundMat = new THREE.MeshStandardMaterial({ map: paintGround(), roughness: 1, envMapIntensity: 0.75 });
-  // micro-detail: blend a tiling grass-noise texture by world position so the
-  // lawn has grain at squirrel height instead of one blurry paint layer
   const detail = groundDetailTex();
-  groundMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uDetail = { value: detail };
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWp;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWp = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWp;\nuniform sampler2D uDetail;')
-      .replace('#include <map_fragment>', '#include <map_fragment>\nfloat dtl = texture2D(uDetail, vWp.xz * 0.5).g;\ndiffuseColor.rgb *= 0.8 + dtl * 0.4;');
-  };
+  applyGroundDetail(groundMat, detail, false);
   const ground = new THREE.Mesh(geo, groundMat);
   // Independent triangle raycast target for localhost-only continuous walk QA.
   ground.userData.scurryTerrainMesh = true;
@@ -251,20 +246,21 @@ export function buildWorld(scene) {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  buildWetPaths(scene);
+  buildWetPaths(scene, detail);
 
   // water: lagoon + frog pond. Low roughness + scene.environment = sky sheen;
   // reads wet and reflective at dusk (the Saltline trick, pond-sized).
   // Grade (v0.3): lighter base colour, slightly broader reflection lobe and
   // a hotter env response so the sky actually lands on the surface; the
-  // emissive sheen is driven per-phase by daycycle (see S.waterMat there),
-  // which is what keeps it from going black at dusk/night.
+  // emissive sheen is driven per-phase by daycycle. Frog Pond has its own
+  // grade so it can pick up cooler night reflections than the lagoon.
   // DoubleSide (v0.6.28): wading puts the eye UNDER this plane, and a
   // front-only surface vanishes from below - the bed read as dry land.
   // The underside now renders, and daycycle lays murk fog + a tint over
   // submerged frames so the volume reads as water from inside too.
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x2a5a68, transparent: true, opacity: 0.93, roughness: 0.13, metalness: 0.05, envMapIntensity: 2.3, emissive: 0x1a2440, emissiveIntensity: 0.22, side: THREE.DoubleSide });
   S.waterMat = waterMat;
+  S.frogPondMat = waterMat.clone();
   for (const [e, y] of [[MAP.lagoon, 0.02], [MAP.frogPond, 0.06]]) {
     const isGarden=e===MAP.lagoon;
     const waterShape=isGarden?new THREE.Shape(
@@ -272,7 +268,7 @@ export function buildWorld(scene) {
     if(isGarden)waterShape.holes.push(new THREE.Path(
       GARDEN_ISLAND_SHORE.map(([x,z])=>new THREE.Vector2(x,-z))));
     const w = new THREE.Mesh(isGarden?new THREE.ShapeGeometry(waterShape):
-      new THREE.CircleGeometry(1,40),waterMat);
+      new THREE.CircleGeometry(1,40),isGarden ? waterMat : S.frogPondMat);
     w.rotation.x = -Math.PI / 2;
     if(!isGarden)w.scale.set(e.rx-1.5,e.rz-1,1);
     w.position.set(isGarden?0:e.x,y,isGarden?0:e.z);
@@ -369,11 +365,33 @@ export function buildWorld(scene) {
 }
 
 // ---------- wet path ribbons ----------
+function applyGroundDetail(mat, detail, gravel) {
+  mat.customProgramCacheKey = () => gravel ? 'gravel-detail' : 'lawn-detail';
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uDetail = { value: detail };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vGroundXZ;\nuniform sampler2D uDetail;')
+      .replace('#include <map_fragment>', gravel
+        ? `#include <map_fragment>
+          vec2 pond = (vGroundXZ - vec2(${POND_BASIN.x}.0, ${POND_BASIN.z}.0)) / vec2(float(${POND_BASIN.rx}), float(${POND_BASIN.rz}));
+          if (dot(pond, pond) < 1.0) discard;` + '\nfloat grain = texture2D(uDetail, vGroundXZ * 0.8).g;\ndiffuseColor.rgb *= 0.76 + grain * 0.48;'
+        : '#include <map_fragment>\nfloat grain = texture2D(uDetail, vGroundXZ * 0.5).r;\ndiffuseColor.rgb *= 0.69 + grain * 0.62;');
+    if (gravel) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>',
+      '#include <roughnessmap_fragment>\nroughnessFactor *= 0.72 + grain * 0.56;');
+    addPostLampPools(sh);
+  };
+}
+
 // Flat gravel ribbons that follow the terrain over every painted path, with a
 // low-roughness finish: the scene.environment sky sheen makes them read WET,
 // which is the whole Saltline look. Plaza discs get the same treatment.
 const wetPathMat = new THREE.MeshStandardMaterial({
-  color: 0xc9b28a, roughness: 0.16, metalness: 0.06, envMapIntensity: 1.5,
+  // A damp sheen only: at full quality a glossier finish mirrors the whole sky
+  // and turns every path snow white.
+  color: 0xc2a878, roughness: 0.68, metalness: 0, envMapIntensity: 0.5,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
 });
 // path shoulder (v0.6.27): a slightly wider, darker packed-earth ribbon
@@ -384,12 +402,18 @@ const pathBorderMat = new THREE.MeshStandardMaterial({
   color: 0x9a8256, roughness: 1,
   polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
 });
+// Paving is drawn over the lawn's triangles, so where a facet bulges above the
+// smooth hill the paving has to ride over it or grass pokes through.
+function pavedHeight(x, z, yOff) {
+  const lawn = meshTerrainHeight(terrainGrid, x, z, MAP.minX, MAP.maxX, MAP.minZ, MAP.maxZ, TERRAIN_X, TERRAIN_Z);
+  return Math.max(groundHeight(x, z) + yOff, (lawn ?? -Infinity) + yOff * .3);
+}
 export function terrainDisc(cx, cz, r, mat, yOff = 0.045) {
-  const geo = new THREE.CircleGeometry(r, 36);
+  const geo = new THREE.RingGeometry(0, r, 48, Math.ceil(r));
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
-    pos.setY(i, groundHeight(cx + pos.getX(i), cz + pos.getZ(i)) + yOff);
+    pos.setY(i, pavedHeight(cx + pos.getX(i), cz + pos.getZ(i), yOff));
   }
   geo.computeVertexNormals();
   const m = new THREE.Mesh(geo, mat);
@@ -397,17 +421,20 @@ export function terrainDisc(cx, cz, r, mat, yOff = 0.045) {
   m.receiveShadow = true;
   return m;
 }
-function buildWetPaths(scene) {
+function buildWetPaths(scene, detail) {
+  applyGroundDetail(wetPathMat, detail, true);
+  applyGroundDetail(pathBorderMat, detail, true);
   // one ribbon geometry over a set of polylines at a given half width
-  // and seating height; resampled every ~2 m so it hugs the terrain
+  // and seating height; resampled about every metre so it hugs the terrain
   function ribbonGeo(lines, W2, yOff) {
+    const across = Math.ceil(W2 * 2);
     const verts = [], norms = [], idx = [];
     let vi = 0;
     function ribbon(line) {
       const pts = [];
       for (let i = 0; i < line.length - 1; i++) {
         const [ax, az] = line[i], [bx, bz] = line[i + 1];
-        const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / 2));
+        const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len));
         for (let j = (i === 0 ? 0 : 1); j <= n; j++) pts.push([ax + (bx - ax) * j / n, az + (bz - az) * j / n]);
       }
       const start = vi;
@@ -417,12 +444,15 @@ function buildWetPaths(scene) {
         let dx = nx - px, dz = nz - pz;
         const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
         const ox = -dz * W2, oz = dx * W2;
-        verts.push(x + ox, groundHeight(x + ox, z + oz) + yOff, z + oz, x - ox, groundHeight(x - ox, z - oz) + yOff, z - oz);
-        norms.push(0, 1, 0, 0, 1, 0);
-        vi += 2;
-        if (i > 0) {
-          const a = start + (i - 1) * 2;
-          idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        for (let k = 0; k <= across; k++) {
+          const s = 1 - 2 * k / across, vx = x + ox * s, vz = z + oz * s;
+          verts.push(vx, pavedHeight(vx, vz, yOff), vz);
+          norms.push(0, 1, 0);
+        }
+        vi += across + 1;
+        if (i > 0) for (let k = 0; k < across; k++) {
+          const a = start + (i - 1) * (across + 1) + k, b = a + across + 1;
+          idx.push(a, b, a + 1, a + 1, b, b + 1);
         }
       }
     }
@@ -460,6 +490,12 @@ function buildWetPaths(scene) {
   scene.add(terrainDisc(140, 42, 13.6, pathBorderMat, 0.028));
   scene.add(terrainDisc(BREWER_FOUNTAIN.x,BREWER_FOUNTAIN.z,BREWER_FOUNTAIN.plazaRadius,pathBorderMat,0.028));
   scene.add(terrainDisc(60, -45, 13.1, pathBorderMat, 0.028));
+  // At a squirrel's feet both polygon offsets clamp to the near plane and tie.
+  // Drawing shoulders first lets the gravel on top win that tie.
+  for (const paving of scene.children) {
+    if (paving.material === pathBorderMat) paving.renderOrder = -2;
+    else if (paving.material === wetPathMat) paving.renderOrder = -1;
+  }
 }
 
 // ---------- pond edging (v0.6.27) ----------
@@ -588,7 +624,8 @@ function buildPerimeter(scene) {
   // city backdrop: textured facade blocks with lit-window emissive maps
   // (windows come alive at dusk via daycycle), plus a few taller towers
   const facadeSets = [
-    cityFacade(101, '#5d5a55'), cityFacade(202, '#4c4a4e'), cityFacade(303, '#65584a'),
+    cityFacade(101, '#a05e4c', 'brick'), cityFacade(202, '#956f56', 'brownstone'),
+    cityFacade(303, '#b3a28a', 'limestone'),
   ];
   S.cityMats = facadeSets.map(({ map, emissiveMap }) => {
     const m = new THREE.MeshStandardMaterial({
@@ -606,7 +643,7 @@ function buildPerimeter(scene) {
 // a spired shaft, and a clock tower - Boston's greatest hits, abstracted
 function buildSkylineTowers(scene) {
   const stoneMat = S.cityMats[2];
-  const darkMat = S.cityMats[1];
+  const brownstoneMat = S.cityMats[1];
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x2e2c2a, roughness: 1 });
   function towerBox(w, h, d, mat, x, yBase, z, ry = 0) {
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -615,7 +652,7 @@ function buildSkylineTowers(scene) {
     scene.add(b);
     return b;
   }
-  // the glass slab (Hancock): thin, tall, rotated to present a knife edge
+  // Back Bay: Hancock's parallelogram slab and Prudential's stepped crown.
   {
     const gf = glassFacade(909);
     const glassMat = new THREE.MeshStandardMaterial({
@@ -623,40 +660,44 @@ function buildSkylineTowers(scene) {
       roughness: 0.32, metalness: 0.15, envMapIntensity: 1.5,
     });
     S.cityMats.push(glassMat);
-    towerBox(30, 66, 11, glassMat, -96, -1, 146, 0.45);
+    const hancock = towerBox(33, 91, 13, glassMat, -139, -1, 155, 0.38);
+    const p = hancock.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + p.getZ(i) * 0.68);
+    hancock.geometry.computeVertexNormals();
   }
   // the setback stack: three shrinking tiers
-  towerBox(30, 38, 30, stoneMat, -168, -1, -142);
-  towerBox(24, 30, 24, stoneMat, -168, 37, -142);
-  towerBox(17, 24, 17, darkMat, -168, 67, -142);
-  towerBox(18.5, 1.4, 18.5, roofMat, -168, 91, -142);
-  // the spired shaft (Prudential): crown band + antenna + beacon
-  towerBox(24, 62, 24, darkMat, 64, -1, -146);
-  towerBox(26, 4, 26, stoneMat, 64, 61, -146);
-  towerBox(15, 9, 15, darkMat, 64, 65, -146);
+  towerBox(29, 32, 27, stoneMat, -166, -1, -153);
+  towerBox(22, 24, 20, stoneMat, -166, 31, -153);
+  towerBox(15, 15, 14, stoneMat, -166, 55, -153);
+  towerBox(16, 1.2, 15, roofMat, -166, 70, -153);
   {
+    const x = -199, z = 171;
+    towerBox(26, 59, 25, stoneMat, x, -1, z);
+    towerBox(27.5, 4, 26.5, brownstoneMat, x, 58, z);
+    towerBox(18, 9, 17, stoneMat, x, 62, z);
     const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.5, 13, 6), roofMat);
-    ant.position.set(64, 74 + 6.5, -146);
+    ant.position.set(x, 71 + 6.5, z);
     scene.add(ant);
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6),
       new THREE.MeshStandardMaterial({ color: 0x881111, emissive: 0xff2a1a, emissiveIntensity: 0.9 }));
-    beacon.position.set(64, 87.5, -146);
+    beacon.position.set(x, 84.5, z);
     scene.add(beacon);
   }
   // the clock tower (Custom House): slim shaft, clock band, pyramid cap
   {
-    towerBox(28, 38, 28, stoneMat, 196, -1, 142);
-    towerBox(16, 30, 16, stoneMat, 196, 37, 142);
+    const x = 232, z = -150;
+    towerBox(26, 35, 25, stoneMat, x, -1, z);
+    towerBox(14, 28, 14, stoneMat, x, 34, z);
     const clockMat = new THREE.MeshStandardMaterial({ map: clockTex(), roughness: 0.8 });
-    towerBox(17.5, 6, 17.5, clockMat, 196, 67, 142);
-    const pyr = new THREE.Mesh(new THREE.ConeGeometry(12.4, 10, 4),
-      new THREE.MeshStandardMaterial({ color: 0x3a4149, roughness: 0.6, metalness: 0.3 }));
-    pyr.position.set(196, 73 + 5, 142);
+    towerBox(15.5, 6, 15.5, clockMat, x, 62, z);
+    const pyr = new THREE.Mesh(new THREE.ConeGeometry(11, 12, 4),
+      new THREE.MeshStandardMaterial({ color: 0x537267, roughness: 0.6, metalness: 0.3 }));
+    pyr.position.set(x, 68 + 6, z);
     pyr.rotation.y = Math.PI / 4;
     scene.add(pyr);
     const fin = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6),
       new THREE.MeshStandardMaterial({ color: 0xd8a921, roughness: 0.3, metalness: 0.85 }));
-    fin.position.set(196, 84.2, 142);
+    fin.position.set(x, 81, z);
     scene.add(fin);
   }
 }

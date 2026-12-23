@@ -5,9 +5,9 @@ const local = typeof location !== 'undefined' &&
 
 export const sweepTargets = new Map();
 
-export function registerSweepTarget(realm, name, kind, a, b, meshes) {
+export function registerSweepTarget(realm, name, kind, a, b, meshes, path = [a, b]) {
   if (!local) return;
   const targets = sweepTargets.get(realm) || [];
-  targets.push({name, kind, a, b, meshes});
+  targets.push({name, kind, path, meshes});
   sweepTargets.set(realm, targets);
 }

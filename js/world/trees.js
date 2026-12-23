@@ -2,10 +2,11 @@
 // and one great tree near the Frog Pond that hides the Hollow's front door.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { S, MAP } from '../state.js';
-import { groundHeight, distToPaths, inWater, isGrass } from './world.js';
+import { groundHeight, visibleGroundHeight, distToPaths, inWater, isGrass } from './world.js';
 import { barkTex, leafTex, grassBladeTex } from './textures.js';
-import { loadModel, fitHeight, shadowify } from '../systems/models.js';
+import { stageParkModel, scheduleParkWork, trackParkWork, fitModel, shadowify } from '../systems/models.js';
 import { buildCanopy } from '../systems/canopy.js';
 import { GARDEN_ISLAND,isGardenIsland } from './garden-lagoon-layout.js';
 
@@ -24,6 +25,7 @@ const leafMats = [0x517d33, 0x5f8a38, 0x6f9a42, 0x7fa34a].map(c =>
 // flat ball of the same green
 const leafDarkMats = [0x38591f, 0x406325].map(c =>
   new THREE.MeshStandardMaterial({ map: leaf, color: c, roughness: 1 }));
+for (const material of [...leafMats, ...leafDarkMats]) clearNearLeaves(material);
 
 // Canopy geometry variants (v0.6.9): a plain sphere reads as a lollipop
 // at human height. These four share the sphere's topology but displace
@@ -58,6 +60,86 @@ function canopyBlob(mat) {
   const m = new THREE.Mesh(canopyGeos[(vrnd() * canopyGeos.length) | 0], mat);
   m.rotation.set((vrnd() - 0.5) * 0.4, vrnd() * Math.PI * 2, (vrnd() - 0.5) * 0.4);
   return m;
+}
+
+function crownBounds(leaves, origin) {
+  const bounds = new THREE.Box3();
+  const point = new THREE.Vector3();
+  const center = origin.getWorldPosition(new THREE.Vector3());
+  for (const leaf of leaves) {
+    leaf.updateWorldMatrix(true, false);
+    const vertices = leaf.geometry.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      point.fromBufferAttribute(vertices, i).applyMatrix4(leaf.matrixWorld);
+      bounds.expandByPoint(point.sub(center));
+    }
+  }
+  return bounds;
+}
+
+export function crownSupport(x, gy, z, { min, max }) {
+  return { x, z, r: Math.min(-min.x, max.x, -min.z, max.z) * .92,
+    y: gy + (min.y + max.y) / 2 };
+}
+
+function fitCrown(rec, leaves, group) {
+  const bounds = crownBounds(leaves, group);
+  const disc = crownSupport(rec.x, rec.gy, rec.z, bounds);
+  if (!(disc.r > 0) || !Number.isFinite(disc.y)) return false;
+  const index = S.platforms.indexOf(rec.crown);
+  if (index < 0) S.platforms.push(disc);
+  else {
+    S.platforms[index] = disc;
+    S.onSurfaceReplaced?.(rec.crown, disc);
+  }
+  rec.crown = disc;
+  rec.canopyY = disc.y + .55;
+  rec.canopyR = disc.r / .92;
+  rec.trunkSolid.maxY = Math.min(rec.trunkTop, disc.y);
+  return true;
+}
+
+const up = new THREE.Vector3(0, 1, 0);
+function trunkDetails(scene, rec, radius, baseAngle, hollow = false) {
+  const limbs = [];
+  function taper(from, to, bottom, top) {
+    const axis = to.clone().sub(from);
+    const geo = new THREE.CylinderGeometry(top, bottom, axis.length(), 6);
+    const matrix = new THREE.Matrix4().compose(from.clone().lerp(to, .5),
+      new THREE.Quaternion().setFromUnitVectors(up, axis.normalize()), new THREE.Vector3(1, 1, 1));
+    limbs.push(geo.applyMatrix4(matrix));
+  }
+  for (let i = 0; i < 4; i++) {
+    const angle = baseAngle + i * Math.PI / 2 + .19 * Math.sin(i * 7);
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const reach = radius * (1.85 + .38 * Math.sin(angle * 5));
+    const y = visibleGroundHeight(rec.x + dx * reach, rec.z + dz * reach) - rec.gy;
+    taper(new THREE.Vector3(dx * reach, y - .025, dz * reach),
+      new THREE.Vector3(dx * radius * .38, radius * 1.22, dz * radius * .38), radius * .13, radius * .53);
+  }
+  const h = rec.crown.y - rec.gy;
+  for (let i = 0; i < 2; i++) {
+    const angle = baseAngle + i * 2.45;
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const reach = rec.crown.r * (.55 + i * .1);
+    const split = new THREE.Vector3(dx * reach * .55, h * (.73 + i * .07), dz * reach * .55);
+    taper(new THREE.Vector3(0, h * (.53 + i * .09), 0), split, radius * .65, radius * .39);
+    taper(split, new THREE.Vector3(dx * reach, h, dz * reach), radius * .43, radius * .09);
+    taper(split, new THREE.Vector3(dx * reach * .74 - dz * reach * .26, h * .92,
+      dz * reach * .74 + dx * reach * .26), radius * .27, radius * .06);
+  }
+  const mesh = new THREE.Mesh(mergeGeometries(limbs), hollow ? trunkMat2 : trunkMat);
+  mesh.position.set(rec.x, rec.gy, rec.z);
+  mesh.castShadow = true;
+  scene.add(mesh);
+  for (const geo of limbs) geo.dispose();
+}
+
+function registerCrown(rec, leaves, group) {
+  rec.trunkSolid = { x: rec.x, z: rec.z, r: rec.trunkRadius, minY: rec.gy - .2, maxY: rec.trunkTop };
+  S.trees.push(rec);
+  S.solids.push(rec.trunkSolid);
+  fitCrown(rec, leaves, group);
 }
 
 export function buildTrees(scene) {
@@ -114,12 +196,12 @@ export function buildTrees(scene) {
       b.translateY(bl / 2);
       tree.add(b);
     }
-    // canopy: 4-6 displaced lobes; the lowest lobe's underside is the
-    // walkable platform. Low/interior lobes wear the dark greens, the
+    // Canopy: 4-6 displaced lobes. Low/interior lobes wear the dark greens, the
     // high shell wears the lit ones - depth without extra meshes.
     const canopyR = 2.6 + rnd() * 1.3;
     const canopyY = gy + h + 0.6;
     const blobs = 4 + (rnd() * 3 | 0);
+    const leaves = [];
     for (let i = 0; i < blobs; i++) {
       const yOff = (rnd() - 0.5) * 1.2;
       const mat = yOff < -0.15
@@ -131,6 +213,7 @@ export function buildTrees(scene) {
       leafMesh.position.set((rnd() - 0.5) * 2.6, h + 0.6 + yOff, (rnd() - 0.5) * 2.6);
       leafMesh.castShadow = true;
       tree.add(leafMesh);
+      leaves.push(leafMesh);
     }
     // one high crown lobe for a fuller silhouette
     const crown = canopyBlob(leafMats[(rnd() * leafMats.length) | 0]);
@@ -139,25 +222,20 @@ export function buildTrees(scene) {
     crown.position.set(0, h + 1.7, 0);
     crown.castShadow = true;
     tree.add(crown);
+    leaves.push(crown);
     tree.position.set(x, gy, z);
     scene.add(tree);
-    const rec = { x, z, r: 0.55, gy, trunkTop: gy + h, canopyY, canopyR };
-    S.trees.push(rec);
-    S.platforms.push({ x, z, r: canopyR * 0.92, y: canopyY - 0.55 });
-    S.solids.push({ x, z, r: 0.62, minY: gy - 0.2, maxY: gy + h });
-    elmVisuals.push({ group: tree, rec });
+    const rec = { x, z, r: 0.55, trunkRadius: 0.62, gy, trunkTop: gy + h, canopyY, canopyR };
+    elmVisuals.push({ group: tree, rec, targetH: elmTargetH(rec) });
+    registerCrown(rec, leaves, tree);
   }
 
   buildUnderstory(scene);
   buildHollowTree(scene);
-  swapHeroTrees(scene);
   buildMallWaypoint(scene);
-  // canopy highways go last: every tree/platform/solid must be registered
-  // first (systems/canopy.js reads the finished registries, incl. the snag
-  // it adds itself for the Charles Street crossing)
-  buildCanopy(scene);
-  // Planted AFTER the network: no fabricated branch bridge over water.
+  const routeTrees = S.trees.slice();
   buildGardenIslandTree(scene);
+  return trackParkWork(swapHeroTrees(scene, routeTrees));
 }
 
 // A rocky, vegetated landmass that a swimming squirrel can explore. Its
@@ -180,8 +258,9 @@ function buildGardenIslandTree(scene){
   c.position.set(x+dx,canopyY,z+dz);c.castShadow=true;
   scene.add(c);
  }
- S.trees.push({x,z,r:.44,gy,trunkTop:gy+h,canopyY,canopyR});
- S.solids.push({x,z,r:.48,minY:gy-.12,maxY:gy+h});
+ const trunkRadius=.48;
+ S.trees.push({x,z,r:.44,trunkRadius,gy,trunkTop:gy+h,canopyY,canopyR});
+ S.solids.push({x,z,r:trunkRadius,minY:gy-.12,maxY:gy+h});
  S.platforms.push({x,z,r:canopyR*.92,y:canopyY-.55});
  const rockMat=new THREE.MeshStandardMaterial({color:0x87847b,roughness:.98});
  for(const [rx,rz,sx,sz] of [
@@ -227,7 +306,7 @@ function buildMallWaypoint(scene) {
     tree.add(b);
   }
   const blobs = [[0, 0, 1], [1.9, 0.7, 0.72], [-1.8, 0.5, 0.78], [0.6, -1.7, 0.7], [-0.9, 1.6, 0.66]];
-  blobs.forEach(([bx, bz, bs], i) => {
+  const leaves = blobs.map(([bx, bz, bs], i) => {
     const leafMesh = new THREE.Mesh(canopyGeos[i % canopyGeos.length], leafMats[i % leafMats.length]);
     leafMesh.rotation.y = i * 1.13;
     const r = canopyR * bs;
@@ -235,6 +314,7 @@ function buildMallWaypoint(scene) {
     leafMesh.position.set(bx, h + 0.6 + (i % 2) * 0.5, bz);
     leafMesh.castShadow = true;
     tree.add(leafMesh);
+    return leafMesh;
   });
   const crown = new THREE.Mesh(canopyGeos[2], leafMats[2]);
   const cr = canopyR * 0.66;
@@ -244,10 +324,9 @@ function buildMallWaypoint(scene) {
   tree.add(crown);
   tree.position.set(x, gy, z);
   scene.add(tree);
-  const rec = { x, z, r: 0.55, gy, trunkTop: gy + h, canopyY, canopyR };
-  S.trees.push(rec);
-  S.platforms.push({ x, z, r: canopyR * 0.92, y: canopyY - 0.55 });
-  S.solids.push({ x, z, r: 0.62, minY: gy - 0.2, maxY: gy + h });
+  const rec = { x, z, r: 0.55, trunkRadius: 0.62, gy, trunkTop: gy + h, canopyY, canopyR };
+  registerCrown(rec, [...leaves, crown], tree);
+  trunkDetails(scene, rec, rec.r, heroYaw(x, z));
 }
 
 // Bushes + grass tufts: the squirrel-height detail layer. At 25cm eye height
@@ -346,32 +425,25 @@ function buildHollowTree(scene) {
   tree.position.set(x, gy, z);
   scene.add(tree);
 
-  const t = { x, z, r: 1.15, gy, trunkTop: gy + h, canopyY: gy + h + 0.8, canopyR: 4.6, hollow: true };
-  S.trees.push(t);
-  S.platforms.push({ x, z, r: 4.2, y: t.canopyY - 0.55 });
-  S.solids.push({ x, z, r: 1.3, minY: gy - 0.2, maxY: t.trunkTop });
+  const t = { x, z, r: 1.15, trunkRadius: 1.3, gy, trunkTop: gy + h, canopyY: gy + h + 0.8, canopyR: 4.6, hollow: true };
+  const targetH = elmTargetH(t);
+  registerCrown(t, leaves, tree);
   S.hollowTreePos = new THREE.Vector3(x, gy, z);
   S.hollowEntrance = new THREE.Vector3(x, gy + 0.3, z + 1.6);
-  hollowVisual = { trunk, leaves, hole, rim, rec: t };
+  hollowVisual = { trunk, leaves, hole, rim, rec: t, targetH };
 }
 
 // ---------------------------------------------------------------------------
 // HERO TREES - Quaternius "Trees" set (CC0 1.0), split from the 5-tree blob
 // in the asset library into Tree1..Tree5.gltf (see assets-library ledger).
 //
-// VISUAL SWAP ONLY, same pattern as dogs/humans/lamp posts: the procedural
-// elms above are built first and register everything gameplay reads -
-// S.trees (climb), S.platforms (canopy discs), S.solids (trunk push-out).
-// Those registries stay authoritative and are NEVER touched here. When a
-// split GLB loads, its clone is fitted over the matching procedural tree
-// (same x/z, height matched to that tree's registered canopy) and only then
-// is the procedural mesh hidden. If a GLB fails to load, loadModel resolves
-// null and the procedural tree simply stays - the park still works.
+// The procedural elms stand until the corresponding hero and its crown
+// support are ready. A failed load keeps both procedural geometry and support.
 // ---------------------------------------------------------------------------
 
 // Measured from the split GLBs (world units of each file): full height,
 // bbox centre, trunk axis near the base, trunk radius near the base.
-// fitHeight centres the canopy bbox; the axis offsets below shift the clone
+// fitModel centres the canopy bbox; the axis offsets below shift the clone
 // back so the TRUNK (what the squirrel climbs) sits on the registered x/z.
 const HERO_TREES = {
   'Tree1.gltf': { h: 6.867, cx: -0.105, cz: -0.126, ax: -0.01, az: 0.03, trunkR: 0.17 },
@@ -389,22 +461,36 @@ function heroYaw(x, z) {
   return (s - Math.floor(s)) * Math.PI * 2;
 }
 
+// A squirrel in a crown has its eyes among the leaf cards, and one card at arm's
+// length fills the screen with flat green. Dissolve foliage right at the lens.
+function clearNearLeaves(material) {
+  if (material.userData.clearNear) return;
+  material.userData.clearNear = true;
+  material.customProgramCacheKey = () => 'near-leaves';
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      float leafGrain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+      if (length(vViewPosition) < mix(.8, 2.1, leafGrain)) discard;
+      #include <map_fragment>`);
+  };
+}
+
 // Build one fitted hero visual: height matched to the tree's registered
 // canopy, trunk axis re-centred on the wrapper origin.
-function heroInstance(file, targetH) {
+function stageHeroTree(file, targetH, mount, background) {
   const meta = HERO_TREES[file];
-  return loadModel('assets/models/' + file).then((tpl) => {
-    if (!tpl) return null;
+  return stageParkModel('assets/models/' + file, (tpl) => {
     const m = tpl.scene.clone(true);
-    fitHeight(m, targetH);
+    fitModel(m, tpl, targetH);
     const s = targetH / meta.h;
     m.position.x -= (meta.ax - meta.cx) * s;
     m.position.z -= (meta.az - meta.cz) * s;
     shadowify(m);
+    m.traverse(o => { if (o.isMesh && o.material.name.endsWith('_Leaves')) clearNearLeaves(o.material); });
     const g = new THREE.Group();
     g.add(m);
-    return { group: g, scale: s, meta };
-  }).catch(() => null);
+    return g;
+  }, (group) => mount(group, meta.trunkR * targetH / meta.h), background);
 }
 
 // Visual height for an elm: registered canopy top plus a crown allowance,
@@ -413,27 +499,28 @@ function elmTargetH(rec) {
   return (rec.canopyY - rec.gy) + rec.canopyR * 0.55;
 }
 
-function swapHeroTrees(scene) {
+async function swapHeroTrees(scene, routeTrees) {
+  const swaps = [];
   // The Hollow tree by the Frog Pond gets the biggest tree (Tree1, 8,520 tris).
   // Its knot-hole + rim are the Hollow's front door, so they stay visible and
   // are re-seated on the GLB trunk's surface; only trunk + leaf blobs hide.
   if (hollowVisual) {
     const hv = hollowVisual;
-    const targetH = elmTargetH(hv.rec);
-    heroInstance('Tree1.gltf', targetH).then((hero) => {
-      if (!hero) return;
-      hero.group.position.set(hv.rec.x, hv.rec.gy, hv.rec.z);
-      scene.add(hero.group);
+    swaps.push(stageHeroTree('Tree1.gltf', hv.targetH, (group, trunkR) => {
+      if (!placeHeroCrown(hv.rec, group, 0)) throw Error('Hollow crown has no leaf bounds');
+      scene.add(group);
       hv.trunk.visible = false;
       for (const leaf of hv.leaves) leaf.visible = false;
       // re-seat the knot-hole on the (slimmer) GLB trunk, shrunk to fit it
-      const trunkR = hero.meta.trunkR * hero.scale;
       const f = Math.min(1, Math.max(0.45, trunkR / 1.15));
       hv.hole.scale.set(f, 1.35 * f, 1);
       hv.rim.scale.set(f, 1.35 * f, 1);
       hv.hole.position.set(0, 0.42, trunkR + 0.03);
       hv.rim.position.copy(hv.hole.position);
-    });
+      trunkDetails(scene, hv.rec, trunkR, .4, true);
+    }).then((mounted) => {
+      if (!mounted) trunkDetails(scene, hv.rec, hv.rec.r, .4, true);
+    }));
   }
 
   // Hero coverage (v0.6.9, widened v0.6.13): a hero clone is 2
@@ -501,17 +588,19 @@ function swapHeroTrees(scene) {
     .sort((a, b) => Math.hypot(a.rec.x - 24, a.rec.z - 30) - Math.hypot(b.rec.x - 24, b.rec.z - 30));
   const spawn = take(spawnAll, 6);
 
-  const place = ({ group, rec }, file) => {
+  const place = ({ group, rec, targetH }, file) => {
     let use = file;
     // Tree5 is a small squat tree; never blow it up to full elm height.
-    if (use === 'Tree5.gltf' && elmTargetH(rec) > 9.5) use = 'Tree3.gltf';
-    heroInstance(use, elmTargetH(rec)).then((hero) => {
-      if (!hero) return;
-      hero.group.position.set(rec.x, rec.gy, rec.z);
-      hero.group.rotation.y = heroYaw(rec.x, rec.z);
-      scene.add(hero.group);
+    if (use === 'Tree5.gltf' && targetH > 9.5) use = 'Tree3.gltf';
+    const yaw = heroYaw(rec.x, rec.z);
+    swaps.push(stageHeroTree(use, targetH, (hero, trunkR) => {
+      if (!placeHeroCrown(rec, hero, yaw)) throw Error('hero crown has no leaf bounds');
+      scene.add(hero);
       group.visible = false;
-    });
+      trunkDetails(scene, rec, trunkR, yaw);
+    }, true).then((mounted) => {
+      if (!mounted) trunkDetails(scene, rec, rec.r, yaw);
+    }));
   };
   const groveModels = ['Tree2.gltf', 'Tree4.gltf', 'Tree3.gltf'];
   mall.forEach((e, i) => place(e, mallModels[i % mallModels.length]));
@@ -541,4 +630,16 @@ function swapHeroTrees(scene) {
     used.add(e.rec);
     place(e, restModels[ri++ % restModels.length]);
   }
+  // Limbs join the crowns the player actually sees, so they wait for every
+  // fitted crown, then take their own turn in the paced queue.
+  await Promise.all(swaps);
+  await scheduleParkWork(() => buildCanopy(scene, routeTrees));
+}
+
+function placeHeroCrown(rec, group, yaw) {
+  group.position.set(rec.x, rec.gy, rec.z);
+  group.rotation.y = yaw;
+  const leaves = [];
+  group.traverse(o => { if (o.isMesh && o.material.name.endsWith('_Leaves')) leaves.push(o); });
+  return fitCrown(rec, leaves, group);
 }

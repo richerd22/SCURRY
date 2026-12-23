@@ -1,6 +1,7 @@
 // Esplanade: Charles River embankment, lawn, elm route and a hand-built Hatch Shell.
 
 import * as THREE from 'three';
+import { burrowMound } from '../world/burrow-mound.js';
 import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
 import { buildHatch } from './civic-craft.js';
@@ -379,9 +380,10 @@ export function buildEsplanade(scene) {
     g.add(t);
     const wx = ESP.x + lx, wz = ESP.z + lz;
     const canopyY = gy + h + 0.6;
-    S.trees.push({ x: wx, z: wz, r: 0.5, gy, trunkTop: gy + h, canopyY, canopyR });
+    const trunkRadius = 0.62;
+    S.trees.push({ x: wx, z: wz, r: 0.5, trunkRadius, gy, trunkTop: gy + h, canopyY, canopyR });
     S.platforms.push({ x: wx, z: wz, r: canopyR * 0.92, y: canopyY - 0.55 });
-    S.solids.push({ x: wx, z: wz, r: 0.62, minY: gy - 0.2, maxY: gy + h });
+    S.solids.push({ x: wx, z: wz, r: trunkRadius, minY: gy - 0.2, maxY: gy + h });
     TREE_SPOTS.push({ lx, lz, gy, canopyY });
   }
   for (const x of [-120, -84, -48, 48, 84, 120]) elm(x, -28, 5.6 + trnd() * 1.2, 4.4);
@@ -397,14 +399,9 @@ export function buildEsplanade(scene) {
   bedRing.castShadow = true; bedRing.receiveShadow = true; g.add(bedRing);
   const mulch = new THREE.Mesh(new THREE.CircleGeometry(2.45, 14), dirtMat);
   mulch.rotation.x = -Math.PI / 2; mulch.position.set(HOLE_L.x, LAND_Y + 0.2, HOLE_L.z); g.add(mulch);
-  const mound = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.26, 8, 18),
-    new THREE.MeshStandardMaterial({ color: 0x5a4026, roughness: 1 }));
-  mound.rotation.x = Math.PI / 2; mound.position.set(HOLE_L.x, LAND_Y + 0.26, HOLE_L.z);
-  mound.scale.set(1, 1, 0.55); g.add(mound);
-  const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.56, 16),
-    new THREE.MeshBasicMaterial({ color: 0x070403 }));
-  mouth.rotation.x = -Math.PI / 2; mouth.position.set(HOLE_L.x, LAND_Y + 0.32, HOLE_L.z);
-  g.add(mouth);
+  const mound = burrowMound();
+  mound.position.set(HOLE_L.x, LAND_Y + .2, HOLE_L.z);
+  g.add(mound);
   const signPost = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.05, 0.09),
     new THREE.MeshStandardMaterial({ color: 0x4a3420, roughness: 1 }));
   signPost.position.set(HOLE_L.x + 3.4, LAND_Y + 0.5, HOLE_L.z + 2.2);

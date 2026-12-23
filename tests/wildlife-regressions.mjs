@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 const src=readFileSync(new URL('../js/systems/wildlife-rules.js',import.meta.url),'utf8');
-const {WILDLIFE_SPAWNS,wildlifeResponse,nearestThreatDistance,nearestRatSnack}=await import(
+const {WILDLIFE_SPAWNS,wildlifeResponse,nearestThreatDistance,nearestRatSnack,
+  wildlifeEncounter,wildlifeEscapeHeading}=await import(
   'data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
 test('authored urban wildlife is bounded, diverse, and includes the burrow network',()=>{
   assert.equal(WILDLIFE_SPAWNS.length,21);
@@ -44,4 +45,19 @@ test('surface rat chooses only nearby visible loose food',()=>{
  assert.equal(nearestRatSnack(0,0,[hidden,picnic,near]),near);
  assert.equal(nearestRatSnack(0,0,[{x:7,z:0,mesh:{visible:true}}]),null);
  assert.equal(nearestRatSnack(NaN,0,[near]),null);
+});
+
+test('surface animals escape the closest qualifying threat rather than the player by default',()=>{
+  const rabbit={kind:'rabbit',x:0,z:0},player={x:-3,z:0},dog={x:2,z:0};
+  assert.equal(wildlifeEncounter(rabbit,player,6,[{pos:dog}]).threat,dog);
+  assert.equal(Math.cos(wildlifeEscapeHeading(0,0,dog,0)),-1);
+  assert.equal(wildlifeEncounter(rabbit,player,6,[{pos:dog,mesh:{visible:false}}]).threat,player);
+  assert.equal(Math.cos(wildlifeEscapeHeading(0,0,player,Math.PI)),1);
+  assert.equal(wildlifeEscapeHeading(0,0,rabbit,1.5),1.5);
+  assert.equal(wildlifeEncounter({...rabbit,calm:1},{x:-1,z:0},0,[dog]).threat,dog);
+});
+test('food curiosity applies without a threat and never overrides one',()=>{
+  const squirrel={kind:'squirrel',x:0,z:0},player={x:3,z:0};
+  assert.deepEqual(wildlifeEncounter(squirrel,player,0,[],true),{response:'curious',threat:null});
+  assert.equal(wildlifeEncounter(squirrel,player,0,[{x:0,z:4}],true).response,'flee');
 });
