@@ -11,6 +11,7 @@
 // the union of all of them, and updateBurrows() clamps the player into it.
 
 import * as THREE from 'three';
+import { burrowMound } from '../world/burrow-mound.js';
 import { S } from '../state.js';
 import { groundHeight, visibleGroundHeight } from '../world/world.js';
 import { sfx } from './audio.js';
@@ -433,29 +434,23 @@ let discovered = false;
 function makeEntranceVisual(x, z, drain) {
   const grp = new THREE.Group();
   const gy = groundHeight(x, z);
-  if (drain) {
-    // pond / lagoon drain: a grey stone ring, reads as infrastructure
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.13, 8, 20),
-      new THREE.MeshStandardMaterial({ color: 0x8f8a7e, roughness: 0.95 }));
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.08; grp.add(ring);
-    const barMat = new THREE.MeshStandardMaterial({ color: 0x3c3f45, roughness: 0.5, metalness: 0.7 });
-    for (const off of [-0.3, 0, 0.3]) {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.04, 0.09), barMat);
-      bar.position.set(0, 0.07, off); grp.add(bar);
-    }
-  } else {
-    // dirt mound ring, like something dug this recently and often
-    const mound = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.26, 8, 18),
-      new THREE.MeshStandardMaterial({ color: 0x5a4026, roughness: 1 }));
-    mound.rotation.x = Math.PI / 2; mound.position.y = 0.02; mound.scale.set(1, 1, 0.55); grp.add(mound);
-    const dirt = new THREE.Mesh(new THREE.SphereGeometry(0.5, 8, 6),
-      new THREE.MeshStandardMaterial({ color: 0x4d3620, roughness: 1 }));
-    dirt.scale.set(1.4, 0.35, 1.4); dirt.position.set(0.8, 0.02, 0.5); grp.add(dirt);
+  grp.position.set(x, gy, z);
+  if (!drain) {
+    grp.add(burrowMound((dx, dz) => visibleGroundHeight(x + dx, z + dz) - gy));
+    return grp;
+  }
+  // pond / lagoon drain: a grey stone ring, reads as infrastructure
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.13, 8, 20),
+    new THREE.MeshStandardMaterial({ color: 0x8f8a7e, roughness: 0.95 }));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.08; grp.add(ring);
+  const barMat = new THREE.MeshStandardMaterial({ color: 0x3c3f45, roughness: 0.5, metalness: 0.7 });
+  for (const off of [-0.3, 0, 0.3]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.04, 0.09), barMat);
+    bar.position.set(0, 0.07, off); grp.add(bar);
   }
   const hole = new THREE.Mesh(new THREE.CircleGeometry(0.56, 16),
     new THREE.MeshBasicMaterial({ color: 0x070403 }));
   hole.rotation.x = -Math.PI / 2; hole.position.y = 0.06; grp.add(hole);
-  grp.position.set(x, gy, z);
   return grp;
 }
 

@@ -62,17 +62,16 @@ function buildBenches(scene) {
     const gy = visibleGroundHeight(x, z);
     const g = new THREE.Group();
     g.name = 'park-bench';
-    const parts = [];
-    const seat = new THREE.Mesh(seatGeo, slat); seat.position.set(0, 0.5, 0.017); seat.castShadow = true; g.add(seat); parts.push(seat);
-    const back = new THREE.Mesh(backGeo, slat); back.position.set(0, 0.8625, -0.41); g.add(back); parts.push(back);
+    const seat = new THREE.Mesh(seatGeo, slat); seat.position.set(0, 0.5, 0.017); seat.castShadow = true; g.add(seat);
+    const back = new THREE.Mesh(backGeo, slat); back.position.set(0, 0.8625, -0.41); g.add(back);
     g.position.set(x, gy, z);
     g.rotation.y = rotY;
     scene.add(g);
     for (const sx of [-0.9, 0.9]) {
-      const leg = new THREE.Mesh(legGeo, iron); leg.position.set(sx, 0.25, 0); g.add(leg); parts.push(leg);
+      const leg = new THREE.Mesh(legGeo, iron); leg.position.set(sx, 0.25, 0); g.add(leg);
       groundBenchFeet(leg, gy);
     }
-    benchGroups.push({ g, parts });
+    benchGroups.push({ g });
     const center = { x, z, rotY };
     const slot = registerSeat({ ...seatPoint(center, .017), y: gy + .545, rotY, kind: 'bench', width: 2.42, depth: .60,
       venue: venues.has(i) ? 'bench-' + i : null });

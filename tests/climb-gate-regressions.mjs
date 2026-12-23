@@ -68,3 +68,10 @@ test('canopy exit requires actual support close to the tree top',()=>{
     'support above the reachable step cannot be auto-snapped');
   assert.equal(mayTransferToCanopy(NaN,8,8),false);
 });
+
+test('a squirrel already up on a crown walks across it, not into the trunk below',()=>{
+  const leafy={...tree,x:0,z:0,trunkRadius:.62,trunkTop:9.6,crown:{y:8}};
+  const p=player();p.pos={x:0,y:8,z:.84};
+  assert.equal(findTrunkGrip(p,[leafy],0,-1,.22),null);
+  p.pos.y=6;assert.equal(findTrunkGrip(p,[leafy],0,-1,.22),leafy,'climbing up from below still grips');
+});

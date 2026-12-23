@@ -200,6 +200,7 @@ async function checkScene(pose, mobile = false, eye = 0.25, hour = 17.6) {
 
 async function checkCanopyWalk(page, touch) {
   await page.evaluate(async () => {
+    await (await import('/js/systems/models.js')).whenModelsSettled(); // limbs join the fitted trees
     const { surfaceAt } = await import('/js/systems/player.js');
     const { visibleGroundHeight } = await import('/js/world/world.js');
     // Open-air middle of the Common-to-Charles snag limb, toward the street.
@@ -606,6 +607,8 @@ async function checkGameplay() {
     await page.keyboard.up('Space');
     assert.equal(await page.locator('#map-toggle').getAttribute('aria-expanded'),'false',
       'Space jumps without reopening the atlas');
+    // Land first: a jump rightly keeps its momentum through a pause.
+    await page.waitForFunction(() => window.__scurryQA.state().grounded, null, {timeout:15000});
 
     // A held movement key must be discarded on pause/resume even when its
     // physical keyup was never delivered to the game.
@@ -650,11 +653,7 @@ async function checkGameplay() {
       await page.keyboard.press('e');
       await page.waitForFunction(() => window.__scurryQA.state().inBurrow,null,{timeout:10000});
       assert.match(await choose(entry), /run/i);
-      const asset = flag==='inFenway' ? 'fenway-neighborhood.glb' :
-        flag==='inGarden' ? 'garden.glb' : null;
-      const arrivalAsset = asset && page.waitForRequest('**/assets/models/'+asset,{timeout:30000});
-      if (arrivalAsset) await Promise.all([arrivalAsset,page.keyboard.press('e')]);
-      else await page.keyboard.press('e');
+      await page.keyboard.press('e');
       await page.waitForFunction(flag => window.__scurryQA.state()[flag],flag,{timeout:10000});
       const destination=await get();
       assert.ok(destination.grounded,'arrival at '+flag+' must be grounded');

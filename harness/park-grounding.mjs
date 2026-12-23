@@ -13,6 +13,9 @@ export async function checkParkGrounding(page) {
     updateSeating(1, 1);
     updateSeating(1, 1);
     S.debugShot = shot;
+    // Everyone was just told to sit; let the animation finish its blend.
+    const { updateHumans } = await import('/js/systems/humans.js');
+    for (let i = 0; i < 8; i++) updateHumans(.05);
     S.scene.updateMatrixWorld(true);
     const failures = [];
     const near = (label, actual, expected, tolerance) => {

@@ -1,6 +1,7 @@
 // TD Garden: parquet, layered lower bowl and overhead scoreboard, authored in metres.
 
 import * as THREE from 'three';
+import { burrowMound } from '../world/burrow-mound.js';
 import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
 import { buildArena } from './arena-craft.js';
@@ -100,14 +101,9 @@ export function buildGarden(scene) {
 
   // the hole home: a dirt mound ring + black mouth on the parquet,
   // burrow-style. Yes, through the floor. The rats regret nothing.
-  const mound = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.26, 8, 18),
-    new THREE.MeshStandardMaterial({ color: 0x5a4026, roughness: 1 }));
-  mound.rotation.x = Math.PI / 2; mound.position.set(HOLE_L.x, 0.1, HOLE_L.z);
-  mound.scale.set(1, 1, 0.55); g.add(mound);
-  const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.56, 16),
-    new THREE.MeshBasicMaterial({ color: 0x070403 }));
-  mouth.rotation.x = -Math.PI / 2; mouth.position.set(HOLE_L.x, 0.16, HOLE_L.z);
-  g.add(mouth);
+  const mound = burrowMound();
+  mound.position.set(HOLE_L.x, .02, HOLE_L.z);
+  g.add(mound);
   const holeSign = makeSign('CENTRE COURT', 1.7);
   holeSign.position.set(HOLE_L.x + 0.4, 0.85, HOLE_L.z - 1.7);
   holeSign.rotation.y = -Math.PI / 2.4;

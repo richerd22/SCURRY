@@ -1,6 +1,7 @@
 // City Hall Plaza: brick apron, granite steps and the cantilevered Boston City Hall.
 
 import * as THREE from 'three';
+import { burrowMound } from '../world/burrow-mound.js';
 import { registerSweepTarget } from '../world/sweep-targets.js';
 import { S } from '../state.js';
 import { buildHall } from './civic-craft.js';
@@ -351,14 +352,9 @@ export function buildCityHall(scene) {
   g.add(hbed);
   // the hole home: dirt mound ring + black mouth, burrow-style,
   // sitting in the planter bed
-  const mound = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.26, 8, 18),
-    new THREE.MeshStandardMaterial({ color: 0x5a4026, roughness: 1 }));
-  mound.rotation.x = Math.PI / 2; mound.position.set(HOLE_L.x, 0.66, HOLE_L.z);
-  mound.scale.set(1, 1, 0.55); g.add(mound);
-  const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.56, 16),
-    new THREE.MeshBasicMaterial({ color: 0x070403 }));
-  mouth.rotation.x = -Math.PI / 2; mouth.position.set(HOLE_L.x, 0.72, HOLE_L.z);
-  g.add(mouth);
+  const mound = burrowMound();
+  mound.position.set(HOLE_L.x, .58, HOLE_L.z);
+  g.add(mound);
   // the sign stands on a post at the bed's south edge, facing the
   // plaza - readable on approach, the way the other realms sign
   const signPost = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.05, 0.09),

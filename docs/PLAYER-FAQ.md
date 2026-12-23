@@ -72,7 +72,7 @@ Notes survive a reload. The ranger can still raid your stash, but you
 won’t lose a badge you’ve earned.
 
 **Who made this?**
-Third Polar Arch. The dogs, humans and lamp posts are CC0 models by
-Quaternius and Kay Lousberg; everything else is procedural - code-built
+Third Polar Arch. The dogs, visitors and benches are models by
+Quaternius; everything else is procedural - code-built
 landmarks, painted-canvas textures, synthesized sound. No AI-generated
 imagery.

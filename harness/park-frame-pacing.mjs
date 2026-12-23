@@ -19,7 +19,7 @@ async function measure(base) {
   const held = [];
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  await page.route(/\/assets\/models\/(?:Man|Bench|PostLantern|Dog|ShibaInu)\.glb$|\/assets\/models\/Tree[1-5]\.gltf$/, async route => {
+  await page.route(/\/assets\/models\/[^/]+\.(?:glb|gltf)$/, async route => {
     held.push(route.request().url());
     await gate;
     await route.continue();
@@ -27,7 +27,8 @@ async function measure(base) {
   try {
     await page.goto(base + '/?qa=1&lowq=1&nolock=1', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__scurryQA, null, { timeout: 90000 });
-    await page.locator('#title').click();
+    // v0.8 replaced the click-anywhere title with a Play button.
+    await page.locator(await page.locator('#play-game').count() ? '#play-game' : '#title').click();
     await page.evaluate(() => {
       const frames = [], tasks = [];
       const observer = new PerformanceObserver(list => { for (const entry of list.getEntries()) tasks.push(entry); });

@@ -116,11 +116,6 @@ const sunDirV = new THREE.Vector3();
 
 // perf ladder hooks (mobile auto-drop + shot-mode lowq)
 export function setSunShadows(on) { if (sun) sun.castShadow = !!on; }
-export function setShadowSize(px) {
-  if (!sun) return;
-  sun.shadow.mapSize.set(px, px);
-  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-}
 export function updateDaycycle(dt, reducedFx) {
   if (!S.debugShot) S.timeHours = (S.timeHours + dt * 24 / DAY_LENGTH) % 24;
   const {a, b, t, segment, day, sunX, sunY, sunZ, sunDisc, warmHaze, stars} = dayGrade(S.timeHours, grade);
@@ -166,15 +161,18 @@ export function updateDaycycle(dt, reducedFx) {
   const nightFill = THREE.MathUtils.smoothstep(lamp, 0.55, 1);
   hemi.color.lerp(nightSkyFill, nightFill * 0.48);
   hemi.groundColor.lerp(nightGroundFill, nightFill);
-  hemi.intensity += 0.13 * nightFill;
+  hemi.intensity += 0.08 * nightFill;
   postLampLevel.value = lamp * 1.15;
   // water grade: a faint emissive sheen keyed to the horizon colour, warmed
-  // toward lamp-orange as the lamps come up. The PMREM reflection does the
+  // toward cool night water as the lamps come up. The PMREM reflection does the
   // sky; this guarantees the pond/lagoon never reads as a black mirror at
   // dusk/night and picks up a lamp glint after dark.
   if (S.waterMat) {
-    S.waterMat.emissive.copy(hemiMid).lerp(lampWarm, lamp * 0.45);
-    S.waterMat.emissiveIntensity = 0.22 + lamp * 0.2;
+    // Moonlit blue with only a trace of lamp warmth: more turned the whole
+    // lagoon orange at midnight.
+    S.waterMat.emissive.copy(hemiMid).lerp(pondNightSheen, lamp * .75).lerp(lampWarm, lamp * .05);
+    S.waterMat.emissiveIntensity = 0.22 + lamp * 0.06;
+    S.waterMat.envMapIntensity = 2.3 - lamp * .8;
   }
   if (S.frogPondMat) {
     const pond = S.frogPondMat;
@@ -197,7 +195,6 @@ export function updateDaycycle(dt, reducedFx) {
     L.sprite.material.opacity = lamp * 0.73;
     L.bulbMat.emissiveIntensity = lamp * 2.6;
     if (L.light) L.light.intensity = lamp * 19;
-    if (L.cone) L.cone.visible = !reducedFx && lamp > .003;
   }
   if (S.starMat) S.starMat.opacity = stars * 0.88;
   if (S.cityMats) for (const m of S.cityMats) m.emissiveIntensity = 0.05 + lamp * 1.25;

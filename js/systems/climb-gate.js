@@ -11,6 +11,9 @@ export function mayTransferToCanopy(climbFeetY, supportY, canopyY) {
 
 export function mayAttachToTrunk(player, tree, approach) {
   if (!tree || player.climbing || player.climbRegrab > 0) return false;
+  // Already up on this crown: walk across it instead of grabbing the trunk
+  // hidden in the leaves below.
+  if (tree.crown && player.pos.y >= tree.crown.y - 0.15) return false;
   if (player.pos.y + 0.25 <= tree.gy - 0.2 || player.pos.y >= tree.trunkTop - 0.5) return false;
   if (!player.grounded && player.pos.y <= tree.gy + 0.3) return false;
   return approach > (player.grounded ? 0.65 : 0.5);
