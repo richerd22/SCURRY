@@ -10,6 +10,7 @@ import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE, STATE_HOUSE } from './boston-landma
 import { toast } from '../ui/hud.js';
 import { registerSeat } from '../systems/seating.js';
 import { branchSurfaceHeight } from '../systems/collision.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { statueGroup } from './statue.js';
 import { createSwanBoat } from './swan-boat.js';
 import { SWAN_FLEET, swanDriftPose } from './swan-fleet.js';
@@ -1101,94 +1102,62 @@ function buildDucklings(scene) {
   addParkArtInteraction(GARDEN_ART.ducklings,gy);
 }
 
-// --- George Washington statue, Garden south mall ---
-// Rebuilt v0.6.10: the old horse was boxes with its legs buried inside
-// the pedestal. Now a composed equestrian silhouette - barrel/chest/
-// rump spheres, two-segment legs (one foreleg raised, as the General's
-// horse stands), arched neck, tapered muzzle, and a rider with thighs,
-// reins arm and a tricorn. All bronze, all procedural.
+// --- George Washington, the Garden's Arlington Street entrance ---
+// Thomas Ball's rider on a granite pedestal with bowed ends and three steps,
+// facing west down Commonwealth Avenue. The figure lives in statue.js; the
+// whole monument is three draw calls.
+const WASHINGTON_STEPS = [[3.3, 2.6, .24], [2.95, 2.25, .48], [2.6, 1.9, .72]];
+const WASHINGTON_TOP = 4.1;
+function nameplate(word) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#8f8b82'; c.fillRect(0, 0, 512, 256);
+  c.strokeStyle = '#6d6961'; c.lineWidth = 10; c.strokeRect(14, 14, 484, 228);
+  c.font = '600 62px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = '#4b4842'; c.fillText(word, 256, 126, 420);
+  c.fillStyle = '#b9b4a8'; c.fillText(word, 256, 130, 420);
+  const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({ map, roughness: .95 });
+}
+const darkBronze = bronze.clone(); darkBronze.color.set(0x4a3f2c);
 function buildWashington(scene) {
   const g = new THREE.Group();
-  // Arlington Street entrance opposite Commonwealth Avenue Mall.
   const {x,z}=GARDEN_ART.washington,gy=groundHeight(x,z);
-  box(4.4, 2.2, 3.2, granite, 0, 1.1, 0, g);
-  box(3.6, 0.7, 2.6, stone, 0, 2.55, 0, g);
-  const TOP = 2.9; // pedestal cap surface; hooves stand here
-  const horse = new THREE.Group();
-  const sph = (r, sx, sy, sz, px, py, pz, parent) => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), bronze);
-    m.scale.set(sx, sy, sz); m.position.set(px, py, pz);
-    m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+  // one course of stone: straight sides (half length l, half width w), ends bowed by e
+  const course = (l, w, e, y, h) => {
+    const s = new THREE.Shape(); s.moveTo(-l, -w); s.lineTo(l, -w);
+    if (e) s.absellipse(l, 0, e, w, -Math.PI / 2, Math.PI / 2); else s.lineTo(l, w);
+    s.lineTo(-l, w);
+    if (e) s.absellipse(-l, 0, e, w, Math.PI / 2, Math.PI * 1.5);
+    const geo = new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 10 });
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * .35, uv.getY(i) * .35);
+    return geo.rotateX(-Math.PI / 2).translate(0, y, 0);
   };
-  // barrel + chest + rump: three overlapping spheres read as one body
-  sph(1, 0.58, 0.60, 1.28, 0, TOP + 1.80, 0, horse);
-  sph(0.54, 1, 1, 1, 0, TOP + 1.88, 0.92, horse);   // chest
-  sph(0.57, 1, 1, 1, 0, TOP + 1.92, -0.92, horse);  // rump
-  // neck: tapered, leaning up-forward off the chest, plus a mane strip
-  const neck = cyl(0.21, 0.33, 1.25, bronze, 0, TOP + 2.62, 1.42, horse, 9);
-  neck.rotation.x = 0.55;
-  const mane = box(0.09, 1.05, 0.30, bronze, 0, TOP + 2.72, 1.16, horse, false);
-  mane.rotation.x = 0.55;
-  // head: skull + tapered muzzle angled down, two ear cones
-  sph(0.30, 0.92, 1.0, 1.35, 0, TOP + 3.22, 1.86, horse);
-  const muzzle = cyl(0.10, 0.155, 0.52, bronze, 0, TOP + 3.02, 2.18, horse, 8);
-  muzzle.rotation.x = 1.05;
-  for (const ex of [-0.11, 0.11]) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 6), bronze);
-    ear.position.set(ex, TOP + 3.52, 1.70); ear.rotation.x = -0.25; ear.castShadow = true;
-    horse.add(ear);
-  }
-  // legs: two segments each. Front-left is raised (bent, hoof off the
-  // stone) - the pose the real statue holds.
-  function leg(lx, lz, raised) {
-    if (raised) {
-      const up = cyl(0.105, 0.135, 0.85, bronze, lx, TOP + 1.42, lz + 0.22, horse, 7);
-      up.rotation.x = -0.85;
-      const lo = cyl(0.075, 0.095, 0.72, bronze, lx, TOP + 1.02, lz + 0.52, horse, 7);
-      lo.rotation.x = 0.75;
-      box(0.15, 0.08, 0.24, bronze, lx, TOP + 0.70, lz + 0.42, horse, false);
-    } else {
-      cyl(0.11, 0.14, 0.88, bronze, lx, TOP + 1.28, lz, horse, 7);
-      cyl(0.075, 0.10, 0.82, bronze, lx, TOP + 0.44, lz + 0.03, horse, 7);
-      box(0.16, 0.09, 0.24, bronze, lx, TOP + 0.045, lz + 0.04, horse, false);
-    }
-  }
-  leg(-0.30, 0.82, true);    // front-left raised
-  leg(0.30, 0.82, false);    // front-right
-  leg(-0.30, -0.85, false);  // hind-left
-  leg(0.30, -0.85, false);   // hind-right
-  // tail: two tapering segments flowing off the rump
-  const tail1 = cyl(0.07, 0.13, 0.75, bronze, 0, TOP + 1.95, -1.52, horse, 7);
-  tail1.rotation.x = -0.45;
-  const tail2 = cyl(0.045, 0.07, 0.65, bronze, 0, TOP + 1.45, -1.72, horse, 7);
-  tail2.rotation.x = -0.18;
-  // saddle + draped blanket
-  box(1.12, 0.34, 1.18, bronze, 0, TOP + 2.18, -0.05, horse, false);
-  box(0.92, 0.13, 0.98, bronze, 0, TOP + 2.38, -0.05, horse, false);
-  // the General: thighs down the horse's sides, torso, reins arm, tricorn
-  for (const s of [-1, 1]) {
-    const thigh = cyl(0.095, 0.115, 0.78, bronze, s * 0.44, TOP + 2.02, 0.12, horse, 7);
-    thigh.rotation.z = s * -0.30; thigh.rotation.x = 0.35;
-  }
-  const torso = cyl(0.20, 0.27, 0.98, bronze, 0, TOP + 2.95, -0.10, horse, 9);
-  torso.rotation.x = 0.07;
-  const coat = cyl(0.36, 0.30, 0.42, bronze, 0, TOP + 2.48, -0.30, horse, 9);
-  coat.rotation.x = -0.25;
-  const armR = cyl(0.07, 0.085, 0.72, bronze, 0.34, TOP + 2.90, 0.28, horse, 6);
-  armR.rotation.x = 0.85; armR.rotation.z = -0.35;
-  const armL = cyl(0.07, 0.085, 0.70, bronze, -0.34, TOP + 2.82, -0.18, horse, 6);
-  armL.rotation.z = 0.38;
-  sph(0.20, 1, 1.08, 1, 0, TOP + 3.62, -0.06, horse); // head
-  cyl(0.31, 0.31, 0.05, bronze, 0, TOP + 3.76, -0.06, horse, 12); // tricorn brim
-  sph(0.19, 1, 0.62, 1, 0, TOP + 3.80, -0.06, horse);             // tricorn crown
-  g.add(horse);
+  const pilaster = (px, side) => new THREE.BoxGeometry(.24, 1.72, .1).translate(px, 2.22, side * 1.02);
+  const stoneWork = mergeGeometries([
+    ...WASHINGTON_STEPS.map(([l, w, top]) => course(l, w, 0, top - .24, .24)),
+    course(1.3, 1.24, .62, .72, .52), course(1.26, 1.12, .54, 1.24, .12), course(1.2, 1, .46, 1.36, 1.72),
+    course(1.24, 1.07, .5, 3.08, .1), course(1.32, 1.24, .62, 3.18, .14), course(1.36, 1.32, .68, 3.32, .08),
+    course(1.24, 1.04, .5, 3.4, WASHINGTON_TOP - 3.5),
+    ...[-1.08, 1.08].flatMap(px => [-1, 1].map(s => pilaster(px, s))),
+  ].map(geo => geo.index ? geo.toNonIndexed() : geo));
+  const base = new THREE.Mesh(stoneWork, granite);
+  base.castShadow = base.receiveShadow = true;
+  const plate = new THREE.PlaneGeometry(1.7, 1.2);
+  const plates = new THREE.Mesh(mergeGeometries([plate.clone().translate(0, 2.22, 1.012), plate.rotateY(Math.PI).translate(0, 2.22, -1.012)]), nameplate('WASHINGTON'));
+  plates.receiveShadow = true;
+  const rider = statueGroup([{ name: 'washington', x: 0, y: WASHINGTON_TOP, z: 0, yaw: -Math.PI / 2, scale: 1.55 }], darkBronze);
+  const plinth = new THREE.Mesh(course(1.2, 1, .46, WASHINGTON_TOP - .1, .1), darkBronze);
+  plinth.castShadow = plinth.receiveShadow = true;
+  g.add(base, plates, plinth, rider);
   g.position.set(x, gy, z);
   scene.add(g);
-  solidBox(x, z, 2.4, 1.8, gy + 2.9, gy - 0.2);
-  // Two stepped pedestal caps instead of an infinite blocker through the sky.
-  S.platformBoxes.push({ minX: x - 2.2, maxX: x + 2.2, minZ: z - 1.6, maxZ: z + 1.6, y: gy + 2.2 });
-  S.platformBoxes.push({ minX: x - 1.8, maxX: x + 1.8, minZ: z - 1.3, maxZ: z + 1.3, y: gy + 2.9 });
-  S.solids.push({ x, z, r: 0.95, minY: gy + 2.9, maxY: gy + 7.0 });
+  for (const [l, w, top] of WASHINGTON_STEPS)
+    S.platformBoxes.push({ minX: x - l, maxX: x + l, minZ: z - w, maxZ: z + w, y: gy + top });
+  solidBox(x, z, 1.9, 1.24, gy + WASHINGTON_TOP, gy - .2);
+  S.platformBoxes.push({ minX: x - 1.6, maxX: x + 1.6, minZ: z - 1, maxZ: z + 1, y: gy + WASHINGTON_TOP });
+  S.solids.push({ x, z, r: .8, minY: gy + WASHINGTON_TOP, maxY: gy + 8 });
   addParkArtInteraction(GARDEN_ART.washington,gy);
 }
 
