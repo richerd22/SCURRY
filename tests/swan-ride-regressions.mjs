@@ -40,18 +40,13 @@ test('the entire moving swan hull remains inside rendered water, not only its ce
  }
 });
 
-test('independent moving ambient boats cannot strike passenger route at ANY phase',()=>{
- let min=Infinity;
- const locals=[{cx:-150,cz:15,rx:1,rz:2},{cx:-114,cz:14,rx:1,rz:2}];
- for(let i=0;i<=2000;i++){
-  const p=swanRidePose(i/2000);
-  for(const d of locals)for(let k=0;k<72;k++){
-   const a=k/72*Math.PI*2;
-   const x=d.cx+d.rx*Math.cos(a),z=d.cz+d.rz*Math.sin(a);
-   min=Math.min(min,Math.hypot(p.x-x,p.z-z));
-  }
+test('the boat eases out of its berth and back in without a yaw snap',()=>{
+ let prev=swanRidePose(0);
+ assert.ok(Math.abs(prev.yaw-Math.PI/2)<1e-9&&Math.abs(swanRidePose(1).yaw-Math.PI/2)<1e-9);
+ for(let i=1;i<=3360;i++){ // 60 steps a second
+  const p=swanRidePose(i/3360),turn=Math.atan2(Math.sin(p.yaw-prev.yaw),Math.cos(p.yaw-prev.yaw));
+  assert.ok(Math.abs(turn)<.04,'yaw jumps '+turn+' at '+i/3360);prev=p;
  }
- assert.ok(min>10,'two 5m full-hull envelopes can overlap: '+min);
 });
 
 test('full physical bridge passage has an actual real-mesh and full-hull QA gate',()=>{

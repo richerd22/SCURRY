@@ -51,6 +51,7 @@ import { advanceParkModelWork, whenModelsSettled } from './systems/models.js';
 import { groundHeight, visibleGroundHeight } from './world/world.js';
 import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE, PARK_ST_ENTRY } from './world/boston-landmark-layout.js';
 import { GARDEN_BRIDGE,GARDEN_BRIDGE_PIER,GARDEN_DOCK,gardenBridgeHeight,gardenBridgeUnderClearance,lagoonContains,isGardenIsland,lagoonWaterClearance } from './world/garden-lagoon-layout.js';
+import { SWAN_HULL, swanHullGap, swanHullPoints } from './world/swan-fleet.js';
 import {swanRidePose,SWAN_RIDE_SECONDS} from './systems/swan-ride-rules.js';
 
 // ---------- device class ----------
@@ -444,7 +445,7 @@ if (Q.has('shot')) {
     case 'swanunderpass': {
       // Frozen at its genuinely under-bridge pose; the next daycycle
       // frame reads the same fixed drift and cannot jump it to the dock.
-      const boat=S.boats?.[2],p=swanRidePose(5/22);
+      const boat=S.boats?.find(b=>b.userData.role==='ride'),p=swanRidePose(5/22);
       if(boat){
         Object.assign(boat.userData.drift,{cx:p.x,cz:p.z,rx:0,rz:0,w:0,yaw:p.yaw});
         boat.position.set(p.x,.05,p.z);boat.rotation.y=p.yaw;
@@ -609,7 +610,7 @@ if (qaLocal) {
     // Actual WebGL water triangles must match the SAME wet/dry oracle
     // used by player, wildlife, underwater fog and map, including island.
     surveySwanFleet:()=>{
-      if(S.boats?.length!==3)throw Error('expected 3 real Swan Boats');
+      if(S.boats?.length!==6)throw Error('expected 6 real Swan Boats');
       return S.boats.map(boat=>{
         // Everything fixed is one merged mesh. Read each named part back out
         // of its real index range, in boat-local metres.
@@ -649,6 +650,37 @@ if (qaLocal) {
           swanHeight:above(swan.max.y),freeboard:deck.max.y,
           drawCalls:(()=>{let n=0;boat.traverse(o=>{n+=o.isMesh?1:0;});return n;})()};
       });
+    },
+    // Do the drawn boats fit the box that swan-fleet.js and its proofs use,
+    // and do the live, bobbing boats really keep apart on screen?
+    surveySwanTraffic:()=>{
+      const v=new THREE.Vector3(),m=new THREE.Matrix4();
+      let outsideBox=-Infinity;
+      for(const boat of S.boats){
+        boat.updateMatrixWorld(true);
+        const inv=boat.matrixWorld.clone().invert();
+        boat.traverse(mesh=>{
+          if(!mesh.isMesh)return;
+          const p=mesh.geometry.attributes.position;
+          for(let k=0;k<(mesh.isInstancedMesh?mesh.count:1);k++){
+            const local=inv.clone().multiply(mesh.matrixWorld);
+            if(mesh.isInstancedMesh){mesh.getMatrixAt(k,m);local.multiply(m);}
+            for(let i=0;i<p.count;i++){
+              v.fromBufferAttribute(p,i).applyMatrix4(local);
+              // .03 m covers the sideways reach of a 1.2 cm-per-metre roll
+              outsideBox=Math.max(outsideBox,Math.abs(v.x)+.03-SWAN_HULL.halfWidth,
+                Math.abs(v.z)-SWAN_HULL.halfLength);
+            }
+          }
+        });
+      }
+      const live=S.boats.map(b=>({x:b.position.x,z:b.position.z,yaw:b.rotation.y}));
+      let closest=Infinity,pairs=0;
+      for(let i=0;i<live.length;i++)for(let j=i+1;j<live.length;j++){
+        closest=Math.min(closest,swanHullGap(live[i],live[j]));pairs++;
+      }
+      return {ids:S.boats.map(b=>b.userData.id),outsideBox,pairs,closest,
+        bank:Math.min(...live.map(p=>Math.min(...swanHullPoints(p).map(([x,z])=>lagoonWaterClearance(x,z)))))};
     },
     surveyGardenLagoon:()=>{
       scene.updateMatrixWorld(true);
@@ -695,7 +727,7 @@ if (qaLocal) {
     },
     surveySwanBridgePassage:()=>{
       const bridge=scene.children.find(o=>o.userData.scurryGardenBridgeUnderside);
-      const boat=S.boats?.[2];
+      const boat=S.boats?.find(b=>b.userData.role==='ride');
       if(!bridge||!boat)throw Error('missing physical Swan Boat or bridge underside');
       const bp=bridge.geometry.attributes.position;
       const profile=[];

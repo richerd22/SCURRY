@@ -2,12 +2,12 @@
 // Full two-lobe circuit under the physically arched bridge and around the dry island.
 // Duration is intentionally game-scaled; the real ride is ~15 minutes.
 export const SWAN_RIDE_SECONDS = 56;
-export const SWAN_DOCK = Object.freeze({x:-140,z:44,boardX:-140.5,boardZ:47.9,deckY:.45});
+export const SWAN_DOCK = Object.freeze({x:-140,z:43.9,boardX:-140.5,boardZ:47.9,deckY:.45});
 // Safety authored against the SAME organic lagoon ring used for water
 // rendering, not a schematic ellipse. Maintains >5m centre-to-bank
 // clearance after CatmullRom curvature (2,001 route samples).
 const POINTS = Object.freeze([
-  [-140,44],[-144,38],[-140,29],[-133,20],[-132,11],
+  [-140,43.9],[-144,38],[-140,29],[-133,20],[-132,11],
   [-132,1],[-132,-11],[-129,-17],[-123,-22],[-119,-30],
   [-123,-37],[-130,-41],[-138,-41],[-145,-34],[-146,-25],
   [-144,-18],[-135,-12],[-132,-4],[-132,9],[-130,23],
@@ -49,10 +49,18 @@ function arcParameter(progress){
  const t=b>a?(target-a)/(b-a):0;
  return (lo+t)/ARC_STEPS;
 }
+// Lying flush with the dock, a boat that steered straight onto its course would
+// swing its stern through the planks. The crew shoves off sideways instead: over
+// these first metres (and the last) it eases between the berth and the course.
+const SHOVE_OFF=12, BERTH_YAW=Math.PI/2;
 export function swanRidePose(progress) {
  if(!Number.isFinite(progress))throw new RangeError('finite ride progress required');
  const u=arcParameter(Math.max(0,Math.min(1,progress)));
  const p=xy(u),before=xy(Math.max(0,u-.00005)),after=xy(Math.min(1,u+.00005));
  const dx=after.x-before.x,dz=after.z-before.z;
- return {...p,yaw:Math.atan2(-dx,-dz)};
+ const course=Math.atan2(-dx,-dz);
+ const off=Math.min(progress,1-progress)*SWAN_ROUTE_LENGTH;
+ const k=Math.max(0,Math.min(1,off/SHOVE_OFF)), ease=k*k*(3-2*k);
+ const turn=Math.atan2(Math.sin(course-BERTH_YAW),Math.cos(course-BERTH_YAW));
+ return {...p,yaw:BERTH_YAW+turn*ease};
 }

@@ -451,7 +451,13 @@ async function checkGameplay() {
     assert.equal(savedForage.firstForageDone,true,'first burial permanently completes the guide');
     assert.equal(savedForage.stash,1,'first burial saves a real pantry snack');
     const fleet=await page.evaluate(()=>window.__scurryQA.surveySwanFleet());
-    assert.equal(fleet.length,3,'actual 3-boat fleet');
+    assert.equal(fleet.length,6,'the real six-boat fleet');
+    const traffic=await page.evaluate(()=>window.__scurryQA.surveySwanTraffic());
+    console.log('SWAN TRAFFIC '+JSON.stringify(traffic));
+    assert.deepEqual(traffic.ids,['ride','west','east-1','east-2','north-east','north']);
+    assert.ok(traffic.outsideBox<=0,'a drawn part leaves the proven hull box '+traffic.outsideBox);
+    assert.equal(traffic.pairs,15);
+    assert.ok(traffic.closest>=.15&&traffic.bank>=.35,'live boats too close '+JSON.stringify(traffic));
     for(const b of fleet){
       assert.equal(b.seats,5);assert.equal(b.backs,15,'three slats on each of five benches');
       assert.equal(b.hulls,2,'two pontoons');

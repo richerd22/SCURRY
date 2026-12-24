@@ -91,7 +91,7 @@ export const GARDEN_BRIDGE_PIER=Object.freeze({
  chainAtPier:1.86,chainLow:.14,chainZ:2.74,
 });
 export const GARDEN_DOCK=Object.freeze({
- x:-140.5,z:47.9,boatX:-140,boatZ:44,deckY:.45,
+ x:-140.5,z:47.9,boatX:-140,boatZ:43.9,deckY:.45,
 });
 // Arch has level 1.15m end deck (unchanged six-metre landings) and
 // a 3.20m crest. Solid deck, railings and actual goose feet MUST use

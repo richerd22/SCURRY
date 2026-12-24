@@ -50,7 +50,7 @@ function interactAboard() {
   toast(hidden?'ducked behind the seats. invisible-ish.':'peeking over the seats. watch the operator!',2.4);
 }
 export function initSwanRide() {
-  boat=S.boats?.[2]||null;
+  boat=S.boats?.find(b=>b.userData.role==='ride')||null;
   if(!boat)return;
   dockBoat();
   S.interactables.push({

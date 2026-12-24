@@ -6,7 +6,7 @@ SCURRY is a first-person squirrel game in Boston Common and the Public Garden, w
 
 ## Next agent: start here
 
-1. **Minutes 0–5:** Read this handoff, then [player controls](../README.md#controls) and the [five-gate status](#finishing-round-status). Check `git status --short --branch` and `git fetch origin`. Start fresh work from `origin/main`, which includes everything through v1.1.0; confirm the intended base when continuing a parallel stack. Verify the deployed version separately.
+1. **Minutes 0–5:** Read this handoff, then [player controls](../README.md#controls) and the [five-gate status](#finishing-round-status). Check `git status --short --branch` and `git fetch origin`. Start fresh work from `origin/main`, which includes everything through v1.2.0; confirm the intended base when continuing a parallel stack. Verify the deployed version separately.
 2. **Minutes 5–10:** Run `node --test tests/*.mjs` and `node tools/audit-assets.mjs`. Start the [local server](#run-test-and-playtest) and open the game; establish that you can PLAY, move, jump, interact and pause. Use diagnostics for a reproducible location/feet sample, not just a screenshot.
 3. **Minutes 10–15:** Find the relevant system in the map below and run its matching browser gate. Check the existing evidence before claiming a regression or closing a gate. Do not weaken the collision gates, import haul assets, or ship directly to `main`.
 
@@ -60,7 +60,7 @@ node tools/audit-assets.mjs
 node tools/model-stats.mjs
 ```
 
-[Quality CI](../.github/workflows/ci.yml) also asserts CNAME, import map, matching release metadata, touch DOM and Safari lifecycle hooks. The v1.1.0 baseline has **53 regression files and 293 passing Node tests**. To use the browser tools, install the same Playwright version as [browser CI](../.github/workflows/browser-smoke.yml) if not already provisioned:
+[Quality CI](../.github/workflows/ci.yml) also asserts CNAME, import map, matching release metadata, touch DOM and Safari lifecycle hooks. The v1.2.0 baseline has **54 regression files and 299 passing Node tests**. To use the browser tools, install the same Playwright version as [browser CI](../.github/workflows/browser-smoke.yml) if not already provisioned:
 
 ```sh
 npm install --no-save --no-package-lock playwright@1.57.0

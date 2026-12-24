@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { S, MAP } from '../state.js';
 import { swanPedalPose } from '../world/swan-passengers.js';
+import { swanDriftPose } from '../world/swan-fleet.js';
+const boatPose = {};
 import { lagoonContains } from '../world/garden-lagoon-layout.js';
 import { dayGrade } from './daycycle-grade.js';
 import { postLampLevel } from '../world/post-lamps.js';
@@ -214,11 +216,8 @@ export function updateDaycycle(dt, reducedFx) {
   if (S.boats) for (const boat of S.boats) {
     const d = boat.userData.drift;
     if (d) {
-      const th = d.ph + now * d.w;
-      boat.position.x = d.cx + d.rx * Math.cos(th);
-      boat.position.z = d.cz + d.rz * Math.sin(th);
-      const vx = -d.rx * Math.sin(th) * d.w, vz = d.rz * Math.cos(th) * d.w;
-      boat.rotation.y = (d.yaw !== undefined) ? d.yaw : Math.atan2(-vx, -vz);
+      const at = swanDriftPose(d, now, boatPose);
+      boat.position.x = at.x; boat.position.z = at.z; boat.rotation.y = at.yaw;
     }
     boat.position.y = 0.05 + Math.sin(now * 0.7 + boat.userData.bobPhase) * 0.05;
     boat.rotation.z = Math.sin(now * 0.5 + boat.userData.bobPhase) * 0.012;

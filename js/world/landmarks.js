@@ -11,6 +11,7 @@ import { toast } from '../ui/hud.js';
 import { registerSeat } from '../systems/seating.js';
 import { branchSurfaceHeight } from '../systems/collision.js';
 import { createSwanBoat } from './swan-boat.js';
+import { SWAN_FLEET, swanDriftPose } from './swan-fleet.js';
 import { GARDEN_ART } from './garden-art-facts.js';
 import { DUCKLING_COUNT, DUCKLING_YAW, MOTHER_RADIUS, DUCKLING_RADIUS, ducklingPose } from './ducklings-layout.js';
 import { GARDEN_BRIDGE,GARDEN_BRIDGE_PIER,GARDEN_DOCK,gardenBridgeRamp,gardenBridgeHeight } from './garden-lagoon-layout.js';
@@ -1016,41 +1017,17 @@ function buildBridge(scene) {
 }
 
 // --- swan boats on the lagoon ---
-// The hull, swan, benches and riders live in swan-boat.js. The boats DRIFT:
-// each runs a slow ellipse on its own lobe of the lagoon (daycycle owns the
-// motion via userData.drift), never crossing the bridge or the goose deck.
+// swan-boat.js draws a boat; swan-fleet.js says how many there are and where
+// each one goes, and tests/swan-fleet-regressions.mjs proves they never meet.
 function buildSwanBoats(scene) {
-  function boat(drift) {
-    const g = createSwanBoat((S.boats || []).length);
-    g.userData.bobPhase = Math.random() * 6;
-    g.userData.drift = drift;
-    const p0 = driftPoint(drift, 0);
-    g.position.set(p0.x, 0.05, p0.z);
-    g.rotation.y = (drift.yaw !== undefined) ? drift.yaw : p0.yaw;
+  S.boats = SWAN_FLEET.map((plan, i) => {
+    const g = createSwanBoat(i), at = swanDriftPose(plan, 0);
+    Object.assign(g.userData, { id: plan.id, role: plan.role, drift: { ...plan }, bobPhase: i * 1.1 });
+    g.position.set(at.x, .05, at.z);
+    g.rotation.y = at.yaw;
     scene.add(g);
-    (S.boats = S.boats || []).push(g);
     return g;
-  }
-  function driftPoint(d, t) {
-    const th = d.ph + t * d.w;
-    const x = d.cx + d.rx * Math.cos(th), z = d.cz + d.rz * Math.sin(th);
-    const vx = -d.rx * Math.sin(th) * d.w, vz = d.rz * Math.cos(th) * d.w;
-    return { x, z, yaw: Math.atan2(-vx, -vz) };
-  }
-  // The passenger craft now makes both lobes and circles the island.
-  // The two other boats keep their full hulls in the southern outer
-  // alcoves, >10m from its entire route and from each other, even at
-  // every combination of drift phases (no invisible collision skip).
-  boat({cx:-150,cz:15,rx:1,rz:2,w:(Math.PI*2)/170,ph:.6});
-  boat({cx:-114,cz:14,rx:1,rz:2,w:-(Math.PI*2)/190,ph:3.4});
-  // third boat MOORED at the dock (v0.6.28): the fleet at rest on the
-  // south shore west of the bridge - open benches, waiting on passengers.
-  // A drift with zero radii + a fixed yaw (daycycle honours d.yaw);
-  // the bob + roll still apply, so she rides the water at her lines.
-  // Full hull is inset from the south bank; bow and stern stay inside
-  // the visible water, with the near edge 35cm from the dock planks.
-  boat({cx:GARDEN_DOCK.boatX,cz:GARDEN_DOCK.boatZ,
-    rx:0,rz:0,w:0,ph:0,yaw:-Math.PI/2});
+  });
   // the dock: plank deck on posts from the south shore out to her side
   {
     const g = new THREE.Group();
