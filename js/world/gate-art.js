@@ -41,7 +41,7 @@ export function buildParkEntrances(scene, groundAt){
       dz,0,dx,leaf.z0, 0,0,0,1));
     S.walls.push(leaf.wall);S.platformSegments.push(leaf.rail);
   });
-  gates.castShadow=true;gates.frustumCulled=false;gates.userData.scurryGates=true;
+  gates.frustumCulled=false;gates.userData.scurryGates=true;
   scene.add(gates);
   const {piers,signs}=makeParkEntranceLayout(groundAt);
   const granite=new THREE.MeshStandardMaterial({color:0xb7afa3,roughness:.94});

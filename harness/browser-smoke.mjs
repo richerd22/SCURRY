@@ -99,7 +99,7 @@ async function checkScene(browser, pose, mobile = false, eye = 0.25, hour = 17.6
         const { S } = await import('/js/state.js');
         const { Raycaster, Vector3 } = await import('three');
         const ribbons = S.scene.children.filter(mesh => mesh.geometry?.type === 'BufferGeometry' &&
-          ['gravel-detail', 'sett-detail'].includes(mesh.material?.customProgramCacheKey?.()));
+          mesh.material?.customProgramCacheKey?.() === 'gravel-detail');
         return [-18, -12.95].map(z => {
           const ray = new Raycaster(new Vector3(2.4, 20, z), new Vector3(0, -1, 0));
           return ray.intersectObjects(ribbons, false)[0]?.face.normal.y ?? 0;
@@ -126,7 +126,7 @@ async function checkScene(browser, pose, mobile = false, eye = 0.25, hour = 17.6
           subduedPond: pond.emissiveIntensity < S.waterMat.emissiveIntensity,
         };
         const materials = [...new Set(S.scene.children.map(mesh => mesh.material).filter(material =>
-          ['lawn-detail', 'gravel-detail', 'sett-detail'].includes(material?.customProgramCacheKey?.())))];
+          ['lawn-detail', 'gravel-detail'].includes(material?.customProgramCacheKey?.())))];
         const combinedMaterials = materials.filter(material => {
           const shader = { ...ShaderLib.standard, uniforms: {} };
           material.onBeforeCompile(shader);

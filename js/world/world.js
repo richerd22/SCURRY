@@ -386,7 +386,7 @@ export function buildWorld(scene) {
 
 // ---------- wet path ribbons ----------
 function applyGroundDetail(mat, detail, gravel, setts = false) {
-  mat.customProgramCacheKey = () => setts ? 'sett-detail' : gravel ? 'gravel-detail' : 'lawn-detail';
+  mat.customProgramCacheKey = () => gravel ? 'gravel-detail' : 'lawn-detail';
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uDetail = { value: detail };
     sh.vertexShader = sh.vertexShader
@@ -402,32 +402,41 @@ function applyGroundDetail(mat, detail, gravel, setts = false) {
     if (gravel) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>',
       '#include <roughnessmap_fragment>\nroughnessFactor *= 0.72 + grain * 0.56;');
     if (gravel) {
+      // Gravel and its stone edging share one program (a phone compiles it
+      // once); a uniform picks which of the two this surface is.
+      sh.uniforms.uSetts = { value: setts };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSett;')
         .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSett = uv;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSett;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vSett;\nuniform bool uSetts;')
+        .replace('#include <roughnessmap_fragment>', `
+          vec2 fine = fwidth(vSett);
+          float road = step(${MAP.charlesMinX}., vGroundXZ.x) * step(vGroundXZ.x, ${MAP.charlesMaxX}.);
+          if (uSetts) {
+            // Granite setts: staggered courses with dark joints and a tone per
+            // stone, blurred to one flat grey before they get small enough to shimmer.
+            float near = 1. - smoothstep(.03, .09, max(fine.x, fine.y)), stones = .8;
+            if (near > 0.) {
+              vec2 sett = vSett / vec2(.21, .14);
+              sett.x += mod(floor(sett.y), 2.) * .5;
+              vec2 joint = abs(fract(sett) - .5) * vec2(.21, .14), blur = fine + .004;
+              vec2 face = 1. - smoothstep(vec2(.092, .057) - blur, vec2(.092, .057) + blur, joint);
+              float tone = fract(sin(dot(floor(sett), vec2(12.9898, 78.233))) * 43758.5453);
+              stones = mix(.8, mix(.34, .74 + tone * .42, face.x * face.y), near);
+            }
+            diffuseColor.rgb *= stones;
+          }
+          // Where a path meets Charles Street it becomes the roadway, with the
+          // zebra bars painted on it so they can't sink into it.
+          if (road > 0.) {
+            diffuseColor.rgb = vec3(.032, .034, .042) * (.7 + grain * .6);
+            if (!uSetts && abs(vSett.y) < 1.8) {
+              float bar = abs(fract((vGroundXZ.x + 57.8) / 2.6) - .5), soft = fine.x / 2.6 + .004;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .6, .55) * (.72 + grain * .45), 1. - smoothstep(.327 - soft, .327 + soft, bar));
+            }
+          }
+          #include <roughnessmap_fragment>`);
     }
-    if (setts) {
-      // Granite setts: staggered courses with dark joints and a tone per stone.
-      // They blur to one flat grey before they get small enough to shimmer.
-      sh.fragmentShader = sh.fragmentShader.replace('float grain =', `vec2 sett = vec2(vSett.x / .21, vSett.y / .14);
-          sett.x += mod(floor(sett.y), 2.) * .5;
-          vec2 stone = floor(sett), joint = abs(fract(sett) - .5) * vec2(.21, .14);
-          vec2 blur = fwidth(vSett) + .004;
-          float face = (1. - smoothstep(.092 - blur.x, .092 + blur.x, joint.x)) * (1. - smoothstep(.057 - blur.y, .057 + blur.y, joint.y));
-          float tone = fract(sin(dot(stone, vec2(12.9898, 78.233))) * 43758.5453);
-          float near = 1. - smoothstep(.03, .09, max(fwidth(vSett.x), fwidth(vSett.y)));
-          diffuseColor.rgb *= mix(.8, mix(.34, .74 + tone * .42, face), near);
-          float grain =`);
-    }
-    if (gravel) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', `
-      // Where a path meets Charles Street it becomes part of the roadway.
-      float road = smoothstep(${MAP.charlesMinX}. - .06, ${MAP.charlesMinX}. + .06, vGroundXZ.x) * (1. - smoothstep(${MAP.charlesMaxX}. - .06, ${MAP.charlesMaxX}. + .06, vGroundXZ.x));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.032, .034, .042) * (.7 + grain * .6), road);
-      ${setts ? '' : `// zebra bars, painted on the crossing itself so they can't sink into it
-      float bar = abs(fract((vGroundXZ.x + 57.8) / 2.6) - .5), soft = fwidth(vGroundXZ.x) / 2.6 + .004;
-      float zebra = (1. - smoothstep(.327 - soft, .327 + soft, bar)) * (1. - step(1.8, abs(vSett.y))) * road;
-      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .6, .55) * (.72 + grain * .45), zebra);`}
-      #include <roughnessmap_fragment>`);
     addPostLampPools(sh);
     takesSnow(sh, mat, gravel ? .47 : 1); // trodden paths stay readable
   };

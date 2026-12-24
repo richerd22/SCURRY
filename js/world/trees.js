@@ -519,6 +519,9 @@ function clearNearLeaves(material) {
   };
 }
 
+// Crown shadows stay solid: cheaper than testing every leaf again per light.
+const crownShadow = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+
 // Build one fitted hero visual: height matched to the tree's registered
 // canopy, trunk axis re-centred on the wrapper origin.
 function stageHeroTree(file, targetH, mount, background) {
@@ -530,7 +533,7 @@ function stageHeroTree(file, targetH, mount, background) {
     m.position.x -= (meta.ax - meta.cx) * s;
     m.position.z -= (meta.az - meta.cz) * s;
     shadowify(m);
-    m.traverse(o => { 
+    m.traverse(o => {
       if (!o.isMesh) return;
       // the model ships its bark and leaves as polished metal, which mirrors
       // the sky and turns whole crowns mint
@@ -540,6 +543,7 @@ function stageHeroTree(file, targetH, mount, background) {
         // The leaf picture is a hard cutout. Blending it cost a full layer per
         // card, sorted wrongly, and kept snow (opaque surfaces only) off crowns.
         o.material.transparent = false; o.material.depthWrite = true; o.material.alphaTest = .35;
+        o.customDepthMaterial = crownShadow;
         clearNearLeaves(o.material);
       } else {
         o.material.color.setHex(0xbccdd0); // elm brown, not terracotta
