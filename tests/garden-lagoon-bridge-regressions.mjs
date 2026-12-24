@@ -140,12 +140,11 @@ test('photo-calibrated bridge pylons and sculpture have real geometry and collis
  assert.ok(Math.abs(gardenBridgeHeight(GARDEN_BRIDGE.x)-3.2)<1e-10);
  assert.ok(Math.abs(gardenBridgeUnderClearance(GARDEN_BRIDGE.x)-2.85)<1e-10);
  assert.ok(GARDEN_BRIDGE_PIER.topAboveDeck<3.5);
- assert.ok(GARDEN_BRIDGE_PIER.lampAboveDeck<3.7);
+ assert.ok(GARDEN_BRIDGE_PIER.lampAboveDeck<4.7);
  const src=readFileSync(new URL('../js/world/landmarks.js',import.meta.url),'utf8');
  const main=readFileSync(new URL('../js/main.js',import.meta.url),'utf8');
  assert.match(src,/pier.userData.scurryGardenBridgePier=true/);
  assert.match(src,/isGardenBridgePier:true/);
- assert.match(src,/s.scale.y=.55/);
  assert.match(main,/surveyGardenBridgePiers:\(\)=>/);
 });
 

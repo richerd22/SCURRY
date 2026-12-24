@@ -82,13 +82,13 @@ export const GARDEN_BRIDGE=Object.freeze({
  deckY:1.15,railY:2.07,shoreX:31,
  rampLength:6,shoreY:.28,archRise:2.05,deckThickness:.35,
 });
-// Source photographs show stone pylons near human scale, rather than the
-// former five-metre cast-iron fantasy towers. These are photo-informed
-// ARTISTIC relative sizes, not surveyed engineering dimensions.
+// Heights above the deck, from ratios measured on four photographs with a
+// 1.7 m adult as the yardstick (docs/GARDEN-PHOTO-RATIOS.md). Artistically
+// stylized: these are photographic ratios, not surveyed dimensions.
 export const GARDEN_BRIDGE_PIER=Object.freeze({
  offset:18,z:2.6,width:.86,submergedBase:-.95,
- topAboveDeck:2.62,lampAboveDeck:3.53,
- cableAboveCrest:1.06,cableAbovePierDeck:2.9,
+ topAboveDeck:2.62,lampAboveDeck:4.5,
+ chainAtPier:1.86,chainLow:.14,chainZ:2.74,
 });
 export const GARDEN_DOCK=Object.freeze({
  x:-140.5,z:47.9,boatX:-140,boatZ:44,deckY:.45,
