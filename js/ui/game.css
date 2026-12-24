@@ -30,7 +30,7 @@ body:not(.playing) :is(.hud, .park-tools, #touchui) { display: none !important; 
   color: var(--cream);
   touch-action: pan-y;
 }
-#title { flex-direction: column; justify-content: space-between; padding: 0; background: linear-gradient(0deg, #0a120cd9, #0a120c5e 34%, transparent 62%); }
+#title { flex-direction: column; justify-content: space-between; padding: 0; background: linear-gradient(#0a120c80, transparent 32%), linear-gradient(0deg, #0a120ce0, #0a120c85 38%, transparent 68%); }
 .overlay-panel {
   flex: 0 1 auto;
   min-width: 0;

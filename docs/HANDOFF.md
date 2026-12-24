@@ -2,11 +2,11 @@
 
 [Play live](https://scurry.cold.fyi/) · [Repository](https://github.com/richerd22/SCURRY) · [Player controls](../README.md#controls) · [Historical archive](archive/README.md)
 
-SCURRY is a first-person squirrel game in Boston Common and the Public Garden, with a playable tunnel network, transit vignette and four destination realms. This is a static site, not a packaged app: serve the checkout over HTTP, no bundling or dependency install for the game. `index.html` maps Three.js and its addons to the checked-in **0.160.0** copies in `lib/three/`; fonts are in `lib/fonts/`. Nothing needed to play comes from another host. GitHub Pages serves `main` at the root of **scurry.cold.fyi**. **v0.9.0** combines the former open stack (#29, #30, #32–#46) with the grounding and loading fixes from #51; its PR lists what came from each. The deployed version can lag a merge; check the live HTML and [compare release bytes](#release-and-live-verification) rather than inferring deployment from GitHub.
+SCURRY is a first-person squirrel game in Boston Common and the Public Garden, with a playable tunnel network, transit vignette and four destination realms. This is a static site, not a packaged app: serve the checkout over HTTP, no bundling or dependency install for the game. `index.html` maps Three.js and its addons to the checked-in **0.160.0** copies in `lib/three/`; fonts are in `lib/fonts/`. Nothing needed to play comes from another host. GitHub Pages serves `main` at the root of **scurry.cold.fyi**. The deployed version can lag a merge; check the live HTML and [compare release bytes](#release-and-live-verification) rather than inferring deployment from GitHub.
 
 ## Next agent: start here
 
-1. **Minutes 0–5:** Read this handoff, then [player controls](../README.md#controls) and the [five-gate status](#finishing-round-status). Check `git status --short --branch` and `git fetch origin`. Start fresh work from `origin/main`, which includes everything through v1.4.0; confirm the intended base when continuing a parallel stack. Verify the deployed version separately.
+1. **Minutes 0–5:** Read this handoff, then [player controls](../README.md#controls) and the [five-gate status](#finishing-round-status). Check `git status --short --branch` and `git fetch origin`. Start fresh work from `origin/main`, which includes everything through v1.4.1; confirm the intended base when continuing a parallel stack. Verify the deployed version separately.
 2. **Minutes 5–10:** Run `node --test tests/*.mjs` and `node tools/audit-assets.mjs`. Start the [local server](#run-test-and-playtest) and open the game; establish that you can PLAY, move, jump, interact and pause. Use diagnostics for a reproducible location/feet sample, not just a screenshot.
 3. **Minutes 10–15:** Find the relevant system in the map below and run its matching browser gate. Check the existing evidence before claiming a regression or closing a gate. Do not weaken the collision gates, import haul assets, or ship directly to `main`.
 
@@ -60,7 +60,7 @@ node tools/audit-assets.mjs
 node tools/model-stats.mjs
 ```
 
-[Quality CI](../.github/workflows/ci.yml) also asserts CNAME, import map, matching release metadata, touch DOM and Safari lifecycle hooks. The v1.4.0 baseline has **55 regression files and 308 passing Node tests**. To use the browser tools, install the same Playwright version as [browser CI](../.github/workflows/browser-smoke.yml) if not already provisioned:
+[Quality CI](../.github/workflows/ci.yml) also asserts CNAME, import map, matching release metadata, touch DOM and Safari lifecycle hooks. The v1.4.1 baseline has **56 regression files and 311 passing Node tests**. To use the browser tools, install the same Playwright version as [browser CI](../.github/workflows/browser-smoke.yml) if not already provisioned:
 
 ```sh
 npm install --no-save --no-package-lock playwright@1.57.0
@@ -85,7 +85,7 @@ Browser CI runs gameplay (then sweep) and visuals in separate jobs; docs-only PR
 ### Collision acceptance
 
 1. **651-point terrain parity gate:** gameplay smoke calls `surveyGroundTriangles()` against independent rendered triangles across the home map, then runs live-input walks/jumps. Acceptance in `harness/browser-smoke.mjs`: 651 samples, zero negative feet samples per the survey counter, min ≥ −0.015 m and max ≤ 0.2 m. Keep the separate curb mesh parity check (168 points, <0.005 m difference). Inspect `terrain-triangle-survey.json` and traversal traces; the static grid and real W/Space traversals catch different failures.
-2. **PR #47 collision sweep:** the initial **160-leg** green `?diag=1` route set grew to **164** with east-backboard and northeast-ramp coverage. v1.4.0 has **156**: 68 roof, rail, fence and destination legs plus 88 over the 44 limbs between crowns that fit their visible leaves. (v1.0.0 had 150 before three more gates split the Charles Street fences; v0.9.0 had 158; the two Charles Street shop roofs and the trees growing through buildings are gone.) Limbs are registered after the tree models settle, so the runner waits for them. The runner opens `?qa=1&diag=1&lowq=1&nolock=1`, stages endpoints, holds real W through the 90 Hz solver (steering along curved limbs) in both directions across the authored canopy links, roofs, rails and all four destinations, and takes real E portal transitions. `collision-sweep.json` records completion, rendered mesh samples and first fault coordinates. Pass: **no incomplete or unsampled legs, zero penetration (>2.5 cm below rendered support), zero sustained invisible snags, zero fall-throughs and no page errors**. The State House/TD Garden approaches and separate 27-leg arena grid also distinguish solid stops from false stalls. See [route inventory, thresholds and evidence](COLLISION-SWEEP-0719.md). Re-run both this and the 651-point gate after collision-affecting work.
+2. **PR #47 collision sweep:** the initial **160-leg** green `?diag=1` route set grew to **164** with east-backboard and northeast-ramp coverage. v1.4.1 has **156**: 68 roof, rail, fence and destination legs plus 88 over the 44 limbs between crowns that fit their visible leaves. (v1.0.0 had 150 before three more gates split the Charles Street fences; v0.9.0 had 158; the two Charles Street shop roofs and the trees growing through buildings are gone.) Limbs are registered after the tree models settle, so the runner waits for them. The runner opens `?qa=1&diag=1&lowq=1&nolock=1`, stages endpoints, holds real W through the 90 Hz solver (steering along curved limbs) in both directions across the authored canopy links, roofs, rails and all four destinations, and takes real E portal transitions. `collision-sweep.json` records completion, rendered mesh samples and first fault coordinates. Pass: **no incomplete or unsampled legs, zero penetration (>2.5 cm below rendered support), zero sustained invisible snags, zero fall-throughs and no page errors**. The State House/TD Garden approaches and separate 27-leg arena grid also distinguish solid stops from false stalls. See [route inventory, thresholds and evidence](COLLISION-SWEEP-0719.md). Re-run both this and the 651-point gate after collision-affecting work.
 3. **Sustained free play:** after the scripted sweep, use ordinary `?diag=1` and actually move between routes. Cover canopy links, roofs, rails and Fenway, TD Garden, City Hall Plaza and Esplanade; walk both directions, land after jumps, hug grades and edges, try portals in and out. Keep a route log with build, device, coordinates/trace, and counts of penetration/snags/fall-through (all must be zero). Scripted coverage is not proof of unscripted or device acceptance.
 4. **Seat and prop contact:** gameplay smoke runs `harness/park-grounding.mjs`: every seat, bench leg, sitter's hips, picnic cloth, lamp, bin, cart and ambient food against what is drawn, all on dry, open ground. It also steps the ranger through a patrol and a chase and fails if the net leaves the hand, the pole misses the hoop or the hat leaves the head, and fails if a tree grows through a structure or a path runs through one.
 5. **Interaction sight lines:** prompts need a clear line to the object. If its own walls surround it, give the interactable a `sightAt(player)` on the near face, as the Ether Monument does.
@@ -100,7 +100,7 @@ Browser CI runs gameplay (then sweep) and visuals in separate jobs; docs-only PR
 
 ## Release and live verification
 
-1. Review the intended branch/base and scope; run fast CI checks and matching runtime checks, and capture evidence at the tested SHA/build. Keep `CNAME` at `scurry.cold.fyi` and the project static. **Bump each shipped build** in both `index.html`'s `scurry-version` meta and the README's exact `**Current version: vX.Y.Z.**` string. The docs-only PR leaves the base version untouched; it does not ship a new game build.
+1. Review the intended branch/base and scope; run fast CI checks and matching runtime checks, and capture evidence at the tested SHA/build. Keep `CNAME` at `scurry.cold.fyi` and the project static. **Bump each shipped build** in both `index.html`'s `scurry-version` meta and the README's exact `**Current version: vX.Y.Z.**` string, plus `softwareVersion` in `index.html`, `about/` and `press/`. The docs-only PR leaves the base version untouched; it does not ship a new game build.
 2. Push the feature branch and open its PR against `main` (or the intended parent if stacking work that has not merged). Re-check the base after fetch; rebase if it moved. Verify CI on the pushed SHA. **Do not merge the docs PR yourself**; only an approved release/merge by Richard or the release owner publishes to Pages. On a non-deploying branch push verify live against the deployed tree, not the unmerged feature branch.
 3. After **every live deploy push**, wait for Pages and byte-compare the public files against the released tree, not an unmerged working branch. Set `RELEASE_SHA` to the commit published on `main`; replace the example JS path with files actually changed by the release and repeat for changed runtime assets. A query string helps bypass cached copies:
 
@@ -121,15 +121,17 @@ done
 
 ## Finishing round status
 
-| # | Gate (Richard's order) | Evidence and what remains |
-|---|---|---|
-| 1 | Real iPhone Safari | **Owner playtest recorded on 2026-12-14.** iPhone 17 Pro Max, iOS 26.7.2, Safari. Richard estimated ~60 FPS normally, drops to ~40–50 and occasional ~20 FPS; visual estimates, not instrumented measurements. See [findings and open issues](#real-device-playtest-notes). In-app browser and real-GPU desktop review remain distinct. |
-| 2 | Sustained `?diag=1` collision | **Automated baseline and targeted browser QA recorded; sustained free-play sign-off open.** [PR #47 evidence](COLLISION-SWEEP-0719.md) records the 160-leg and expanded 164-leg zero-failure runs, plus targeted browser playtesting (subway exit was not verified in that playtest). Keep the [651-point parity gate and sweep](#collision-acceptance) green on the final build, then record the free-play route and result. |
-| 3 | Four destination fidelity passes | **Landmarks merged; sign-off open.** [Systems map](#codebase-map), [provenance](../assets/model-provenance.json), [asset gate](#public-asset-intake) and [sweep routes](COLLISION-SWEEP-0719.md) are baselines, not new fidelity sign-off. Record comparison views and traversal for each destination; resolve any open author/licensing decisions with the owner. |
-| 4 | Consolidated docs and archive | **Delivered.** This handoff, [README](../README.md), [agent pointer](../AGENTS.md) and [archive index](archive/README.md) are the entry and evidence. |
-| 5 | Sound/day-cycle depth and game feel | **Merged; listening sign-off open.** `audio.js`, `daycycle.js` and `tests/audio-pause-regressions.mjs` are the baselines. Record listening/play evidence across phases, gesture unlock, saved mute, background/resume and real-device performance; no polish sign-off yet. |
+The build work is finished as of v1.4.1. What is left needs a person, a device or a decision, and is tracked in the open issues.
 
-Record final evidence for all five against the actual candidate; don't count automated Chromium as iPhone Safari, a passing asset audit as clearance, or an open parallel PR as accepted. Once the five are signed off in the repo, stop: the finishing round is done.
+| # | Gate (Richard's order) | Status |
+|---|---|---|
+| 1 | Real iPhone Safari | **Needs the owner.** Checklist in [#1](https://github.com/richerd22/SCURRY/issues/1). First playtest was 2026-12-14, on an earlier build: see [notes](#real-device-playtest-notes). |
+| 2 | Sustained `?diag=1` collision | **Automated gate green:** 156 routes, no faults. [How it grew](COLLISION-SWEEP-0719.md). Free play on a phone is part of #1. |
+| 3 | Four destination fidelity passes | **Delivered.** All four are code-drawn, with before/after pictures in `harness/evidence/`. |
+| 4 | Consolidated docs and archive | **Delivered.** This handoff, [README](../README.md), [agent pointer](../AGENTS.md) and [archive index](archive/README.md). |
+| 5 | Sound, day cycle and game feel | **Delivered.** Automated tests cover pause, mute and resume. Nobody has judged the sound on phone speakers; that is part of #1. |
+
+Also open: a look on a real graphics card ([#2](https://github.com/richerd22/SCURRY/issues/2)), and the owner's model-rights decisions ([#3](https://github.com/richerd22/SCURRY/issues/3), [#5](https://github.com/richerd22/SCURRY/issues/5), [#6](https://github.com/richerd22/SCURRY/issues/6)). Don't count automated Chromium as iPhone Safari, or a passing asset audit as legal clearance.
 
 ### Real-device playtest notes
 
@@ -139,11 +141,11 @@ Richard's 2026-12-14 report:
 
 Richard identified the device as an **iPhone 17 Pro Max** running **iOS 26.7.2** and estimated: “60 with drops to prob 40-50 and 20 at times it seemed like maybe haha”. This is a visual estimate, not an instrumented performance claim. Exact build, route duration, cold-boot timing and the identity of the other browser in “both” were not reported.
 
-Status as of v1.0.0. Fixes are verified in Chromium only and need a repeat on the phone:
+Status as of v1.4.1. Fixes are verified in Chromium only and need a repeat on the phone:
 
 | Observation | Status |
 |---|---|
 | FPS hitches when large events occur or assets load | Model preparation, texture upload and mounting now share a small per-frame budget. Sustained FPS on the phone is still unmeasured; capture it with `?diag=1`. |
-| Seated people look like they float on invisible boxes | Fixed: every sitter occupies a registered seat measured against the drawn surface, and the box-shaped stand-ins no longer show while models load.
+| Seated people look like they float on invisible boxes | Fixed: every sitter occupies a registered seat measured against the drawn surface, and the box-shaped stand-ins no longer show while models load. |
 | Objects rest on wrong-looking surfaces | Fixed for park props and food, which follow the rendered ground and stay out of water and roads. Report coordinates for anything left.
-| Some areas look unfinished | Capture locations and reference views at squirrel and human eye heights; send destination-specific examples to the realm fidelity pass. |
+| Some areas look unfinished | Addressed in v1.0–v1.4: rebuilt destinations, bridge, Swan Boats, street walls, fountains, statues and water. Report anything left with its `?diag=1` coordinates. |

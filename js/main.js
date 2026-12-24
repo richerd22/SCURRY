@@ -219,6 +219,7 @@ function startGame() {
   S.started = true;
   S.paused = false;
   closeTitle(camera);
+  renderer.shadowMap.autoUpdate = true;
   titleEl.style.display = 'none';
   pauseEl.style.display = 'none';
   finishEl.hidden = true;
@@ -1271,7 +1272,7 @@ function warnings() {
   return '';
 }
 
-let lastIdleRender = -Infinity;
+let lastIdleRender = -Infinity, titleFrame = 0;
 function loop() {
   requestAnimationFrame(loop);
   const rawFrameDt = clock.getDelta();
@@ -1321,6 +1322,10 @@ function loop() {
   // behind a pause screen on iOS. Resume returns to full-rate instantly.
   if (!S.started && titleIsMoving()) {
     updateTitle(dt, camera);
+    updateDaycycle(0, S.lowQ); // the clock waits for Play; boats and water don't
+    // The title drifts slowly, so its shadows need redrawing only now and then.
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = titleFrame++ % 6 === 0;
     updateHumans(dt);
     carryNet(dt);
     updateGeese(dt);
@@ -1335,6 +1340,7 @@ function loop() {
 }
 if (!S.started) {
   openTitle(camera);
+  updateDaycycle(0, true); // light the first frame; reflections bake once the park has loaded
   // The QA browser renders in software; a moving backdrop would only slow it.
   if (!qaLocal) whenModelsSettled().then(() => { if (!S.started) rollTitle(); });
 }

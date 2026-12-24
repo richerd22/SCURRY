@@ -127,7 +127,7 @@ export function updateDaycycle(dt, reducedFx) {
   sunDirV.set(sunX, Math.max(0.13, sunY), sunZ).normalize().lerp(moonDir, 1 - day).normalize();
 
   // the shadow camera rides with the squirrel (snapped to a 4m grid)
-  const P = S.player && S.player.pos;
+  const P = S.sunFocus || S.player && S.player.pos;
   const cx = P ? Math.round(P.x / 4) * 4 : 0, cz = P ? Math.round(P.z / 4) * 4 : 0;
   sun.position.set(cx + sunDirV.x * 300, sunDirV.y * 300, cz + sunDirV.z * 300);
   sun.target.position.set(cx, 0, cz);
@@ -174,19 +174,23 @@ export function updateDaycycle(dt, reducedFx) {
   // A bright noon horizon at dusk's gain turns the lagoon to milk, so the
   // gain comes down as the sky comes up.
   const skyLight = hemiMid.r * .2126 + hemiMid.g * .7152 + hemiMid.b * .0722;
-  const reflection = THREE.MathUtils.lerp(Math.min(2.3, .5 / Math.max(.05, skyLight)), 1.9, warmHaze);
-  waterBank.set(.2 + .42 * warmHaze, .33 + .2 * warmHaze, .27 + .29 * warmHaze);
+  const glow = Math.min(1, warmHaze * 1.7); // golden hour lights the whole pond
+  const reflection = THREE.MathUtils.lerp(Math.min(2.3, .5 / Math.max(.05, skyLight)), 2, glow);
+  waterBank.set(.2 + .55 * glow, .33 + .32 * glow, .27 + .38 * glow);
+  // Slow devices never bake a reflection map; their water takes the horizon
+  // colour directly instead of going black.
+  const plainSky = S.scene?.environment ? 0 : .36 * (1 - lamp);
   if (S.waterMat) {
     // Moonlit blue with only a trace of lamp warmth: more turned the whole
     // lagoon orange at midnight.
     S.waterMat.emissive.copy(hemiMid).lerp(pondNightSheen, lamp * .75).lerp(lampWarm, lamp * .05);
-    S.waterMat.emissiveIntensity = 0.22 + lamp * 0.06;
+    S.waterMat.emissiveIntensity = 0.22 + lamp * 0.06 + plainSky;
     S.waterMat.envMapIntensity = reflection - lamp * .8 * reflection / 2.3;
   }
   if (S.frogPondMat) {
     const pond = S.frogPondMat;
     pond.emissive.copy(hemiMid).lerp(pondNightSheen, lamp);
-    pond.emissiveIntensity = 0.22 - lamp * 0.13;
+    pond.emissiveIntensity = 0.22 - lamp * 0.13 + plainSky;
     pond.envMapIntensity = reflection - lamp * 1.25 * reflection / 2.3;
     pond.opacity = 0.93 + lamp * 0.055;
   }
