@@ -9,7 +9,7 @@ site with no build step. For local play, run
 `python3 -m http.server 8000 --bind 127.0.0.1` from the checkout and open
 [localhost:8000](http://127.0.0.1:8000/).
 
-**Current version: v1.1.0.** Fill the pantry and the first snow falls on
+**Current version: v1.2.0.** Fill the pantry and the first snow falls on
 the park. Twelve squirrel deeds, quiet music that rests between phrases, and
 settings for sound, music, look speed and inverted look. Park Street station
 stands on the Common's Tremont Street corner, off the State House hill, and
