@@ -18,6 +18,7 @@ const SHOTS = [
   { place: 'Parkman Bandstand', status: () => 'Ranger in the area. Carries a net.',
     from: [118, .5, 57], to: [123, 1.2, 59], look: [140, 3, 42] },
 ];
+const NO_SHADOWS = { x: 0, z: -3000 }; // the shadow box moves off the map; nothing recompiles
 const SHOT_SECONDS = 9, CUT_SECONDS = .4, SLEEP_AFTER = 150;
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -32,6 +33,8 @@ function frame(camera) {
   else camera.clearViewOffset();
   const k = Math.min(1, time / SHOT_SECONDS), p = from.map((v, i) => v + (to[i] - v) * k);
   camera.position.set(p[0], visibleGroundHeight(p[0], p[2]) + p[1], p[2]);
+  // Shadows fall where the title is looking; phones skip them until Play.
+  S.sunFocus = S.isTouch ? NO_SHADOWS : camera.position;
   camera.lookAt(look[0], visibleGroundHeight(look[0], look[2]) + look[1], look[2]);
 }
 export function openTitle(camera) {
@@ -56,6 +59,7 @@ export function updateTitle(dt, camera) {
 }
 export function closeTitle(camera) {
   camera.clearViewOffset();
+  S.sunFocus = null;
   moving = false;
   document.getElementById('title-cut').style.opacity = 0;
 }
