@@ -1,30 +1,31 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-const art=readFileSync(new URL('../js/world/landmarks.js',import.meta.url),'utf8');
-test('real Boston boats: green hull and red open bench rows with no fabricated canopy',()=>{
- assert.match(art,/boatMat = new THREE.MeshStandardMaterial\(\{color:0x275a40/);
- assert.match(art,/benchRed = new THREE.MeshStandardMaterial\(\{color:0xa93529/);
- assert.doesNotMatch(art,/function valanceTex\(/);
- assert.doesNotMatch(art,/function canopyTex\(/);
- assert.doesNotMatch(art,/const canvasMat =/);
- assert.match(art,/seat.userData.scurrySwanSeat=true/);
- assert.match(art,/back.userData.scurrySwanSeatBack=true/);
- assert.match(art,/hull.userData.scurrySwanHull=true/);
- assert.match(art,/g.userData.operator=operator/);
- assert.match(art,/swan\(g\)/);
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const art=read('js/world/swan-boat.js');
+const {GARDEN_BRIDGE_PIER:pier}=await import('data:text/javascript;base64,'+
+ Buffer.from(read('js/world/garden-lagoon-layout.js')).toString('base64'));
+test('real Boston boats: two green pontoons and red open bench rows with no fabricated canopy',()=>{
+ assert.match(art,/GREEN = 0x1f6a4c/);
+ assert.match(art,/SEAT_RED = 0xa93529/);
+ assert.doesNotMatch(art,/canopy|valance|canvas/i);
+ assert.match(art,/'hull'/);assert.match(art,/'seat'/);assert.match(art,/'swan'/);
+ assert.match(art,/g\.userData\.operator = operator/);
 });
-test('real rendered mesh and bounding-box validation runs in headless Chromium',()=>{
- const main=readFileSync(new URL('../js/main.js',import.meta.url),'utf8');
- const harness=readFileSync(new URL('../harness/browser-smoke.mjs',import.meta.url),'utf8');
+test('the drawn boat is measured in headless Chromium against the photographs',()=>{
+ const main=read('js/main.js'),harness=read('harness/browser-smoke.mjs');
  assert.match(main,/surveySwanFleet:\(\)=>/);
- assert.match(main,/new THREE.Box3\(\).setFromObject\(boat\)/);
+ assert.match(main,/geometry\.userData\.parts\[name\]/);
  assert.match(harness,/window.__scurryQA.surveySwanFleet\(\)/);
- assert.match(harness,/b.seats,5/);
+ for(const key of ['swanToRider','operatorToSwan','operatorBehindNeck','drawCalls'])
+  assert.ok(harness.includes('b.'+key),key);
 });
-
-test('white swan figurehead retains horizontal body size but lower, photo-proportional crown',()=>{
- assert.match(art,/s.scale.y=.55/);
- assert.match(art,/body.scale.set\(1.02, 0.78, 1.42\)/);
- assert.match(art,/s.position.set\(0, 0.86, 4.32\)/);
+test('bridge lamps, piers and chains keep the ratios measured in the photographs',()=>{
+ const globeTop=(pier.lampAboveDeck+.23)/pier.topAboveDeck;
+ assert.ok(globeTop>1.65&&globeTop<1.95,'globe top to pier top '+globeTop);
+ const chain=pier.chainAtPier/pier.topAboveDeck;
+ assert.ok(chain>.6&&chain<.8,'chain springs from about seven tenths up the pier '+chain);
+ assert.ok(pier.chainLow<.3,'chain brushes the deck at midspan');
+ const doc=read('docs/GARDEN-PHOTO-RATIOS.md');
+ assert.match(doc,/artistically stylized/i);
 });

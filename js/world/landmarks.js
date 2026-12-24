@@ -10,7 +10,7 @@ import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE, STATE_HOUSE } from './boston-landma
 import { toast } from '../ui/hud.js';
 import { registerSeat } from '../systems/seating.js';
 import { branchSurfaceHeight } from '../systems/collision.js';
-import { SWAN_SEATS } from './swan-passengers.js';
+import { createSwanBoat } from './swan-boat.js';
 import { GARDEN_ART } from './garden-art-facts.js';
 import { DUCKLING_COUNT, DUCKLING_YAW, MOTHER_RADIUS, DUCKLING_RADIUS, ducklingPose } from './ducklings-layout.js';
 import { GARDEN_BRIDGE,GARDEN_BRIDGE_PIER,GARDEN_DOCK,gardenBridgeRamp,gardenBridgeHeight } from './garden-lagoon-layout.js';
@@ -782,9 +782,10 @@ function buildBridge(scene) {
   const b=GARDEN_BRIDGE,c=b.x,h=b.halfLength,n=48,w=b.halfWidth;
   const deckMat=new THREE.MeshStandardMaterial({
     color:0xd9d4c8,roughness:.85,side:THREE.DoubleSide});
-  const cableMat=new THREE.MeshStandardMaterial({
-    color:0x3c4147,metalness:.75,roughness:.45});
-  const railMat=white;
+  // One pale blue-green paint covers the rails, chains and lamp posts in
+  // every reference photograph (docs/GARDEN-PHOTO-RATIOS.md).
+  const railMat=new THREE.MeshStandardMaterial({color:0x9cc4cc,roughness:.6});
+  const cableMat=railMat;
   function sheet(yOffset,material,flag){
     const vertices=[],indices=[];
     for(let i=0;i<n;i++){
@@ -921,12 +922,15 @@ function buildBridge(scene) {
       const pier=box(PI.width,top-PI.submergedBase,PI.width,
         granite,x,(top+PI.submergedBase)/2,zSide,scene);
       pier.userData.scurryGardenBridgePier=true;
+      // Moulded cap, inside the collider's height.
+      box(PI.width+.2,.12,PI.width+.2,granite,x,top-.06,zSide,scene);
+      box(PI.width+.1,.12,PI.width+.1,granite,x,top-.18,zSide,scene);
       S.solids.push({x,z:zSide,r:PI.width*Math.SQRT2/2+.02,
         minY:PI.submergedBase,maxY:top,isGardenBridgePier:true});
       // The genuine photo silhouette is a tall STONE pier with a
       // separate slender iron globe-lamp spindle. Both surfaces are
       // actual Y-bounded solids (no untouchable lamppost art).
-      const stemTop=base+PI.lampAboveDeck-.2;
+      const stemTop=base+PI.lampAboveDeck-.21;
       const stemLength=stemTop-top;
       if(!(stemLength>.5))throw Error('lamp stem submerged in granite');
       const stem=cyl(.06,.085,stemLength,cableMat,
@@ -936,41 +940,44 @@ function buildBridge(scene) {
         isGardenBridgeLampStem:true});
     }
   }
-  function cableY(x){
-    const u=Math.min(1,Math.abs(x-c)/PI.offset);
-    const centre=gardenBridgeHeight(c)+PI.cableAboveCrest;
-    const tower=gardenBridgeHeight(c+PI.offset)+PI.cableAbovePierDeck;
-    return centre+(tower-centre)*u*u;
-  }
-  for(const zSide of [-2.6,2.6]){
-    const pts=[
-      new THREE.Vector3(c-h-1,2.25,zSide),
-      new THREE.Vector3(c-PI.offset,cableY(c-PI.offset),zSide),
-    ];
-    for(let i=1;i<32;i++){
-      const x=c-PI.offset+i*(2*PI.offset)/32;
-      pts.push(new THREE.Vector3(x,cableY(x),zSide));
-    }
-    pts.push(new THREE.Vector3(c+PI.offset,cableY(c+PI.offset),zSide),
-      new THREE.Vector3(c+h+1,2.25,zSide));
-    const tube=new THREE.Mesh(new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3(pts),96,.045,6),cableMat);
-    tube.castShadow=true;scene.add(tube);
-    for(let dx=-15;dx<=15;dx+=3){
-      const x=c+dx,low=gardenBridgeHeight(x)+.92,top=cableY(x);
-      const len=top-low;
-      if(len<.03)continue;
-      const rod=new THREE.Mesh(new THREE.CylinderGeometry(.02,.02,1,5),cableMat);
-      rod.scale.y=len;rod.position.set(x,low+len/2,zSide);
-      scene.add(rod);
+  // The chains hang from seven tenths of the way up each pier, brush the deck
+  // at midspan and run down again to the abutments, outside the railing.
+  // `drop` is 0 at a low point and 1 at a pier.
+  const chainY=(x,drop)=>gardenBridgeHeight(x)+PI.chainLow+
+    (PI.chainAtPier-PI.chainLow)*drop*drop;
+  const rods=[];
+  for(const zSide of [-PI.chainZ,PI.chainZ]){
+    for(const [from,to,low] of [[-h,-PI.offset,-h],[-PI.offset,PI.offset,0],[PI.offset,h,h]]){
+      const reach=PI.offset-Math.abs(low)||PI.offset, pts=[];
+      const drop=dx=>Math.min(1,Math.abs((dx-low)/reach));
+      for(let i=0;i<=24;i++){
+        const dx=from+(to-from)*i/24;
+        pts.push(new THREE.Vector3(c+dx,chainY(c+dx,drop(dx)),zSide));
+      }
+      const chain=new THREE.Mesh(new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(pts),48,.06,6),cableMat);
+      chain.castShadow=true;scene.add(chain);
+      // Hangers rise only where the chain is above the top rail.
+      for(let dx=Math.ceil(from/1.5)*1.5;dx<=to;dx+=1.5){
+        const y=chainY(c+dx,drop(dx)),rail=gardenBridgeHeight(c+dx)+.92;
+        if(y-rail>.08&&Math.abs(Math.abs(dx)-PI.offset)>.6)
+          rods.push([c+dx,rail,y,zSide]);
+      }
     }
   }
+  const hangers=new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(.02,.02,1,5),cableMat,rods.length);
+  rods.forEach(([x,y0,y1,z],i)=>{
+    m.position.set(x,(y0+y1)/2,z);m.scale.set(1,y1-y0,1);m.updateMatrix();
+    hangers.setMatrixAt(i,m.matrix);
+  });
+  hangers.frustumCulled=false;scene.add(hangers);
   const lampTex=glowTex();
   for(const offset of [-PI.offset,PI.offset])for(const zSide of [-PI.z,PI.z]){
     const x=c+offset,y=gardenBridgeHeight(x)+PI.lampAboveDeck;
     const bulbMat=new THREE.MeshStandardMaterial({
       color:0xd8d4c4,emissive:0xffb45e,emissiveIntensity:0});
-    const bulb=new THREE.Mesh(new THREE.SphereGeometry(.2,8,6),bulbMat);
+    const bulb=new THREE.Mesh(new THREE.SphereGeometry(.23,12,9),bulbMat);
     bulb.position.set(x,y,zSide);scene.add(bulb);
     const sprite=new THREE.Sprite(new THREE.SpriteMaterial({
       map:lampTex,color:0xffbe78,transparent:true,opacity:0,depthWrite:false}));
@@ -1009,170 +1016,12 @@ function buildBridge(scene) {
 }
 
 // --- swan boats on the lagoon ---
-// Rebuilt v0.6.11: the old boats were a slab hull, three bench backs and
-// a neck of stacked cylinders. Now: an extruded plan-view hull with a
-// raked bow, open red passenger bench rows, and the
-// full mute swan at the stern - S-curve neck (one swept tube), folded
-// wings, black knob + mask, orange beak. The boats DRIFT: each runs a
-// slow ellipse on its own lobe of the lagoon (daycycle owns the motion
-// via userData.drift), never crossing the bridge or the goose deck.
-const swanBlack = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.55 });
-const swanBeak = new THREE.MeshStandardMaterial({ color: 0xe07b28, roughness: 0.55 });
-// Real Swan Boats have OPEN red benches and a green hull, not a canopy.
-const benchRed = new THREE.MeshStandardMaterial({color:0xa93529,roughness:.84});
+// The hull, swan, benches and riders live in swan-boat.js. The boats DRIFT:
+// each runs a slow ellipse on its own lobe of the lagoon (daycycle owns the
+// motion via userData.drift), never crossing the bridge or the goose deck.
 function buildSwanBoats(scene) {
-  const boatMat = new THREE.MeshStandardMaterial({color:0x275a40,roughness:.62});
-  const bootMat = new THREE.MeshStandardMaterial({color:0x182f28,roughness:.76});
-  const deckMat = new THREE.MeshStandardMaterial({ map: plankTex(), roughness: 0.9 });
-
-  // plan-view hull outline (shape y = -world z: bow at shape +y)
-  const hullShape = new THREE.Shape();
-  hullShape.moveTo(0, 4.8);
-  hullShape.quadraticCurveTo(0.95, 4.5, 1.58, 3.3);
-  hullShape.lineTo(1.75, -3.5);
-  hullShape.quadraticCurveTo(1.76, -4.25, 1.45, -4.45);
-  hullShape.lineTo(-1.45, -4.45);
-  hullShape.quadraticCurveTo(-1.76, -4.25, -1.75, -3.5);
-  hullShape.lineTo(-1.58, 3.3);
-  hullShape.quadraticCurveTo(-0.95, 4.5, 0, 4.8);
-  const hullGeo = new THREE.ExtrudeGeometry(hullShape, { depth: 0.72, bevelEnabled: false });
-  hullGeo.rotateX(-Math.PI / 2);
-
-  function swan(g) {
-    const s = new THREE.Group();
-    // body + breast + folded wings + upswept tail
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 14, 11), white);
-    body.scale.set(1.02, 0.78, 1.42); body.position.set(0, 0.42, 0.1); body.castShadow = true; s.add(body);
-    const breast = new THREE.Mesh(new THREE.SphereGeometry(0.34, 11, 9), white);
-    breast.scale.set(0.9, 1.05, 0.9); breast.position.set(0, 0.62, -0.55); breast.castShadow = true; s.add(breast);
-    for (const sx of [-1, 1]) {
-      // wings carried RAISED and arched (v0.6.28): the boats' swan
-      // copies the mute swan's display pose - swept up off the back,
-      // not folded flat. That raised shell is the silhouette you can
-      // read from across the Garden.
-      const wing = new THREE.Mesh(new THREE.SphereGeometry(0.5, 11, 9), white);
-      wing.scale.set(0.3, 0.78, 1.2);
-      wing.position.set(sx * 0.5, 0.82, 0.16);
-      wing.rotation.z = -sx * 0.3; wing.rotation.x = -0.52;
-      wing.castShadow = true; s.add(wing);
-    }
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 8), white);
-    tail.position.set(0, 0.78, 0.98); tail.rotation.x = 0.93; tail.castShadow = true; s.add(tail);
-    // the S-neck: one swept tube, base at the breast, crown curving back
-    const neckPts = [
-      new THREE.Vector3(0, 0.62, -0.52), new THREE.Vector3(0, 1.15, -0.72),
-      new THREE.Vector3(0, 1.7, -0.62), new THREE.Vector3(0, 2.18, -0.7),
-      new THREE.Vector3(0, 2.46, -0.9),
-    ];
-    const neck = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(neckPts), 20, 0.155, 9), white);
-    neck.castShadow = true; s.add(neck);
-    // head + mute-swan face: black mask + knob, orange beak tipped down
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 11, 9), white);
-    head.scale.set(0.78, 0.82, 1.35); head.position.set(0, 2.5, -0.98); head.castShadow = true; s.add(head);
-    const mask = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 7), swanBlack);
-    mask.scale.set(0.95, 0.75, 0.7); mask.position.set(0, 2.51, -1.1); s.add(mask);
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), swanBlack);
-    knob.position.set(0, 2.61, -1.04); s.add(knob);
-    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.4, 8), swanBeak);
-    beak.rotation.x = -Math.PI / 2 + 0.3; beak.position.set(0, 2.44, -1.22); s.add(beak);
-    s.position.set(0, 0.86, 4.32);
-    // Photo-based relative correction: keep the recognizable full-width
-    // carved white swan, but reduce its formerly over-tall S-neck/figure
-    // relative to the five open passenger bench rows. This ALSO lowers
-    // the actual underbridge mesh and must pass the full physical sweep.
-    s.scale.y=.55;
-    g.add(s);
-  }
-
   function boat(drift) {
-    const g = new THREE.Group();
-    const hull = new THREE.Mesh(hullGeo, boatMat);
-    hull.castShadow = true; hull.receiveShadow = true;
-    hull.userData.scurrySwanHull=true;g.add(hull);
-    const rail = new THREE.Mesh(hullGeo, darkWood);
-    rail.scale.set(1.045, 1, 1.03); rail.position.y = 0.7; rail.scale.y = 0.16; g.add(rail);
-    // waterline band (v0.6.31): the real boats sit on a dark-painted
-    // bottom; the flat white hull side used to run straight into the
-    // water. A squashed dark copy of the hull at the base - same
-    // trick as the rail cap above it, mirrored to the bottom.
-    const boot = new THREE.Mesh(hullGeo, bootMat);
-    boot.scale.set(1.03, 0.3, 1.02); boot.position.y = 0.01; g.add(boot);
-    const deck = new THREE.Mesh(new THREE.ShapeGeometry(hullShape), deckMat);
-    deck.geometry.rotateX(-Math.PI / 2);
-    deck.scale.set(0.94, 1, 0.97); deck.position.y = 0.73; deck.receiveShadow = true; g.add(deck);
-    // bench rows facing the bow (-z): seat + leaning back + side stringers
-    for (let i = 0; i < 5; i++) {
-      const bz = -2.4 + i * 1.1;
-      const seat=box(2.9,.09,.5,benchRed,0,1.0,bz,g);
-      seat.userData.scurrySwanSeat=true;
-      const back=box(2.9,.55,.09,benchRed,0,1.3,bz+.29,g);
-      back.rotation.x=-.12;back.userData.scurrySwanSeatBack=true;
-      for(const sx of [-1.35,1.35])
-        box(.08,.27,.5,darkWood,sx,.86,bz,g,false);
-    }
-    // Actual open side rails, no invented white canopy or canvas.
-    for(const sx of [-1.51,1.51]){
-      box(.055,.055,6.4,darkWood,sx,1.45,-.14,g,false);
-      for(const pz of [-2.7,-1.6,-.5,.6,1.7,2.6])
-        box(.07,.6,.07,darkWood,sx,1.13,pz,g,false);
-    }
-    // Actual operator literature: five rows hold ~20 guests. Four
-    // distinct people per bench remain TWO shared instanced draw calls,
-    // not 120 independent meshes across this three-boat game fleet.
-    const shape=new THREE.SphereGeometry(1,8,6);
-    const torsos=new THREE.InstancedMesh(shape,new THREE.MeshStandardMaterial({
-      color:0xffffff,roughness:1}),SWAN_SEATS.length);
-    const heads=new THREE.InstancedMesh(shape,new THREE.MeshStandardMaterial({
-      color:0xffffff,roughness:.95}),SWAN_SEATS.length);
-    const colors=[0x456d81,0x907153,0x7d4a4a,0x69745c,0xb18a5e,
-      0x54706d,0x686178,0x953f34,0x426287,0x7c716a];
-    const skins=[0xd7ae88,0x8c5e42,0xf0c7a2,0xbd9275,0x754a35];
-    const matrix=new THREE.Object3D();
-    SWAN_SEATS.forEach((s,i)=>{
-      matrix.position.set(s.x,1.40,s.z);matrix.scale.set(.22,.33,.16);
-      matrix.updateMatrix();torsos.setMatrixAt(i,matrix.matrix);
-      torsos.setColorAt(i,new THREE.Color(colors[i%colors.length]));
-      matrix.position.set(s.x,1.85,s.z);matrix.scale.set(.135,.155,.13);
-      matrix.updateMatrix();heads.setMatrixAt(i,matrix.matrix);
-      const skinIndex=(((i+Math.floor(drift.ph*10))%skins.length)+skins.length)%skins.length;
-      heads.setColorAt(i,new THREE.Color(skins[skinIndex]));
-    });
-    torsos.userData.scurrySwanPassengerTorso=true;
-    heads.userData.scurrySwanPassengerHead=true;
-    torsos.instanceMatrix.needsUpdate=true;heads.instanceMatrix.needsUpdate=true;
-    if(torsos.instanceColor)torsos.instanceColor.needsUpdate=true;
-    if(heads.instanceColor)heads.instanceColor.needsUpdate=true;
-    torsos.castShadow=false;heads.castShadow=false;
-    g.add(torsos,heads);
-    // Pedal operator behind the seats. This actor turns toward a peeking
-    // squirrel during a glance; detection now has a visible source.
-    const operator=new THREE.Group();
-    operator.position.set(0,0,2.95);
-    const crewCloth=new THREE.MeshStandardMaterial({color:0x274d42,roughness:1});
-    box(.52,.54,.31,crewCloth,0,1.43,0,operator,false);
-    const crewFace=new THREE.Mesh(new THREE.SphereGeometry(.145,10,8),
-      new THREE.MeshStandardMaterial({color:0xb88b69,roughness:1}));
-    crewFace.position.set(0,1.84,-.08);operator.add(crewFace);
-    box(.34,.08,.28,darkWood,0,2.0,-.07,operator,false);
-    // A tiny real pedalling rig in front of the operator's shoes. The
-    // historic pedal wheel is hidden under the swan; do not fabricate an
-    // external wheel. Two shoes cycle opposite one another, anchored
-    // to actual visible geometries via daycycle's shared pure crank rule.
-    const axle=cyl(.045,.045,.45,greenMetal,0,.87,-.22,operator,8);
-    axle.rotation.z=Math.PI/2;
-    const pedalFeet=[];
-    for(const side of [0,1]){
-      const foot=box(.20,.13,.36,darkWood,side?+.18:-.18,
-        side?.82:1.06,-.22,operator);
-      foot.userData.scurrySwanPedalFoot=true;
-      pedalFeet.push(foot);
-    }
-    operator.userData.pedalFeet=pedalFeet;
-    g.add(operator);g.userData.operator=operator;
-    // stern deck the swan rides on
-    box(3.3, 0.14, 1.7, deckMat, 0, 0.8, 3.85, g);
-    swan(g);
+    const g = createSwanBoat((S.boats || []).length);
     g.userData.bobPhase = Math.random() * 6;
     g.userData.drift = drift;
     const p0 = driftPoint(drift, 0);

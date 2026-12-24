@@ -611,23 +611,43 @@ if (qaLocal) {
     surveySwanFleet:()=>{
       if(S.boats?.length!==3)throw Error('expected 3 real Swan Boats');
       return S.boats.map(boat=>{
-        const seats=boat.children.filter(m=>m.userData.scurrySwanSeat);
-        const backs=boat.children.filter(m=>m.userData.scurrySwanSeatBack);
-        const hulls=boat.children.filter(m=>m.userData.scurrySwanHull);
-        const bounds=new THREE.Box3().setFromObject(boat);
+        // Everything fixed is one merged mesh. Read each named part back out
+        // of its real index range, in boat-local metres.
+        const body=boat.children.find(m=>m.userData.scurrySwanBody);
+        const pos=body.geometry.attributes.position,col=body.geometry.attributes.color;
+        const index=body.geometry.index,v=new THREE.Vector3();
+        const part=name=>(body.geometry.userData.parts[name]||[]).map(({start,count})=>{
+          const box=new THREE.Box3();
+          for(let i=start;i<start+count;i++)
+            box.expandByPoint(v.fromBufferAttribute(pos,index.getX(i)));
+          return {box,color:new THREE.Color().fromBufferAttribute(col,index.getX(start)).getHex()};
+        });
+        const whole=parts=>parts.reduce((all,p)=>all.union(p.box),new THREE.Box3());
+        const seats=part('seat'),hulls=part('hull'),swan=whole(part('swan')),deck=whole(part('deck'));
         const passengers=boat.children.find(m=>m.userData.scurrySwanPassengerTorso);
         const heads=boat.children.find(m=>m.userData.scurrySwanPassengerHead);
-        const feet=boat.userData.operator?.userData.pedalFeet||[];
-        const delta=feet.length===2?Math.hypot(
-          feet[0].position.y-feet[1].position.y,
-          feet[0].position.z-feet[1].position.z):0;
-        return {seats:seats.length,backs:backs.length,hulls:hulls.length,
-          passengers:passengers?.count??0,passengerHeads:heads?.count??0,
-          pedalFeet:feet.length,pedalSeparation:delta,
-          seatColor:seats[0]?.material.color.getHex(),
-          hullColor:hulls[0]?.material.color.getHex(),
-          height:bounds.max.y-bounds.min.y,
-          roofMeshCount:boat.children.filter(m=>m.userData.scurrySwanRoof).length};
+        const m=new THREE.Matrix4(),at=new THREE.Vector3(),q=new THREE.Quaternion(),size=new THREE.Vector3();
+        let headTops=0,seated=0;
+        for(let i=0;i<heads.count;i++){
+          heads.getMatrixAt(i,m);m.decompose(at,q,size);headTops+=(at.y+size.y)/heads.count;
+          passengers.getMatrixAt(i,m);at.setFromMatrixPosition(m);
+          if(seats.some(({box})=>at.x>box.min.x&&at.x<box.max.x&&at.z>box.min.z&&
+            at.z<box.max.z&&Math.abs(at.y-box.max.y)<.01))seated++;
+        }
+        const operator=boat.userData.operator,feet=operator.userData.pedalFeet;
+        const crew=new THREE.Box3().setFromObject(operator.children[0]);
+        boat.worldToLocal(crew.max);
+        const above=y=>y-deck.max.y;
+        return {seats:seats.length,backs:part('back').length,hulls:hulls.length,
+          passengers:passengers.count,passengerHeads:heads.count,seated,
+          pedalFeet:feet.length,pedalSeparation:Math.hypot(
+            feet[0].position.y-feet[1].position.y,feet[0].position.z-feet[1].position.z),
+          seatColor:seats[0].color,hullColor:hulls[0].color,
+          operatorBehindNeck:operator.position.z-swan.min.z,
+          swanToRider:above(swan.max.y)/above(headTops),
+          operatorToSwan:above(crew.max.y)/above(swan.max.y),
+          swanHeight:above(swan.max.y),freeboard:deck.max.y,
+          drawCalls:(()=>{let n=0;boat.traverse(o=>{n+=o.isMesh?1:0;});return n;})()};
       });
     },
     surveyGardenLagoon:()=>{

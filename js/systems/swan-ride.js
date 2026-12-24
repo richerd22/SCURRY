@@ -4,6 +4,7 @@
 import { S } from '../state.js';
 import { clearPlayerInput } from './player.js';
 import { toast } from '../ui/hud.js';
+import { SWAN_DECK_Y } from '../world/swan-passengers.js';
 import { swanRidePose, SWAN_RIDE_SECONDS, SWAN_DOCK } from './swan-ride-rules.js';
 
 let boat = null;
@@ -91,7 +92,7 @@ export function updateSwanRide(dt) {
   // NEVER feed moving hull coordinates through static terrain collision.
   const localX=.5,localZ=-1.0,theta=boat.rotation.y;
   p.pos.set(boat.position.x+Math.cos(theta)*localX+Math.sin(theta)*localZ,
-    boat.position.y+.75,
+    boat.position.y+SWAN_DECK_Y+.02,
     boat.position.z-Math.sin(theta)*localX+Math.cos(theta)*localZ);
   p.vel.set(0,0,0);p.grounded=true;p.moving=false;p.sprinting=false;
   // Operator looks around for ~3 sec of every 12. Hiding is always safe;

@@ -453,16 +453,21 @@ async function checkGameplay() {
     const fleet=await page.evaluate(()=>window.__scurryQA.surveySwanFleet());
     assert.equal(fleet.length,3,'actual 3-boat fleet');
     for(const b of fleet){
-      assert.equal(b.seats,5);assert.equal(b.backs,5);assert.equal(b.hulls,1);
+      assert.equal(b.seats,5);assert.equal(b.backs,15,'three slats on each of five benches');
+      assert.equal(b.hulls,2,'two pontoons');
+      assert.equal(b.seated,20,'every rider sits on a drawn bench');
       assert.equal(b.passengers,20,'real five benches have four rider silhouettes each');
       assert.equal(b.passengerHeads,20,'every rendered torso has a visible head');
       assert.equal(b.pedalFeet,2,'stern operator has both real pedal shoe geometries');
       assert.ok(b.pedalSeparation>.2,
         'two pedals should oppose instead of both hovering in one static pose');
-      assert.equal(b.seatColor,0xa93529);assert.equal(b.hullColor,0x275a40);
-      assert.equal(b.roofMeshCount,0);
-      assert.ok(b.height>2.1&&b.height<3.1,
-        'photo-calibrated swan must not tower over open-air passenger heads '+b.height);
+      assert.equal(b.seatColor,0xa93529);assert.equal(b.hullColor,0x1f6a4c);
+      // Ranges bracket the photographs measured in docs/GARDEN-PHOTO-RATIOS.md.
+      assert.ok(b.swanToRider>1.19&&b.swanToRider<1.38,'swan crown to seated heads '+b.swanToRider);
+      assert.ok(b.operatorToSwan>.86&&b.operatorToSwan<1.02,'operator cap to swan crown '+b.operatorToSwan);
+      assert.ok(b.operatorBehindNeck>.8,'the operator sits behind the neck '+b.operatorBehindNeck);
+      assert.ok(b.freeboard<.45,'the deck rides low on its pontoons '+b.freeboard);
+      assert.ok(b.drawCalls<=6,'a boat stays cheap to draw '+b.drawCalls);
     }
     const lagoon=await page.evaluate(()=>window.__scurryQA.surveyGardenLagoon());
     assert.ok(lagoon.count>1600,'lagoon 3D water/island sampling density');
@@ -541,8 +546,9 @@ async function checkGameplay() {
     assert.ok(piers.maxYDiff<.001&&piers.maxXZDiff<.001&&piers.deepest<-.9&&
       piers.minLakebedEmbed>.12,
       'bridge pylons must root into ACTUAL rendered lakebed, not float: '+JSON.stringify(piers));
-    assert.ok(piers.lampRelativeHeight<3.7&&piers.pierRelativeHeight<2.75,
-      'game photo-proportion pass left the old five-metre decorative masts');
+    const lampRatio=(piers.lampRelativeHeight+.23)/piers.pierRelativeHeight;
+    assert.ok(lampRatio>1.65&&lampRatio<1.95&&piers.pierRelativeHeight<2.75,
+      'lamp and pier heights left the photographed ratio '+lampRatio);
     const lattice=await page.evaluate(()=>window.__scurryQA.surveyGardenBridgeLattice());
     assert.equal(lattice.instances,192,'two physically backed Victorian X bars per rail panel');
     assert.equal(lattice.railWalls,96,'all 48 panels × both rail sides registered');
@@ -909,7 +915,26 @@ async function checkGameplay() {
     assert.ok(Math.hypot(aboard1.pos.x-aboard0.pos.x,
       aboard1.pos.z-aboard0.pos.z)>.15,
       'stowaway must travel with an actually moving boat');
-    assert.ok(aboard1.pos.y>.65,'feet ride above the water, not below the lagoon');
+    // Measured against the drawn planks and the drawn water, not a fixed height.
+    const footing=await page.evaluate(async()=>{
+      const {S}=await import('/js/state.js'),THREE=await import('three');
+      const feet=S.player.pos,down=new THREE.Vector3(0,-1,0);
+      S.scene.updateMatrixWorld(true);
+      // A paw-sized patch: a single ray can fall between two planks.
+      let deck=-Infinity;
+      for(const dx of [-.08,0,.08])for(const dz of [-.08,0,.08]){
+        const ray=new THREE.Raycaster(new THREE.Vector3(feet.x+dx,feet.y+.3,feet.z+dz),down);
+        deck=Math.max(deck,ray.intersectObjects(S.boats,true)[0]?.point.y??-Infinity);
+      }
+      const lagoon=S.waterMeshes.filter(m=>m.userData.scurryLagoonWater);
+      return {feet:feet.y,deck,lagoons:lagoon.length,
+        water:lagoon[0].getWorldPosition(new THREE.Vector3()).y};
+    });
+    console.log('SWAN FOOTING '+JSON.stringify(footing));
+    assert.ok(Math.abs(footing.feet-footing.deck)<.06,
+      'the stowaway stands on the drawn deck '+JSON.stringify(footing));
+    assert.ok(footing.lagoons===1&&footing.feet-footing.water>.2,
+      'feet ride above the water, not below the lagoon '+JSON.stringify(footing));
     await page.keyboard.press('e');
     assert.equal((await get()).swan.hidden,false,'E peeks over the boat benches');
     await page.keyboard.press('e');
