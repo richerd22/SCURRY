@@ -58,13 +58,20 @@ function facadeCanvases() {
       d.fillStyle = 'rgba(120,100,80,' + (0.02 + R() * 0.05).toFixed(3) + ')';
       d.fillRect(col * 128, row * 128, 128, 128);
       const [x, y, w, h] = winRect(col, row);
-      d.fillStyle = cellHash(col + 9, row + 3) < 0.10 ? '#66727f' : '#2e3844';
-      d.fillRect(x, y, w, h);
-      d.fillStyle = 'rgba(255,255,255,0.10)';
-      d.fillRect(x, y, w, 10); // a lintel glint on every pane
+      // stone surround, sash and sky in the glass. The wall colour multiplies
+      // all of this, so it is drawn bright.
+      d.fillStyle = '#fffdf6'; d.fillRect(x - 9, y - 15, w + 18, 15); d.fillRect(x - 11, y + h, w + 22, 9); d.fillRect(x - 5, y, w + 10, h);
+      const sky = d.createLinearGradient(0, y, 0, y + h);
+      const shade = cellHash(col + 9, row + 3) < 0.3;
+      sky.addColorStop(0, '#a9c4dc'); sky.addColorStop(.55, '#6f8ba6'); sky.addColorStop(1, '#4f6478');
+      d.fillStyle = sky; d.fillRect(x, y, w, h);
+      if (shade) { d.fillStyle = '#e6dcc4'; d.fillRect(x, y, w, h * (.25 + cellHash(col, row + 7) * .3)); }
+      d.fillStyle = '#fffdf6'; d.fillRect(x, y + h / 2 - 2, w, 4); d.fillRect(x + w / 2 - 1.5, y, 3, h);
     }
-    d.fillStyle = 'rgba(70,60,50,0.25)';
-    d.fillRect(0, row * 128 - 2, 512, 3); // floor band
+    d.fillStyle = 'rgba(70,60,50,0.10)';
+    for (let y = row * 128 + 8; y < row * 128 + 128; y += 8) d.fillRect(0, y, 512, 1); // courses
+    d.fillStyle = 'rgba(70,60,50,0.3)';
+    d.fillRect(0, row * 128 - 2, 512, 4); // floor band
   }
   const glow = document.createElement('canvas'); glow.width = glow.height = 512;
   const n = glow.getContext('2d');
@@ -155,7 +162,7 @@ function buildCitgo(g) {
 
 // ------------------------------------------------------------ streets
 function buildStreets(g) {
-  const asphaltMat = new THREE.MeshLambertMaterial({ color: 0x33343a });
+  const asphaltMat = new THREE.MeshLambertMaterial({ color: 0x4b4d54 });
   const walkMat = new THREE.MeshLambertMaterial({ color: 0x8f8c84 });
   const stripeMat = new THREE.MeshLambertMaterial({ color: 0xd8d5cc });
   const unit = boxGeo();
@@ -227,7 +234,7 @@ function buildStreets(g) {
 function buildBlocks(g) {
   const {day,glow}=facadeCanvases();
   const map=new THREE.CanvasTexture(day);
-  map.colorSpace=THREE.SRGBColorSpace;
+  map.colorSpace=THREE.SRGBColorSpace; map.anisotropy=4;
   const emissiveMap=new THREE.CanvasTexture(glow);
   emissiveMap.colorSpace=THREE.SRGBColorSpace;
   const wall=new THREE.MeshLambertMaterial({map,emissiveMap,emissive:0xffc37a});

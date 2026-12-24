@@ -12,6 +12,7 @@ const boatPose = {};
 import { lagoonContains } from '../world/garden-lagoon-layout.js';
 import { dayGrade } from './daycycle-grade.js';
 import { postLampLevel } from '../world/post-lamps.js';
+import { waterClock, waterBank } from '../world/world.js';
 
 const DAY_LENGTH = 780; // seconds per full day (13 min) - a long golden evening
 
@@ -170,18 +171,23 @@ export function updateDaycycle(dt, reducedFx) {
   // toward cool night water as the lamps come up. The PMREM reflection does the
   // sky; this guarantees the pond/lagoon never reads as a black mirror at
   // dusk/night and picks up a lamp glint after dark.
+  // A bright noon horizon at dusk's gain turns the lagoon to milk, so the
+  // gain comes down as the sky comes up.
+  const skyLight = hemiMid.r * .2126 + hemiMid.g * .7152 + hemiMid.b * .0722;
+  const reflection = THREE.MathUtils.lerp(Math.min(2.3, .5 / Math.max(.05, skyLight)), 1.9, warmHaze);
+  waterBank.set(.2 + .42 * warmHaze, .33 + .2 * warmHaze, .27 + .29 * warmHaze);
   if (S.waterMat) {
     // Moonlit blue with only a trace of lamp warmth: more turned the whole
     // lagoon orange at midnight.
     S.waterMat.emissive.copy(hemiMid).lerp(pondNightSheen, lamp * .75).lerp(lampWarm, lamp * .05);
     S.waterMat.emissiveIntensity = 0.22 + lamp * 0.06;
-    S.waterMat.envMapIntensity = 2.3 - lamp * .8;
+    S.waterMat.envMapIntensity = reflection - lamp * .8 * reflection / 2.3;
   }
   if (S.frogPondMat) {
     const pond = S.frogPondMat;
     pond.emissive.copy(hemiMid).lerp(pondNightSheen, lamp);
     pond.emissiveIntensity = 0.22 - lamp * 0.13;
-    pond.envMapIntensity = 2.3 - lamp * 1.25;
+    pond.envMapIntensity = reflection - lamp * 1.25 * reflection / 2.3;
     pond.opacity = 0.93 + lamp * 0.055;
   }
   // grass tuft floor (v0.6.1): at low sun the tuft cards' unlit faces went
@@ -253,6 +259,7 @@ export function updateDaycycle(dt, reducedFx) {
   // detail map would have to ride the shared material into every
   // destination's water too. Value-only, like the foam.
   const waterRoughness = 0.13 + 0.018 * Math.sin(now * 0.7) * Math.sin(now * 0.23 + 0.8);
+  waterClock.value = now % 3600;
   if (S.waterMat) S.waterMat.roughness = waterRoughness;
   if (S.frogPondMat) S.frogPondMat.roughness = waterRoughness;
   // water volume (v0.6.28): when the eye dips under a pond/lagoon plane,

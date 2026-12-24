@@ -1,6 +1,51 @@
 import * as THREE from 'three';
 import { batchParts, enamel, finish, part, probeDestination } from './destination-craft.js';
 
+// Left field, 37 feet of green sheet steel, with the hand-operated scoreboard
+// at its foot. Slates hang in the innings already played.
+function monsterFace() {
+  const cv=document.createElement('canvas'); cv.width=2048; cv.height=512;
+  const c=cv.getContext('2d');
+  c.fillStyle='#2c6349'; c.fillRect(0,0,2048,512);
+  for (let x=0;x<2048;x+=64) for (let y=0;y<512;y+=128) {
+    c.fillStyle=(x/64+y/128)%2 ? 'rgba(255,255,255,.028)' : 'rgba(0,0,0,.035)'; c.fillRect(x,y,64,128);
+    c.fillStyle='rgba(8,30,20,.5)'; c.fillRect(x,y,2,128); c.fillRect(x,y,64,2);
+    c.fillStyle='rgba(200,225,205,.2)'; c.fillRect(x+2,y+2,1,124);
+  }
+  c.fillStyle='#1d4a35'; c.fillRect(0,0,2048,14);
+  c.fillStyle='#e9d9a0'; c.fillRect(0,14,2048,4);
+  c.textBaseline='middle';
+  const text=(word,x,y,px,align='center',fill='#f1ead2')=>{
+    c.font=`700 ${px}px "Barlow Condensed", "Arial Narrow", sans-serif`; c.textAlign=align; c.fillStyle=fill; c.fillText(word,x,y);
+  };
+  const slate=(word,x,y,w,h,fill)=>{
+    c.fillStyle='#0f2a1d'; c.fillRect(x,y,w,h); c.strokeStyle='#cfc7a4'; c.lineWidth=2; c.strokeRect(x+1,y+1,w-2,h-2);
+    if (word!=='') text(word,x+w/2,y+h/2+2,h*.82,'center',fill);
+  };
+  const L=300,T=258,W=1240,H=226;
+  c.fillStyle='#143a28'; c.fillRect(L,T,W,H); c.strokeStyle='#e6dcb4'; c.lineWidth=5; c.strokeRect(L,T,W,H);
+  for (let i=1;i<=9;i++) text(String(i),L+286+(i-1)*62,T+28,34);
+  ['R','H','E'].forEach((k,i)=>text(k,L+880+i*74,T+28,34,'center','#f3cf6b'));
+  [['VISITORS',[0,1,0,0,2,0,0],[3,7,1]],['BOSTON',[1,0,0,3,0,0,''],[4,9,0]]].forEach(([team,innings,total],r)=>{
+    const y=T+52+r*62; text(team,L+22,y+27,46,'left');
+    for (let i=0;i<9;i++) slate(innings[i]===undefined?'':String(innings[i]),L+260+i*62,y,52,54);
+    total.forEach((n,i)=>slate(String(n),L+850+i*74,y,60,54,'#f3cf6b'));
+  });
+  text('AT BAT',L+22,T+200,30,'left'); slate('7',L+116,T+180,46,38);
+  [['BALL',4,2,'#6fce7b'],['STRIKE',3,1,'#f3cf6b'],['OUT',3,2,'#e2604c']].reduce((x,[word,n,on,lit])=>{
+    text(word,x,T+200,30,'left'); x+=c.measureText(word).width+20;
+    for (let i=0;i<n;i++) { c.beginPath(); c.arc(x+12,T+199,12,0,7); c.fillStyle=i<on?lit:'#0c2116'; c.fill(); x+=34; }
+    return x+36;
+  },L+210);
+  // the operator's door and slots
+  c.fillStyle='#0d2418'; c.fillRect(L+1120,T+70,84,150); c.strokeStyle='#cfc7a4'; c.lineWidth=3; c.strokeRect(L+1120,T+70,84,150);
+  c.fillStyle='#e9c46a'; c.beginPath(); c.arc(L+1190,T+150,5,0,7); c.fill();
+  text('GREEN MONSTER',1024,120,92,'center','#e9dfb8'); text('FENWAY PARK   LEFT FIELD',1024,190,34,'center','#c9c39b');
+  text('310',1900,430,96,'center','#f1ead2');
+  const map=new THREE.CanvasTexture(cv); map.colorSpace=THREE.SRGBColorSpace; map.anisotropy=8;
+  return map;
+}
+
 export function buildBallpark(group, field, monster, lift) {
   const cream=finish(0xc0aa83), brick=finish(0x85544a), concrete=finish(0x8f8874);
   const green=finish(0x183d30), red=finish(0x803d34), dark=finish(0x24312c);
@@ -61,15 +106,17 @@ export function buildBallpark(group, field, monster, lift) {
       : Math.max(lift,monster.topY*t*t*(3-2*t));
     v.setXYZ(i,v.getX(i)+mx,y,z);
   }
+  // The climb is the wall: unroll its slope so the scoreboard is painted on the
+  // surface players see. Anything standing behind it is buried.
+  const uv=ramp.attributes.uv,rows=v.count/2,run=[0];
+  for (let i=rows-2;i>=0;i--) // from the warning track up
+    run.push(run.at(-1)+Math.hypot(v.getY(i*2)-v.getY(i*2+2),v.getZ(i*2)-v.getZ(i*2+2)));
+  const crest=run[rows-1-Array.from({length:rows},(_,i)=>i).findLast(i=>v.getZ(i*2)<=monster.faceZ)];
+  for (let i=0;i<rows;i++) for (const s of [0,1])
+    uv.setXY(i*2+s,s,Math.min(.995,run[rows-1-i]/crest));
   ramp.computeVertexNormals();
-  const deck=new THREE.Mesh(ramp,green); deck.receiveShadow=true; group.add(deck);
-  part(group,green,mx,3.51,monster.faceZ-.09,span,7.02,.15);
-  const sign=enamel(group,{title:'GREEN MONSTER',subtitle:'FENWAY PARK  /  LEFT FIELD',
-    ink:'#173c30',trim:'#d5c68b',width:16,height:3.6});
-  sign.position.set(mx,3.7,monster.faceZ+.02);
-  const board=enamel(group,{title:'BOSTON   •   VISITOR',subtitle:'  INNING   1  2  3  4  5  6  7  8  9   /   R   H   E',
-    ink:'#13291f',trim:'#b8b58c',width:8.8,height:2.18});
-  board.position.set(-24.4,1.6,monster.faceZ+.025);
+  const deck=new THREE.Mesh(ramp,new THREE.MeshStandardMaterial({map:monsterFace(),roughness:.86}));
+  deck.receiveShadow=true; group.add(deck);
   part(group,cream,mx,8.96,monster.backZ-.05,span,.11,.13);
   const posts=[];
   for (let x=monster.x0+.65;x<monster.x1;x+=1.7) posts.push([x,8.72,monster.backZ-.05,.08,.54,.11]);

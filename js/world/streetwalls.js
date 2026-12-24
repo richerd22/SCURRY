@@ -35,41 +35,59 @@ function instanced(geo, mat, items) {
 const boxGeo = () => new THREE.BoxGeometry(1, 1, 1);
 const planeGeo = () => new THREE.PlaneGeometry(1, 1);
 
-// ---------- city-facade relief (v0.6.31) ----------
-// The Boylston/Arlington rows share the ring's
-// cityFacade texture (textures.js: 7 cols x 16 rows of windows,
-// x = 14 + cx*34 w 18, y = 16 + ry*30 h 20, on a 256x512 canvas)
-// painted flat on the box. The Beacon/Tremont/Charles passes
-// (v0.6.18/21/23) proved the fence-line fix: real geometry over the
-// painted windows, positions derived from the texture's own grid.
-// This is that treatment for the cityFacade faces. NO rng anywhere
-// in here - the lit/dark split is a deterministic sequence, and the
-// seeded layouts in the builders below must not shift.
-// nrm names the face's outward normal; `fixed` is the wall plane's
-// coordinate on that axis, [cA, cB] the box centre on the other two
-// axes (width axis first), yBot/h the face's vertical span, w its
-// width. Panes sit 0.024 proud of the wall, stone frames 0.012.
-function cityRelief(arrays, seq, nrm, fixed, cA, cB, yBot, w, h) {
-  const pw = 18 / 256 * w * 0.82, ph = 20 / 512 * h * 0.82;
-  const fw = 23 / 256 * w, fh = 25 / 512 * h; // ~0.13 m trim border - Beacon's weight, not a panel
-  const sgn = (nrm === 'pz' || nrm === 'px') ? 1 : -1;
-  const fP = fixed + sgn * 0.024, fF = fixed + sgn * 0.012;
-  for (let cx = 0; cx < 7; cx++) {
-    const u = (14 + cx * 34 + 9) / 256;
-    for (let ry = 0; ry < 16; ry++) {
-      const vTop = (16 + ry * 30 + 10) / 512;
-      const y = yBot + h * (1 - vTop);
-      let a, rotY;
-      if (nrm === 'pz') { a = cA + (u - 0.5) * w; rotY = 0; }
-      else if (nrm === 'nz') { a = cA + (0.5 - u) * w; rotY = Math.PI; }
-      else if (nrm === 'px') { a = cB + (0.5 - u) * w; rotY = Math.PI / 2; }
-      else { a = cB + (u - 0.5) * w; rotY = -Math.PI / 2; } // 'nx'
-      const at = (f) => (nrm === 'pz' || nrm === 'nz') ? [a, y, f] : [f, y, a];
-      arrays.frame.push({ p: at(fF), s: [fw, fh, 1], ry: rotY });
-      const lit = (seq.n++ * 37) % 10 < 2;
-      (lit ? arrays.lit : arrays.dark).push({ p: at(fP), s: [pw, ph, 1], ry: rotY });
+// ---------- shopfront blocks: Tremont, Boylston and Arlington ----------
+// One party-wall unit: storefront and awning below, five floors of real
+// lintels, sills and panes above. Built facing local -x, then turned by ry.
+const newBlocks = () => ({ bodies: [[], [], []], cornices: [], caps: [], awnings: [], trims: [], dark: [], lit: [], seq: 0 });
+function shopBlock(out, { x, z, ry = 0, w, depth, h, base, body, tone, awning }) {
+  const c = Math.cos(ry), s = Math.sin(ry), k = w / 11, FRONT = -depth / 2;
+  const put = (list, lx, y, lz, size, extra) => list.push({ p: [x + lx * c + lz * s, y, z - lx * s + lz * c], s: size, ry, ...extra });
+  put(out.bodies[body], 0, base + h / 2, 0, [depth, h, w], { c: tone });
+  put(out.cornices, 0, base + h + 0.12, 0, [depth + 0.5, 0.5, w + 0.4]);
+  put(out.caps, 0, base + h + 0.55, 0, [depth - 0.3, 0.4, w - 0.3]);
+  put(out.awnings, FRONT - 0.95, base + h * 0.215 + 0.1, 0, [2.1, 0.09, 9.6 * k], { rz: 0.38, c: awning });
+  // Placed from the tremontFacade grid (cols px 15+i*61 ww 38, rows wy 46+i*57
+  // wh 38, 256x512 canvas over the unit). On the -x face canvas u runs to +z.
+  for (let i = 0; i < 5; i++) {
+    const wy = 46 + i * 57;
+    const topY = base + h * (1 - wy / 512), botY = base + h * (1 - (wy + 38) / 512);
+    for (const off of [-4.04, -1.42, 1.20, 3.82]) {
+      put(out.trims, FRONT - 0.05, topY + 0.13, off * k, [0.14, 0.24, 1.95 * k]);
+      put(out.trims, FRONT - 0.05, botY - 0.08, off * k, [0.2, 0.15, 1.9 * k]);
+      const lit = (out.seq++ * 37) % 10 < 2;
+      put(lit ? out.lit : out.dark, FRONT - 0.015, (topY + botY) / 2, off * k, [0.03, (topY - botY) - 0.05, 1.32 * k]);
     }
   }
+}
+const AWNINGS = [0x2e4a34, 0x6e2430, 0x24344e, 0x1c1c1e, 0x74552a];
+let blockMats = null;
+function sharedBlockMats() {
+  if (blockMats) return blockMats;
+  const lit = new THREE.MeshStandardMaterial({ color: 0x2a2118, emissive: 0xffc37a, emissiveIntensity: 0.12, roughness: 0.3 });
+  if (S.cityMats) S.cityMats.push(lit);
+  return blockMats = {
+    stone: new THREE.MeshStandardMaterial({ color: 0xb8ac96, roughness: 0.9 }),
+    cap: new THREE.MeshStandardMaterial({ color: 0x2e2c2a, roughness: 1 }),
+    awning: new THREE.MeshStandardMaterial({ roughness: 0.9 }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x232b36, roughness: 0.16, metalness: 0.35 }), lit,
+  };
+}
+function blockFacades(bases, seed) {
+  return bases.map((b, i) => {
+    const f = tremontFacade(seed + i * 7, b);
+    const m = new THREE.MeshStandardMaterial({
+      map: f.map, emissiveMap: f.emissiveMap, emissive: 0xffc37a,
+      emissiveIntensity: 0.12, roughness: 0.92,
+    });
+    if (S.cityMats) S.cityMats.push(m);
+    return m;
+  });
+}
+function addBlocks(scene, out, facades) {
+  const m = sharedBlockMats();
+  out.bodies.forEach((items, i) => { if (items.length) scene.add(instanced(boxGeo(), facades[i], items)); });
+  for (const [mat, items] of [[m.stone, out.cornices.concat(out.trims)], [m.cap, out.caps], [m.awning, out.awnings], [m.dark, out.dark], [m.lit, out.lit]])
+    if (items.length) scene.add(instanced(boxGeo(), mat, items));
 }
 
 // ---------- Beacon Street: the brownstone / bow-front row ----------
@@ -271,49 +289,19 @@ export function buildRingBlocks(scene) {
   }
 }
 
-// ---------- Boylston (south) + Arlington (west): lower-detail street rows ----------
-// Plain city-facade slabs at streetwall scale, varied heights and tones,
-// stone cornice strips - the parks' south and west faces get a street,
-// not a void. One instanced pass per material, like the ring.
+// ---------- Boylston (south) + Arlington (west) ----------
+// The streets that face the parks from the south and west: shops below,
+// brick, limestone and brownstone above.
 export function buildSouthWestRows(scene, groundHeight) {
-  const R = rng(20261120);
-  const bodies = [[], [], []], cornices = [], caps = [];
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xb8ac96, roughness: 0.9 });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x2e2c2a, roughness: 1 });
-  // fence-line relief (v0.6.31): these are the CLOSEST unreleved
-  // facades left - Boylston fronts stand 9 m off the south fence,
-  // Arlington's ~8 m off the Garden's west fence. Full treatment:
-  // stone frame + recessed pane on every cityFacade window (see
-  // cityRelief above; no rng, seeded layout untouched).
-  const relief = { frame: [], dark: [], lit: [] };
-  const reliefSeq = { n: 0 };
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0xa2967f, roughness: 0.9 });
-  const glassDarkMat = new THREE.MeshStandardMaterial({ color: 0x232b36, roughness: 0.16, metalness: 0.35 });
-  const glassLitMat = new THREE.MeshStandardMaterial({
-    color: 0x2a2118, emissive: 0xffc37a, emissiveIntensity: 0.12, roughness: 0.3,
-  });
-  if (S.cityMats) S.cityMats.push(glassLitMat);
-  function unit(cx, cz, w, d, frontGy, face) {
-    const v = (R() * 3) | 0, h = 10 + R() * 6, tone = 0.84 + R() * 0.26;
-    const base = frontGy - 0.6, col = new THREE.Color(tone, tone, tone).getHex();
-    bodies[v].push({ p: [cx, base + h / 2, cz], s: [w, h, d], c: col });
-    cornices.push({ p: [cx, base + h + 0.08, cz], s: [w + 0.3, 0.4, d + 0.3] });
-    caps.push({ p: [cx, base + h + 0.42, cz], s: [w - 0.2, 0.35, d - 0.2] });
-    if (face === 'nz') cityRelief(relief, reliefSeq, 'nz', cz - d / 2, cx, cz, base, w, h);
-    else if (face === 'px') cityRelief(relief, reliefSeq, 'px', cx + w / 2, cx, cz, base, d, h);
+  const R = rng(20261120), out = newBlocks();
+  function unit(x, z, ry, w, frontGy, lean) {
+    const body = (R() * 3) | 0, h = 13 + R() * 5 + lean, tone = 0.86 + R() * 0.14;
+    shopBlock(out, { x, z, ry, w, depth: 10, h, base: frontGy - 0.6, body,
+      tone: new THREE.Color(tone, tone, tone).getHex(), awning: AWNINGS[(R() * AWNINGS.length) | 0] });
   }
-  for (let x = -202; x + 13 <= 204; x += 13) { // Boylston: fronts face the parks (north)
-    unit(x + 6.5, 114, 13, 10, groundHeight(x + 6.5, 108), 'nz');
-  }
-  for (let z = -92; z + 13 <= 94; z += 13) { // Arlington: fronts face the Garden (east)
-    unit(-216, z + 6.5, 10, 13, groundHeight(-210, z + 6.5), 'px');
-  }
-  bodies.forEach((items, i) => { if (items.length) scene.add(instanced(boxGeo(), S.cityMats[i], items)); });
-  scene.add(instanced(boxGeo(), stoneMat, cornices));
-  scene.add(instanced(boxGeo(), capMat, caps));
-  if (relief.frame.length) scene.add(instanced(planeGeo(), frameMat, relief.frame));
-  if (relief.dark.length) scene.add(instanced(planeGeo(), glassDarkMat, relief.dark));
-  if (relief.lit.length) scene.add(instanced(planeGeo(), glassLitMat, relief.lit));
+  for (let x = -202; x + 13 <= 204; x += 13) unit(x + 6.5, 114, -Math.PI / 2, 13, groundHeight(x + 6.5, 108), 0);
+  for (let z = -92; z + 13 <= 94; z += 13) unit(-216, z + 6.5, Math.PI, 13, groundHeight(-210, z + 6.5), 1.5);
+  addBlocks(scene, out, blockFacades(['#8a5646', '#8d8371', '#6f5140'], 811));
 }
 
 // A paved strip along z, top and both kerb faces, that follows the ground.
@@ -345,18 +333,8 @@ function gradedStrip(minX, maxX, lift, groundHeight) {
 export function buildTremontRow(scene, groundHeight, lawnHeight) {
   const R = rng(20261121);
   const FRONT = 215.8, DEPTH = 9, CX = FRONT + DEPTH / 2;
-  const bases = ['#6b5a48', '#59524e', '#716354'];
-  const mats = bases.map((b, i) => {
-    const f = tremontFacade(711 + i * 7, b);
-    const m = new THREE.MeshStandardMaterial({
-      map: f.map, emissiveMap: f.emissiveMap, emissive: 0xffc37a,
-      emissiveIntensity: 0.12, roughness: 0.92,
-    });
-    if (S.cityMats) S.cityMats.push(m);
-    return m;
-  });
-  const stoneMat = new THREE.MeshStandardMaterial({ color: 0xb8ac96, roughness: 0.9 });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x2e2c2a, roughness: 1 });
+  const facades = blockFacades(['#6b5a48', '#59524e', '#716354'], 711);
+  const out = newBlocks();
   const concrete = new THREE.MeshStandardMaterial({ color: 0x9b968b, roughness: 0.95 });
   const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x33343a, roughness: 0.97 });
   const stripeMat = new THREE.MeshStandardMaterial({ color: 0xd8d5cc, roughness: 0.8 });
@@ -365,14 +343,6 @@ export function buildTremontRow(scene, groundHeight, lawnHeight) {
     color: 0x443b28, emissive: 0xffc37a, emissiveIntensity: 0.12, roughness: 0.4,
   });
   if (S.cityMats) S.cityMats.push(bulbMat);
-  const awnMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
-  const awnCols = [0x2e4a34, 0x6e2430, 0x24344e, 0x1c1c1e, 0x74552a];
-  // recessed office glass (v0.6.23), same trick as the Beacon panes
-  const glassDarkT = new THREE.MeshStandardMaterial({ color: 0x232b36, roughness: 0.16, metalness: 0.35 });
-  const glassLitT = new THREE.MeshStandardMaterial({
-    color: 0x2a2118, emissive: 0xffc37a, emissiveIntensity: 0.12, roughness: 0.3,
-  });
-  if (S.cityMats) S.cityMats.push(glassLitT);
 
   // The lawn mesh cuts corners where the hill bends; stay above it too.
   const paved = (x, z) => Math.max(groundHeight(x, z), lawnHeight(x, z));
@@ -428,48 +398,16 @@ export function buildTremontRow(scene, groundHeight, lawnHeight) {
   scene.add(instanced(wheelGeo, wheelMat, carWheels));
 
   // the streetwall row: 11 m units, storefront below, offices above
-  const bodies = [[], [], []], cornices = [], caps = [], awnings = [];
-  const trelLintels = [], trelSills = [];
-  const tpanesDark = [], tpanesLit = [];
-  let tpaneSeq = 0;
   for (let z = -99; z + 11 <= 99.5; z += 11) {
-    const cz = z + 5.5, v = (R() * 3) | 0, h = 15 + R() * 9;
+    const cz = z + 5.5, body = (R() * 3) | 0, h = 15 + R() * 9;
     const base = groundHeight(CX, cz) - 0.6, tone = 0.82 + R() * 0.3;
-    bodies[v].push({ p: [CX, base + h / 2, cz], s: [DEPTH, h, 11], c: new THREE.Color(tone, tone, tone).getHex() });
     // On the hill a stone footing carries the downhill end to the pavement.
     const foot = Math.min(groundHeight(CX, cz - 5.5), groundHeight(CX, cz + 5.5)) - 0.6;
-    if (base - foot > .3) cornices.push({ p: [CX, (foot + base) / 2, cz], s: [DEPTH + 0.2, base - foot + .1, 11] });
-    cornices.push({ p: [CX, base + h + 0.12, cz], s: [DEPTH + 0.5, 0.5, 11.4] });
-    caps.push({ p: [CX, base + h + 0.55, cz], s: [DEPTH - 0.3, 0.4, 10.7] });
-    awnings.push({
-      p: [FRONT - 0.95, base + h * 0.215 + 0.1, cz], s: [2.1, 0.09, 9.6], rz: 0.38,
-      c: awnCols[(R() * awnCols.length) | 0],
-    });
-    // fence-line relief (v0.6.21): the Beacon treatment extended - a real
-    // stone lintel + sill on every office window, placed from the
-    // tremontFacade grid (cols px 15+i*61 ww 38, rows wy 46+i*57 wh 38,
-    // 256x512 canvas over the 11 m unit). The front is the -x face, where
-    // canvas u runs toward +z. The storefront glass keeps its awnings.
-    // No R() calls here: the seeded row layout must not shift.
-    for (let i = 0; i < 5; i++) {
-      const wy = 46 + i * 57;
-      const topY = base + h * (1 - wy / 512), botY = base + h * (1 - (wy + 38) / 512);
-      for (const off of [-4.04, -1.42, 1.20, 3.82]) {
-        trelLintels.push({ p: [FRONT - 0.05, topY + 0.13, cz + off], s: [0.14, 0.24, 1.95] });
-        trelSills.push({ p: [FRONT - 0.05, botY - 0.08, cz + off], s: [0.2, 0.15, 1.9] });
-        const lit = (tpaneSeq++ * 37) % 10 < 2;
-        (lit ? tpanesLit : tpanesDark).push({ p: [FRONT - 0.015, (topY + botY) / 2, cz + off], s: [0.03, (topY - botY) - 0.05, 1.32] });
-      }
-    }
+    if (base - foot > .3) out.cornices.push({ p: [CX, (foot + base) / 2, cz], s: [DEPTH + 0.2, base - foot + .1, 11] });
+    shopBlock(out, { x: CX, z: cz, w: 11, depth: DEPTH, h, base, body,
+      tone: new THREE.Color(tone, tone, tone).getHex(), awning: AWNINGS[(R() * AWNINGS.length) | 0] });
   }
-  bodies.forEach((items, i) => { if (items.length) scene.add(instanced(boxGeo(), mats[i], items)); });
-  scene.add(instanced(boxGeo(), stoneMat, cornices));
-  scene.add(instanced(boxGeo(), capMat, caps));
-  scene.add(instanced(boxGeo(), awnMat, awnings));
-  if (trelLintels.length) scene.add(instanced(boxGeo(), stoneMat, trelLintels));
-  if (trelSills.length) scene.add(instanced(boxGeo(), stoneMat, trelSills));
-  if (tpanesDark.length) scene.add(instanced(boxGeo(), glassDarkT, tpanesDark));
-  if (tpanesLit.length) scene.add(instanced(boxGeo(), glassLitT, tpanesLit));
+  addBlocks(scene, out, facades);
 }
 
 // ---------- Charles Street: the streetscape between the parks ----------

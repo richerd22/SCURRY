@@ -141,6 +141,43 @@ function distToLines(lines, x, z) {
   return best;
 }
 
+// Small crossing wind ripples, and the dark line of trees a pond picks up at a
+// low angle. Both fade with distance so the far shore doesn't shimmer.
+export const waterClock = { value: 0 };
+export const waterBank = new THREE.Vector3(.2, .33, .27); // how dark that tree line reads; softer at sunset
+function rippleWater(shader, mat) {
+  takesSnow(shader, mat, 0);
+  shader.uniforms.uWaterTime = waterClock;
+  shader.uniforms.uBank = { value: waterBank };
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vPond;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPond = (modelMatrix * vec4(position, 1.)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec3 vPond;
+      uniform float uWaterTime;
+      uniform vec3 uBank;
+      vec2 wave(vec2 p, vec2 dir, float speed, float bend) {
+        return dir * cos(dot(p, dir) + uWaterTime * speed + bend);
+      }`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      vec3 toEye = cameraPosition - vPond;
+      float away = length(toEye), calm = 1. / (1. + away * .045);
+      float bend = sin(vPond.x * .31 + vPond.z * .17) * 2.1 + sin(vPond.z * .43 - vPond.x * .11) * 1.7;
+      vec2 slope = wave(vPond.xz, vec2(1.9, .8), 1.1, bend) * .024
+        + wave(vPond.xz, vec2(-1.3, 2.9), -1.5, bend * 1.4) * .017
+        + (wave(vPond.xz, vec2(6.1, -3.7), 2.3, bend * 2.) * .010
+        + wave(vPond.xz, vec2(3.3, 8.7), 2.9, -bend * 1.7) * .008) * smoothstep(26., 6., away)
+        + (wave(vPond.xz, vec2(15.1, 8.3), 3.7, bend * 3.1) * .0050
+        + wave(vPond.xz, vec2(-9.7, 19.4), 4.3, bend * 2.6) * .0042) * smoothstep(11., 2., away);
+      vec3 ripple = normalize(vec3(-slope.x * calm, 1., -slope.y * calm));
+      normal = normalize((viewMatrix * vec4(ripple, 0.)).xyz) * (gl_FrontFacing ? 1. : -1.);`)
+    .replace('#include <opaque_fragment>', `
+      float skyward = reflect(-toEye / away, ripple).y;
+      float open = smoothstep(.03, .5, skyward + slope.x * 1.4 + slope.y * 1.1);
+      outgoingLight *= mix(uBank, vec3(.92, .98, 1.), open);
+      #include <opaque_fragment>`);
+}
+
 export function inWater(x, z) {
   const F = MAP.frogPond;
   const df = ((x - F.x) / (F.rx - 2)) ** 2 + ((z - F.z) / (F.rz - 1.5)) ** 2;
@@ -281,6 +318,10 @@ export function buildWorld(scene) {
   const waterMat = new THREE.MeshStandardMaterial({ color: 0x2a5a68, transparent: true, opacity: 0.93, roughness: 0.13, metalness: 0.05, envMapIntensity: 2.3, emissive: 0x1a2440, emissiveIntensity: 0.22, side: THREE.DoubleSide });
   S.waterMat = waterMat;
   S.frogPondMat = waterMat.clone();
+  for (const mat of [S.waterMat, S.frogPondMat]) {
+    mat.onBeforeCompile = shader => rippleWater(shader, mat);
+    mat.customProgramCacheKey = () => 'park-water';
+  }
   for (const [e, y] of [[MAP.lagoon, 0.02], [MAP.frogPond, 0.06]]) {
     const isGarden=e===MAP.lagoon;
     const waterShape=isGarden?new THREE.Shape(
