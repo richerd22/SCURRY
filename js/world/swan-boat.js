@@ -201,12 +201,21 @@ function fleetGeometry() {
   return shared;
 }
 
+// Drawn as an instance of one, so every painted part of a boat runs the same
+// shader as its riders and a phone compiles that once.
+const UNDYED = new THREE.Color(1, 1, 1), HOME = new THREE.Matrix4();
+function painted(geometry, material) {
+  const mesh = new THREE.InstancedMesh(geometry, material, 1);
+  mesh.setMatrixAt(0, HOME); mesh.setColorAt(0, UNDYED);
+  return mesh;
+}
+
 const CLOTHES = [0x456d81, 0x907153, 0x7d4a4a, 0x69745c, 0xb18a5e, 0x54706d, 0x686178, 0x953f34, 0x426287, 0x7c716a];
 const SKINS = [0xd7ae88, 0x8c5e42, 0xf0c7a2, 0xbd9275, 0x754a35];
 
 export function createSwanBoat(variant = 0) {
   const f = fleetGeometry(), g = new THREE.Group();
-  const body = new THREE.Mesh(f.body, f.paint);
+  const body = painted(f.body, f.paint);
   body.castShadow = body.receiveShadow = true;
   body.userData.scurrySwanBody = true;
   const riders = new THREE.InstancedMesh(f.rider, f.cloth, SWAN_SEATS.length);
@@ -225,9 +234,9 @@ export function createSwanBoat(variant = 0) {
   // swan-ride.js turns this group when the operator looks round
   const operator = new THREE.Group();
   operator.position.set(0, SWAN_OPERATOR.y, SWAN_OPERATOR.z);
-  operator.add(new THREE.Mesh(f.operator, f.cloth));
+  operator.add(painted(f.operator, f.cloth));
   operator.userData.pedalFeet = [-.13, .13].map(x => {
-    const foot = new THREE.Mesh(f.foot, f.cloth);
+    const foot = painted(f.foot, f.cloth);
     foot.position.set(x, .94, -.22);
     foot.userData.scurrySwanPedalFoot = true;
     operator.add(foot);

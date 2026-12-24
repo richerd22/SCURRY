@@ -6,12 +6,12 @@ const src=readFileSync(new URL('../js/world/fence-layout.js',import.meta.url),'u
 const {PARK_FENCE_RUNS,makeParkFenceLayout,trimFenceRuns}=
   await import('data:text/javascript;base64,'+Buffer.from(src).toString('base64'));
 const flat=()=>0;
-test('twelve authored perimeter runs preserve all explicit crossings',()=>{
-  assert.equal(PARK_FENCE_RUNS.length,12);
+test('fifteen authored perimeter runs preserve all explicit crossings',()=>{
+  assert.equal(PARK_FENCE_RUNS.length,15);
   assert.deepEqual(PARK_FENCE_RUNS[0],[-38,-100,120,-100]);
   assert.deepEqual(PARK_FENCE_RUNS[1],[150,-100,203,-100]);
-  assert.deepEqual(PARK_FENCE_RUNS[9],[-62,-96,-62,-76]);
-  assert.deepEqual(PARK_FENCE_RUNS[10],[-62,-56,-62,20]);
+  assert.deepEqual(PARK_FENCE_RUNS[11],[-62,-96,-62,-76]);
+  assert.deepEqual(PARK_FENCE_RUNS[12],[-62,-56,-62,-24]);
   // Crossing positions must remain *absent* from any east/west fence panel.
   const {panels}=makeParkFenceLayout(flat);
   for (const z of [-100]) {

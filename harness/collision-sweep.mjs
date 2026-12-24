@@ -55,12 +55,12 @@ try {
     await page.evaluate(() => window.__scurryCollisionSweep.finish());
   };
 
-  const approach = async (name,x,z,yaw,steps,check,seedY=0,jump=false,walk=true) => {
-    await page.evaluate(({x,z,yaw,seedY}) => {
+  const approach = async (name,x,z,yaw,steps,check,seedY=0,jump=false,walk=true,perch=false) => {
+    await page.evaluate(({x,z,yaw,seedY,perch}) => {
       const qa=window.__scurryQA;
       qa.place(x,seedY,z,yaw);
-      window.__scurryCollisionSweep.prepareApproach(x,qa.state().floor,z,yaw);
-    },{x,z,yaw,seedY});
+      window.__scurryCollisionSweep.prepareApproach(x,perch ? seedY : qa.state().floor,z,yaw);
+    },{x,z,yaw,seedY,perch});
     if (walk) await page.keyboard.down('w');
     if (jump) await page.keyboard.down(' ');
     let trace;
@@ -127,6 +127,26 @@ try {
     assert.ok(end.z<-83.3,'the middle arch must let the squirrel through to the doors');
     assert.ok(Math.abs(end.y-start.y-2)<.12,'the doors stand on the portico floor');
   });
+  // The centre and south gates: across Charles Street from park to park, both ways.
+  for (const [name,z0,z1] of [['centre',-15,-18],['south',30,30]])
+    for (const [way,x0,x1,za,zb] of [['east',-70,-31,z0,z1],['west',-31,-70,z1,z0]])
+      await approach(`Charles Street ${name} gates ${way}`,x0,za,Math.atan2(x0-x1,za-zb),2400,({end,maxRise})=>{
+        assert.ok((end.x-x1)*Math.sign(x1-x0)>=0,'the crossing must run gate to gate, stopped at '+end.x);
+        assert.ok(maxRise<=.1,'the crossing must not pop the squirrel: '+maxRise);
+      });
+  // A gate leaf is solid iron, and its top rail holds a squirrel.
+  await approach('Gate leaf from the side',-36.6,-23,0,200,({start,end})=>{
+    assert.ok(end.z<start.z-1&&end.z>-25.47,'the open leaf must stop the squirrel, ended at '+end.z);
+  });
+  const leaf=await page.evaluate(async()=>{
+    const {makeGateLeaves}=await import('/js/world/entrance-layout.js');
+    const {groundHeight}=await import('/js/world/world.js');
+    return makeGateLeaves(groundHeight).find(l=>l.id==='common-charles-centre');
+  });
+  await approach('Gate leaf top rail',leaf.x0+.8,leaf.z0+.1,Math.atan2(leaf.x0-leaf.x1,leaf.z0-leaf.z1),40,({start,end})=>{
+    assert.ok(Math.abs(start.y-leaf.rail.y0)<.25,'the hinge end must hold the squirrel: '+start.y);
+    assert.ok(end.x>start.x+.5&&end.y<start.y&&end.y>leaf.rail.y1-.02,'the rail must carry it toward the latch');
+  },leaf.rail.y0,false,true,true);
   await portal('dive into the burrow','inBurrow');
   for (const [realm,label,flag] of [
     ['fenway','long west run','inFenway'],['garden','north run','inGarden'],
@@ -161,7 +181,7 @@ try {
   writeFileSync(out+'/collision-sweep.json',JSON.stringify({counts,incomplete,results,approaches,arenaGrid,errors},null,2));
   console.log('COLLISION SWEEP '+JSON.stringify({legs:results.length,incomplete,...counts}));
   const canopy = results.filter(row => row.kind === 'canopy').length;
-  assert.equal(results.length-canopy,62,'every roof, ledge and stage route must be walked both ways');
+  assert.equal(results.length-canopy,68,'every roof, ledge and stage route must be walked both ways');
   assert.equal(canopy,88,'all 44 limbs between the fitted crowns must be walked both ways');
   assert.deepEqual(errors,[]);
   assert.deepEqual({incomplete,...counts},{incomplete:0,penetration:0,snag:0,fallThrough:0});

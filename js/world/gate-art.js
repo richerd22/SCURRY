@@ -4,8 +4,45 @@
 import * as THREE from 'three';
 import { S } from '../state.js';
 import { toast } from '../ui/hud.js';
-import { makeParkEntranceLayout } from './entrance-layout.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeParkEntranceLayout, makeGateLeaves, GATE_LEAF } from './entrance-layout.js';
+
+// One iron leaf along +x from its hinge: stiles, bars between two rails, dog
+// bars at squirrel height, a ring frieze and a top rail that dips to the latch.
+export function gateLeafGeometry() {
+  const { width: W, hinge, latch } = GATE_LEAF, parts = [], top = x => hinge + (latch - hinge) * x / W;
+  const rod = (x, y0, y1, r) => parts.push(new THREE.CylinderGeometry(r, r, y1 - y0, r > .02 ? 6 : 3, 1, r < .02).translate(x, (y0 + y1) / 2, 0));
+  const spear = (x, y) => parts.push(new THREE.ConeGeometry(.034, .15, 4, 1, true).translate(x, y + .07, 0));
+  const rail = (y0, y1, h) => {
+    const len = Math.hypot(W, y1 - y0);
+    parts.push(new THREE.BoxGeometry(len, h, .05).rotateZ(Math.atan2(y1 - y0, W)).translate(W / 2, (y0 + y1) / 2, 0));
+  };
+  rail(.12, .12, .07); rail(.62, .62, .045); rail(hinge - .3, latch - .3, .04); rail(hinge - .025, latch - .025, .05);
+  rod(.03, 0, hinge + .12, .045); rod(W - .03, .04, latch + .06, .035);
+  parts.push(new THREE.SphereGeometry(.07, 8, 6).translate(.03, hinge + .18, 0));
+  const n = 16;
+  for (let i = 1; i < n; i++) {
+    const x = i / n * W;
+    rod(x, .12, top(x) + .06, .014); spear(x, top(x) + .06);
+    if (i < n) rod(x - W / n / 2, .12, .66, .01);
+    parts.push(new THREE.TorusGeometry(.052, .01, 3, 8).translate(x - W / n / 2, top(x - W / n / 2) - .165, 0));
+  }
+  return mergeGeometries(parts.map(g => g.toNonIndexed()));
+}
+
 export function buildParkEntrances(scene, groundAt){
+  const leaves=makeGateLeaves(groundAt);
+  const iron=new THREE.MeshStandardMaterial({color:0x22252a,roughness:.54,metalness:.75});
+  const gates=new THREE.InstancedMesh(gateLeafGeometry(),iron,leaves.length);
+  leaves.forEach((leaf,i)=>{
+    // sheared, not tilted, so every bar stays plumb on a sloping sill
+    const [dx,dz]=[(leaf.x1-leaf.x0)/GATE_LEAF.width,(leaf.z1-leaf.z0)/GATE_LEAF.width];
+    gates.setMatrixAt(i,new THREE.Matrix4().set(dx,0,-dz,leaf.x0, (leaf.y1-leaf.y0)/GATE_LEAF.width,1,0,leaf.y0,
+      dz,0,dx,leaf.z0, 0,0,0,1));
+    S.walls.push(leaf.wall);S.platformSegments.push(leaf.rail);
+  });
+  gates.frustumCulled=false;gates.userData.scurryGates=true;
+  scene.add(gates);
   const {piers,signs}=makeParkEntranceLayout(groundAt);
   const granite=new THREE.MeshStandardMaterial({color:0xb7afa3,roughness:.94});
   const crown=new THREE.MeshStandardMaterial({color:0xcac1b3,roughness:.91});
@@ -38,7 +75,7 @@ export function buildParkEntrances(scene, groundAt){
     const p=piers[i];d.position.set(p.x,p.y+2.03,p.z);
   });
   // Explicit collision volumes stop the squirrel walking through the stone
-  // piers but do NOT span an entrance or add invisible iron gates.
+  // piers. The open leaves above carry their own thin walls.
   for(const p of piers)S.solidBoxes.push(p.collision);
   // Small plaques are code-rendered canvas text. Garden reference uses
   // PUBLIC GARDEN 1837, while Common reads BOSTON COMMON.

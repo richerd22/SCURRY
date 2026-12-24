@@ -106,7 +106,7 @@ async function checkScene(browser, pose, mobile = false, eye = 0.25, hour = 17.6
         });
       });
       assert.ok(mallHits[0] > 0, 'the Mall gravel apron must face up and render from above');
-      assert.ok(mallHits[1] > 0, 'the Mall gravel shoulder must face up and render from above');
+      assert.ok(mallHits[1] > 0, 'the Mall sett edging must face up and render from above');
     }
     if (pose === 'lamps' && hour === 0) {
       const lighting = await page.evaluate(async () => {
@@ -147,7 +147,7 @@ async function checkScene(browser, pose, mobile = false, eye = 0.25, hour = 17.6
         'Frog Pond must use a separate, subdued cool grade at midnight');
       assert.ok(lighting.poolLevel > 0, 'post-lamp ground pools must be lit at midnight');
       assert.equal(lighting.combinedMaterials, 3,
-        'lawn, gravel and shoulders must retain their surface detail under the post lamps');
+        'lawn, gravel and setts must retain their surface detail under the post lamps');
       assert.ok(lighting.fill < lighting.duskFill * 0.65,
         'midnight hemisphere fill must leave the ground noticeably darker than dusk');
     }

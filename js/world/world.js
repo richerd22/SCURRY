@@ -385,7 +385,7 @@ export function buildWorld(scene) {
 }
 
 // ---------- wet path ribbons ----------
-function applyGroundDetail(mat, detail, gravel) {
+function applyGroundDetail(mat, detail, gravel, setts = false) {
   mat.customProgramCacheKey = () => gravel ? 'gravel-detail' : 'lawn-detail';
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uDetail = { value: detail };
@@ -401,6 +401,42 @@ function applyGroundDetail(mat, detail, gravel) {
         : '#include <map_fragment>\nfloat grain = texture2D(uDetail, vGroundXZ * 0.5).r;\ndiffuseColor.rgb *= 0.69 + grain * 0.62;');
     if (gravel) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>',
       '#include <roughnessmap_fragment>\nroughnessFactor *= 0.72 + grain * 0.56;');
+    if (gravel) {
+      // Gravel and its stone edging share one program (a phone compiles it
+      // once); a uniform picks which of the two this surface is.
+      sh.uniforms.uSetts = { value: setts };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vSett;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvSett = uv;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vSett;\nuniform bool uSetts;')
+        .replace('#include <roughnessmap_fragment>', `
+          vec2 fine = fwidth(vSett);
+          float road = step(${MAP.charlesMinX}., vGroundXZ.x) * step(vGroundXZ.x, ${MAP.charlesMaxX}.);
+          if (uSetts) {
+            // Granite setts: staggered courses with dark joints and a tone per
+            // stone, blurred to one flat grey before they get small enough to shimmer.
+            float near = 1. - smoothstep(.03, .09, max(fine.x, fine.y)), stones = .8;
+            if (near > 0.) {
+              vec2 sett = vSett / vec2(.21, .14);
+              sett.x += mod(floor(sett.y), 2.) * .5;
+              vec2 joint = abs(fract(sett) - .5) * vec2(.21, .14), blur = fine + .004;
+              vec2 face = 1. - smoothstep(vec2(.092, .057) - blur, vec2(.092, .057) + blur, joint);
+              float tone = fract(sin(dot(floor(sett), vec2(12.9898, 78.233))) * 43758.5453);
+              stones = mix(.8, mix(.34, .74 + tone * .42, face.x * face.y), near);
+            }
+            diffuseColor.rgb *= stones;
+          }
+          // Where a path meets Charles Street it becomes the roadway, with the
+          // zebra bars painted on it so they can't sink into it.
+          if (road > 0.) {
+            diffuseColor.rgb = vec3(.032, .034, .042) * (.7 + grain * .6);
+            if (!uSetts && abs(vSett.y) < 1.8) {
+              float bar = abs(fract((vGroundXZ.x + 57.8) / 2.6) - .5), soft = fine.x / 2.6 + .004;
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.62, .6, .55) * (.72 + grain * .45), 1. - smoothstep(.327 - soft, .327 + soft, bar));
+            }
+          }
+          #include <roughnessmap_fragment>`);
+    }
     addPostLampPools(sh);
     takesSnow(sh, mat, gravel ? .47 : 1); // trodden paths stay readable
   };
@@ -415,12 +451,10 @@ const wetPathMat = new THREE.MeshStandardMaterial({
   color: 0xc2a878, roughness: 0.68, metalness: 0, envMapIntensity: 0.5,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
 });
-// path shoulder (v0.6.27): a slightly wider, darker packed-earth ribbon
-// under every wet ribbon, seated lower. At squirrel height the wet
-// ribbons used to end in a floating 4 cm lip against the lawn; now the
-// path has an edge - gravel, then shoulder, then grass.
+// path edging: a slightly wider ribbon of granite setts under every gravel
+// ribbon, seated lower, so a path ends in stone before it ends in grass.
 const pathBorderMat = new THREE.MeshStandardMaterial({
-  color: 0x9a8256, roughness: 1,
+  color: 0xa39c90, roughness: .95,
   polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
 });
 // Paving is drawn over the lawn's triangles, so where a facet bulges above the
@@ -434,6 +468,7 @@ export function terrainDisc(cx, cz, r, mat, yOff = 0.045) {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
+    geo.attributes.uv.setXY(i, (i % 49) / 48 * Math.PI * 2 * r, Math.hypot(pos.getX(i), pos.getZ(i)));
     pos.setY(i, pavedHeight(cx + pos.getX(i), cz + pos.getZ(i), yOff));
   }
   geo.computeVertexNormals();
@@ -444,12 +479,12 @@ export function terrainDisc(cx, cz, r, mat, yOff = 0.045) {
 }
 function buildWetPaths(scene, detail) {
   applyGroundDetail(wetPathMat, detail, true);
-  applyGroundDetail(pathBorderMat, detail, true);
+  applyGroundDetail(pathBorderMat, detail, true, true);
   // one ribbon geometry over a set of polylines at a given half width
   // and seating height; resampled about every metre so it hugs the terrain
   function ribbonGeo(lines, W2, yOff) {
     const across = Math.ceil(W2 * 2);
-    const verts = [], norms = [], idx = [];
+    const verts = [], norms = [], uvs = [], idx = [];
     let vi = 0;
     function ribbon(line) {
       const pts = [];
@@ -459,8 +494,10 @@ function buildWetPaths(scene, detail) {
         for (let j = (i === 0 ? 0 : 1); j <= n; j++) pts.push([ax + (bx - ax) * j / n, az + (bz - az) * j / n]);
       }
       const start = vi;
+      let along = 0;
       for (let i = 0; i < pts.length; i++) {
         const [x, z] = pts[i];
+        if (i) along += Math.hypot(x - pts[i - 1][0], z - pts[i - 1][1]);
         const [px, pz] = pts[Math.max(0, i - 1)], [nx, nz] = pts[Math.min(pts.length - 1, i + 1)];
         let dx = nx - px, dz = nz - pz;
         const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
@@ -469,6 +506,7 @@ function buildWetPaths(scene, detail) {
           const s = 1 - 2 * k / across, vx = x + ox * s, vz = z + oz * s;
           verts.push(vx, pavedHeight(vx, vz, yOff), vz);
           norms.push(0, 1, 0);
+          uvs.push(along, s * W2);
         }
         vi += across + 1;
         if (i > 0) for (let k = 0; k < across; k++) {
@@ -481,6 +519,7 @@ function buildWetPaths(scene, detail) {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(norms, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geo.setIndex(idx);
     return geo;
   }
@@ -586,10 +625,11 @@ function buildPerimeter(scene) {
   }
   // Turn-of-century park fence vocabulary: thicker regular uprights,
   // close slender pickets, and spear-tip silhouettes readable at 25cm.
-  placeVertical(posts,new THREE.CylinderGeometry(.055,.07,1.09,7),1.09,.545);
+  // Thousands are always in view, so the shafts have no hidden end caps.
+  placeVertical(posts,new THREE.CylinderGeometry(.055,.07,1.09,7,1,true),1.09,.545);
   placeVertical(posts,new THREE.ConeGeometry(.078,.16,5),.16,1.17);
-  placeVertical(pickets,new THREE.CylinderGeometry(.018,.021,1.05,5),1.05,.525);
-  placeVertical(pickets,new THREE.ConeGeometry(.042,.115,5),.115,1.1075);
+  placeVertical(pickets,new THREE.CylinderGeometry(.018,.021,1.05,4,1,true),1.05,.525);
+  placeVertical(pickets,new THREE.ConeGeometry(.042,.115,4),.115,1.1075);
 
   // Two locally graded horizontal rails, top one matched exactly to the
   // physical jump-on platform at ground + .975m at each panel midpoint.
