@@ -40,3 +40,26 @@ test('limbs and roots take the bark of the tree they grow from',()=>{
   assert.match(read('js/world/trees.js'),/transparent = false; o\.material\.depthWrite = true; o\.material\.alphaTest/,'crowns must be opaque cutouts, or snow skips them');
   assert.match(read('js/systems/canopy.js'),/map: S\.elmBark\?\.map \|\| barkTex\(\)/);
 });
+test('Washington rides a sculpted horse on a pedestal players can climb the steps of',()=>{
+  const statue=read('js/world/statue.js'),landmarks=read('js/world/landmarks.js');
+  assert.match(statue,/FIGURES\.washington = washington;/);
+  assert.match(landmarks,/statueGroup\(\[\{ name: 'washington'/);
+  const steps=eval(landmarks.match(/const WASHINGTON_STEPS = (\[\[.*\]\]);/)[1]);
+  steps.forEach(([,,top],i)=>assert.ok(top-(steps[i-1]?.[2]??0)<=.25,'each step stays a step'));
+  assert.match(landmarks,/for \(const \[l, w, top\] of WASHINGTON_STEPS\)\s+S\.platformBoxes\.push/);
+});
+test('daylight cannot turn the lagoon to milk',()=>{
+  const day=read('js/systems/daycycle.js');
+  assert.match(day,/const reflection = THREE\.MathUtils\.lerp\(Math\.min\(2\.3, \.5 \/ Math\.max\(\.05, skyLight\)\)/);
+  for(const mat of ['S.waterMat','pond'])assert.ok(day.includes(mat+'.envMapIntensity = reflection'),mat+' must follow the sky');
+});
+test('all three shopping streets are built from one block with shops at the pavement',()=>{
+  const walls=read('js/world/streetwalls.js');
+  assert.equal(walls.match(/shopBlock\(out, \{/g).length,3); // the unit itself, the park rows, Tremont
+  assert.doesNotMatch(walls,/cityRelief/);
+});
+test('the Green Monster wears its scoreboard on the surface the squirrel climbs',()=>{
+  const craft=read('js/systems/fenway-craft.js');
+  assert.match(craft,/new THREE\.Mesh\(ramp,new THREE\.MeshStandardMaterial\(\{map:monsterFace\(\)/);
+  assert.doesNotMatch(craft,/enamel\(group,\{title:'GREEN MONSTER'/,'a sign behind the slope is never seen');
+});
