@@ -537,6 +537,9 @@ function stageHeroTree(file, targetH, mount, background) {
       o.material.metalness = 0; o.material.roughness = 1;
       if (o.material.name.endsWith('_Leaves')) {
         o.material.color.setHex(0xb9bf8c);
+        // The leaf picture is a hard cutout. Blending it cost a full layer per
+        // card, sorted wrongly, and kept snow (opaque surfaces only) off crowns.
+        o.material.transparent = false; o.material.depthWrite = true; o.material.alphaTest = .35;
         clearNearLeaves(o.material);
       } else {
         o.material.color.setHex(0xbccdd0); // elm brown, not terracotta

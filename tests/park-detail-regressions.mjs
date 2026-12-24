@@ -37,5 +37,6 @@ test('the monument and fountain carry the figures they are known for',()=>{
 test('limbs and roots take the bark of the tree they grow from',()=>{
   assert.match(read('js/world/trees.js'),/S\.elmBark = source;/);
   assert.match(read('js/world/trees.js'),/metalness = 0; o\.material\.roughness = 1/,'leaves must not mirror the sky');
+  assert.match(read('js/world/trees.js'),/transparent = false; o\.material\.depthWrite = true; o\.material\.alphaTest/,'crowns must be opaque cutouts, or snow skips them');
   assert.match(read('js/systems/canopy.js'),/map: S\.elmBark\?\.map \|\| barkTex\(\)/);
 });
