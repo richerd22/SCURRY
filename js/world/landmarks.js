@@ -10,6 +10,7 @@ import { BREWER_FOUNTAIN, PARK_ST_HEADHOUSE, STATE_HOUSE } from './boston-landma
 import { toast } from '../ui/hud.js';
 import { registerSeat } from '../systems/seating.js';
 import { branchSurfaceHeight } from '../systems/collision.js';
+import { statueGroup } from './statue.js';
 import { createSwanBoat } from './swan-boat.js';
 import { SWAN_FLEET, swanDriftPose } from './swan-fleet.js';
 import { GARDEN_ART } from './garden-art-facts.js';
@@ -216,24 +217,6 @@ function buildStateHouse(scene) {
 // --- Soldiers and Sailors Monument on the central hill ---
 const columnMat = new THREE.MeshStandardMaterial({ map: fluteTex(), roughness: 0.9 });
 const reliefMat = new THREE.MeshStandardMaterial({ map: reliefTex(), roughness: 0.55, metalness: 0.55 });
-// one composed corner figure for the monument's bottom tier: a flared
-// draped robe, hips, torso, head, and two arms in a classical pose -
-// the same composed-shape honesty as the Brewer Fountain figures
-function monumentFigure() {
-  const f = new THREE.Group();
-  cyl(0.14, 0.30, 0.72, bronze, 0, 0.36, 0, f, 9);            // robe
-  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.19, 9, 7), bronze);
-  hips.scale.set(1.05, 0.75, 1); hips.position.y = 0.74; hips.castShadow = true; f.add(hips);
-  const torso = cyl(0.115, 0.165, 0.5, bronze, 0, 1.06, 0, f, 8);
-  torso.rotation.x = 0.05;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 9, 7), bronze);
-  head.position.set(0, 1.47, 0.01); head.castShadow = true; f.add(head);
-  const armA = cyl(0.045, 0.055, 0.52, bronze, 0.24, 1.02, 0.06, f, 6); // bent across the body
-  armA.rotation.z = 0.5; armA.rotation.x = -0.5;
-  const armB = cyl(0.045, 0.055, 0.5, bronze, -0.23, 0.98, 0, f, 6);    // hanging
-  armB.rotation.z = -0.25;
-  return f;
-}
 function buildMonument(scene) {
   const g = new THREE.Group();
   const x = 60, z = -45, gy = groundHeight(x, z);
@@ -251,15 +234,12 @@ function buildMonument(scene) {
   for (const [px, pz, ry] of [[0, 3.03, 0], [0, -3.03, 0], [3.03, 0, 1], [-3.03, 0, 1]]) {
     box(ry ? 0.1 : 3.4, 1.5, ry ? 3.4 : 0.1, reliefMat, px, 3.5, pz, g, false);
   }
-  // four corner figures on the bottom tier (War, Peace, and friends).
-  // v0.6.27: composed figures - draped robe, torso, arms - replacing
-  // the old cylinder-and-ball placeholders. Each faces its corner.
-  for (const [fx, fz] of [[-4.9, -4.9], [4.9, -4.9], [-4.9, 4.9], [4.9, 4.9]]) {
-    box(0.55, 0.5, 0.55, granite, fx, 1.45, fz, g);
-    const fig = monumentFigure();
-    fig.position.set(fx, 1.7, fz);
-    fig.rotation.y = Math.atan2(fx, fz);
-    g.add(fig);
+  // Milmore's four corner bronzes, each facing out over its own corner.
+  const bronzes = [];
+  for (const [name, fx, fz] of [['peace', 4.9, 4.9], ['sailor', -4.9, 4.9], ['history', -4.9, -4.9], ['soldier', 4.9, -4.9]]) {
+    box(0.86, 0.5, 0.86, granite, fx, 1.45, fz, g);
+    box(0.7, 0.08, 0.7, bronze, fx, 1.74, fz, g);
+    bronzes.push({ name, x: fx, y: 1.78, z: fz, yaw: Math.atan2(fx, fz), scale: 1.2 });
     S.solids.push({ x: x + fx, z: z + fz, r: 0.45, minY: gy + 1.2, maxY: gy + 4 });
   }
   // the column: lathe-turned with entasis + fluting, capital on top
@@ -273,21 +253,10 @@ function buildMonument(scene) {
   }
   cyl(1.5, 1.18, 0.75, stone, 0, 21.55, 0, g, 14);
   box(3.1, 0.5, 3.1, stone, 0, 22.2, 0, g);
-  // allegorical figure on top, flag staff in hand
-  cyl(0.32, 0.42, 1.9, bronze, 0, 23.4, 0, g, 8);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), bronze);
-  head.position.set(0, 24.6, 0); head.castShadow = true; g.add(head);
-  // arms (v0.6.27): the right reaches up to the staff, the left hangs
-  // with a drape over the shoulder - silhouette only at this height,
-  // but the old figure was armless and read as a chess pawn
-  const armR = cyl(0.055, 0.065, 0.85, bronze, 0.33, 23.95, 0.05, g, 6);
-  armR.rotation.z = -0.95;
-  const armL = cyl(0.055, 0.065, 0.8, bronze, -0.45, 23.85, 0, g, 6);
-  armL.rotation.z = 0.18;
-  const drape = box(0.3, 0.7, 0.1, bronze, -0.16, 23.85, 0.3, g, false);
-  drape.rotation.x = 0.15;
-  cyl(0.035, 0.035, 2.4, bronze, 0.62, 24.1, 0, g, 5);
-  box(0.07, 1.05, 0.72, bronze, 0.62, 24.75, 0.38, g, false);
+  // America on a drum tall enough to clear the capital from the lawn
+  cyl(0.95, 1.1, 0.9, stone, 0, 22.9, 0, g, 14);
+  bronzes.push({ name: 'america', x: 0, y: 23.35, z: 0, yaw: 0, scale: 2 });
+  g.add(statueGroup(bronzes, bronze));
   g.position.set(x, gy, z);
   scene.add(g);
   S.solids.push({ x, z, r: 3.1, minY: gy, maxY: gy + 25 }); // pedestal + column core; the steps stay walkable
@@ -408,23 +377,6 @@ function fountainFlowTex() {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-function fountainFigure() {
-  const f = new THREE.Group();
-  box(0.62, 0.75, 0.62, granite, 0, 0.72, 0, f);            // plinth out of the basin water
-  box(0.5, 0.24, 0.5, bronze, 0, 1.2, -0.04, f);           // seat
-  const hips = new THREE.Mesh(new THREE.SphereGeometry(0.21, 9, 7), bronze);
-  hips.scale.set(1.1, 0.7, 1); hips.position.set(0, 1.4, 0); hips.castShadow = true; f.add(hips);
-  const torso = cyl(0.13, 0.19, 0.55, bronze, 0, 1.76, -0.03, f, 8);
-  torso.rotation.x = 0.08;
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 9, 7), bronze);
-  head.position.set(0, 2.16, -0.01); head.castShadow = true; f.add(head);
-  const lap = box(0.36, 0.13, 0.52, bronze, 0, 1.36, 0.3, f);  // thighs, sloping down-forward
-  lap.rotation.x = 0.5;
-  box(0.34, 0.4, 0.12, bronze, 0, 1.02, 0.52, f);          // shins to the basin
-  const arm = cyl(0.05, 0.06, 0.52, bronze, 0.27, 1.58, 0.08, f, 6);
-  arm.rotation.z = 0.35; arm.rotation.x = -0.4;
-  return f;
-}
 function buildBrewerFountain(scene) {
   const g = new THREE.Group();
   const { x,z } = BREWER_FOUNTAIN, gy = groundHeight(x,z);
@@ -459,14 +411,13 @@ function buildBrewerFountain(scene) {
     const ped = new THREE.Mesh(new THREE.LatheGeometry(prof, 14), bronzeDS);
     ped.castShadow = true; ped.receiveShadow = true; g.add(ped);
   }
-  // four seated figures at the diagonals, facing out over the basin
-  for (let i = 0; i < 4; i++) {
-    const a = Math.PI / 4 + i * Math.PI / 2;
-    const f = fountainFigure();
-    f.position.set(Math.sin(a) * 1.5, 0, Math.cos(a) * 1.5);
-    f.rotation.y = a;
-    g.add(f);
-  }
+  // Neptune, Amphitrite, Acis and Galatea at the diagonals, facing out
+  const bronzes = ['neptune', 'amphitrite', 'acis', 'galatea'].map((name, i) => {
+    const a = Math.PI / 4 + i * Math.PI / 2, sx = Math.sin(a) * 1.3, sz = Math.cos(a) * 1.3;
+    const plinth = box(0.62, 0.55, 0.72, granite, sx, 0.98, sz, g);
+    plinth.rotation.y = a;
+    return { name, x: sx, y: 0.86, z: sz, yaw: a };
+  });
   // lower bowl + its water, column, upper bowl + its water
   {
     const bowl = [[0.3, 2.3], [1.2, 2.42], [2.05, 2.62], [2.3, 2.78], [2.34, 2.86]]
@@ -518,10 +469,10 @@ function buildBrewerFountain(scene) {
     lip.rotation.x = Math.PI / 2; lip.position.y = 0.82; lip.castShadow = true; g.add(lip);
   }
   cyl(0.16, 0.21, 1.05, bronze, 0, 3.1, 0, g, 10);
-  // finial: one standing figure, same composed-shape honesty as the four below
-  cyl(0.09, 0.15, 0.52, bronze, 0, 4.12, 0, g, 8);
-  const fh = new THREE.Mesh(new THREE.SphereGeometry(0.115, 9, 7), bronze);
-  fh.position.set(0, 4.48, 0); fh.castShadow = true; g.add(fh);
+  // finial: a robed figure over the upper bowl
+  cyl(0.14, 0.2, 0.5, bronze, 0, 3.86, 0, g, 10);
+  bronzes.push({ name: 'peace', x: 0, y: 4.1, z: 0, scale: .62 });
+  g.add(statueGroup(bronzes, bronze));
   g.position.set(x, gy, z);
   scene.add(g);
   S.solids.push({ x, z, r: 4.8, minY: gy, maxY: gy + .96 });

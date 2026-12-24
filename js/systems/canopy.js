@@ -405,7 +405,8 @@ function buildPerch(scene, trees) {
 export function buildCanopy(scene, trees) {
   if (built) return;
   built = true;
-  barkMat = new THREE.MeshStandardMaterial({ map: barkTex(), roughness: 1 });
+  // the elms' own bark once their models are in, the drawn one otherwise
+  barkMat = new THREE.MeshStandardMaterial({ map: S.elmBark?.map || barkTex(), color: S.elmBark?.color || 0xffffff, roughness: 1 });
   routeMat = barkMat.clone();
   routeMat.emissive.setHex(0xb3c2dc);
   routeMat.emissiveMap = barkMat.map;

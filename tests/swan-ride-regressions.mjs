@@ -59,7 +59,7 @@ test('full physical bridge passage has an actual real-mesh and full-hull QA gate
  assert.match(main,/actualHullMinBank:minHullBank/);
  assert.match(browser,/underpass\.minMargin>=\.15/);
  assert.match(browser,/underpass\.actualHullMinBank>\.35/);
- assert.match(browser,/checkScene\('swanunderpass'\)/);
+ assert.match(browser,/\['swanunderpass'\]/);
 });
 
 test('14 real swan dock solid obstacles protect the visible fixtures',()=>{

@@ -77,6 +77,7 @@ function cityRelief(arrays, seq, nrm, fixed, cA, cB, yBot, w, h) {
 // townhouse scale - 8 m party-wall units, parlor floor raised over a
 // basement, stoops, iron rails, stone cornices. The State House end
 // steps up the terrace with the terrain, like the real street.
+const DOOR_PAINT = [0x1f1a16, 0x5b1f1c, 0x1d3a2c, 0x20314a, 0x1f1a16, 0x6a5320];
 export function buildBeaconRow(scene, groundHeight) {
   const R = rng(20261117);
   const bases = ['#6d4630', '#59392a', '#7d5a3c', '#66453a'];
@@ -93,7 +94,7 @@ export function buildBeaconRow(scene, groundHeight) {
   const stoneMat = new THREE.MeshStandardMaterial({ color: 0xcfc4ae, roughness: 0.9 });
   const graniteMat = new THREE.MeshStandardMaterial({ color: 0x8f887a, roughness: 0.95 });
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x2e2c2a, roughness: 1 });
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0x1f1a16, roughness: 0.8 });
+  const doorMat = new THREE.MeshStandardMaterial({ roughness: 0.55 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.55, metalness: 0.6 });
   const glassDark = new THREE.MeshStandardMaterial({ color: 0x222a34, roughness: 0.35, metalness: 0.15 });
   const glassLit = new THREE.MeshStandardMaterial({
@@ -103,7 +104,7 @@ export function buildBeaconRow(scene, groundHeight) {
 
   const bodies = [[], [], [], []], bows = [], bowWinDark = [], bowWinLit = [];
   const cornices = [], caps = [], stoops = [], doors = [], rails = [];
-  const lintels = [], sills = [];
+  const lintels = [], sills = [], bowTrim = [], bowBands = [], boxes = [], blooms = [];
   // recessed glass (v0.6.23): real panes set into the flat fronts, sitting
   // a hand's width behind the lintel/sill faces so the stone frames them.
   // The painted window border stays visible around each pane.
@@ -121,10 +122,25 @@ export function buildBeaconRow(scene, groundHeight) {
       const dx = cx + 2.1;
       stoops.push({ p: [dx, base + 0.48, frontZ + 0.8], s: [2.1, 0.96, 1.7] });
       stoops.push({ p: [dx, base + 0.24, frontZ + 2.05], s: [2.1, 0.48, 0.85] });
-      doors.push({ p: [dx, base + 2.2, frontZ + 0.07], s: [1.2, 2.5, 0.12] });
+      doors.push({ p: [dx, base + 2.2, frontZ + 0.07], s: [1.2, 2.5, 0.12], c: DOOR_PAINT[(x / 8 & 0x7fffffff) % DOOR_PAINT.length] });
       // area railings along the front line
-      rails.push({ p: [cx, base + 1.04, frontZ + 1.62], s: [7.8, 0.06, 0.06] });
-      rails.push({ p: [cx, base + 0.58, frontZ + 1.62], s: [7.8, 0.05, 0.05] });
+      // (stopping either side of the stoop, waist high to a passer-by)
+      for (const [a, b] of [[cx - 3.9, dx - 1.12], [dx + 1.12, cx + 3.9]]) {
+        const w = b - a, mid = (a + b) / 2;
+        if (w < .3) continue;
+        rails.push({ p: [mid, base + 1.62, frontZ + 1.62], s: [w, 0.05, 0.05] });
+        rails.push({ p: [mid, base + 0.86, frontZ + 1.62], s: [w, 0.04, 0.04] });
+        const n = Math.max(2, Math.round(w / .26));
+        for (let i = 0; i <= n; i++) rails.push({ p: [a + w * i / n, base + 1.2, frontZ + 1.62], s: [.025, 1.02, .025] });
+      }
+      // handrails down the stoop, a stone door case and its fanlight
+      for (const s of [-1.02, 1.02]) {
+        rails.push({ p: [dx + s, base + 1.9, frontZ + 0.95], s: [.045, .045, 1.5] });
+        for (const z of [.25, 1.65]) rails.push({ p: [dx + s, base + 1.42, frontZ + z], s: [.04, .96, .04] });
+        lintels.push({ p: [dx + s * .72, base + 2.3, frontZ + .1], s: [.2, 2.75, .22] });
+      }
+      lintels.push({ p: [dx, base + 3.78, frontZ + .14], s: [1.95, .26, .34] });
+      flatLit.push({ p: [dx, base + 3.53, frontZ + .1], s: [1.16, .2, .06] });
       // bow front on most units: a half-cylinder bay with its own glass
       let bowOff = null, bowTop = 0;
       if (R() < 0.72) {
@@ -138,8 +154,23 @@ export function buildBeaconRow(scene, groundHeight) {
               s: [0.66, 1.55, 0.08], ry: a,
             };
             (R() < 0.35 ? bowWinLit : bowWinDark).push(item);
+            // each bow window gets its stone and a glazing bar
+            const on = (r, y, s) => ({ p: [bx + Math.sin(a) * r, base + h * fy + y, frontZ - 0.25 + Math.cos(a) * r], s, ry: a });
+            bowTrim.push(on(1.95, .87, [.92, .17, .16]), on(1.97, -.85, [.92, .12, .24]), on(2.0, 0, [.72, .045, .05]),
+              on(1.95, 0, [.05, 1.55, .13]));
+            for (const s of [-.39, .39]) bowTrim.push({ p: [bx + Math.sin(a) * 1.94 + Math.cos(a) * s, base + h * fy, frontZ - 0.25 + Math.cos(a) * 1.94 - Math.sin(a) * s], s: [.09, 1.6, .12], ry: a });
+            if (fy === .3) {
+              boxes.push(on(2.08, -.68, [.78, .2, .24]));
+              for (let k = 0; k < 5; k++) {
+                const s = (k - 2) * .15, tint = (x / 8 + k) & 1;
+                blooms.push({ p: [bx + Math.sin(a) * 2.1 + Math.cos(a) * s, base + h * fy - .52 + (k & 1) * .04, frontZ - 0.25 + Math.cos(a) * 2.1 - Math.sin(a) * s],
+                  s: [.1, .1, .1], c: k & 1 ? 0x3f6a2c : tint ? 0xc4473f : 0xe9d9df });
+              }
+            }
           }
         }
+        for (const [y, r, d] of [[.12, 1.05, .24], [h * .42 - 1.15, 1.03, .14], [h * .66 - 1.15, 1.03, .14], [bh - .1, 1.09, .34]])
+          bowBands.push({ p: [bx, by + y, frontZ - 0.25], s: [r, d, r] });
       }
       // fence-line relief (v0.6.18): the flat fronts were texture-only, so
       // at the fence they read flat. Give every painted window a real
@@ -174,7 +205,10 @@ export function buildBeaconRow(scene, groundHeight) {
   if (bows.length) scene.add(instanced(bowGeo, bowMat, bows));
   if (bowWinDark.length) scene.add(instanced(boxGeo(), glassDark, bowWinDark));
   if (bowWinLit.length) scene.add(instanced(boxGeo(), glassLit, bowWinLit));
-  scene.add(instanced(boxGeo(), stoneMat, cornices));
+  scene.add(instanced(boxGeo(), stoneMat, [...cornices, ...bowTrim]));
+  scene.add(instanced(bowGeo, stoneMat, bowBands));
+  scene.add(instanced(boxGeo(), ironMat, boxes));
+  scene.add(instanced(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: .9 }), blooms));
   scene.add(instanced(boxGeo(), roofMat, caps));
   scene.add(instanced(boxGeo(), graniteMat, stoops));
   scene.add(instanced(boxGeo(), doorMat, doors));
@@ -443,7 +477,6 @@ export function buildTremontRow(scene, groundHeight, lawnHeight) {
 export function buildCharlesStreet(scene, groundHeight) {
   const R = rng(20261118);
   const concrete = new THREE.MeshStandardMaterial({ color: 0x9b968b, roughness: 0.95 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xd8d5cc, roughness: 0.8 });
   const ironMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.55, metalness: 0.6 });
   const bulbMat = new THREE.MeshStandardMaterial({
     color: 0x443b28, emissive: 0xffc37a, emissiveIntensity: 0.12, roughness: 0.4,
@@ -481,13 +514,6 @@ export function buildCharlesStreet(scene, groundHeight) {
     scene.add(slope);
   }
   for(const ramp of sidewalks.ramps)S.platformBoxes.push(ramp.collision);
-
-  // crosswalk zebras at the three path crossings
-  const stripes = [];
-  for (const cz of [-70, -18, 30]) {
-    for (let i = 0; i < 6; i++) stripes.push({ p: [-56.5 + i * 2.6, 0.055, cz], s: [1.7, 0.03, 3.6] });
-  }
-  scene.add(instanced(boxGeo(), stripeMat, stripes));
 
   // street lamps: plain posts + emissive bulbs (no PointLights - the park
   // lamps carry the light budget; these join the city-glow system instead)

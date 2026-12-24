@@ -16,7 +16,7 @@ mkdirSync(out, { recursive: true });
 const faults = [];
 const retiredModel = /\/assets\/models\/(?:garden|fenway|fenway-neighborhood|cityhall|hatchshell)\.glb$/;
 const results = [];
-const browser = await chromium.launch({
+const launch = () => chromium.launch({
   headless: true,
   args: [
     '--use-angle=swiftshader',
@@ -24,7 +24,8 @@ const browser = await chromium.launch({
     '--disable-gpu-sandbox',
   ],
 });
-async function checkScene(pose, mobile = false, eye = 0.25, hour = 17.6) {
+const browser = await launch();
+async function checkScene(browser, pose, mobile = false, eye = 0.25, hour = 17.6) {
   const context = await browser.newContext({
     viewport: mobile ? { width: 390, height: 844 } :
       pose === 'seat-chairs' ? { width: 800, height: 560 } : { width: 1024, height: 720 },
@@ -98,14 +99,14 @@ async function checkScene(pose, mobile = false, eye = 0.25, hour = 17.6) {
         const { S } = await import('/js/state.js');
         const { Raycaster, Vector3 } = await import('three');
         const ribbons = S.scene.children.filter(mesh => mesh.geometry?.type === 'BufferGeometry' &&
-          mesh.material?.customProgramCacheKey?.() === 'gravel-detail');
+          ['gravel-detail', 'sett-detail'].includes(mesh.material?.customProgramCacheKey?.()));
         return [-18, -12.95].map(z => {
           const ray = new Raycaster(new Vector3(2.4, 20, z), new Vector3(0, -1, 0));
           return ray.intersectObjects(ribbons, false)[0]?.face.normal.y ?? 0;
         });
       });
       assert.ok(mallHits[0] > 0, 'the Mall gravel apron must face up and render from above');
-      assert.ok(mallHits[1] > 0, 'the Mall gravel shoulder must face up and render from above');
+      assert.ok(mallHits[1] > 0, 'the Mall sett edging must face up and render from above');
     }
     if (pose === 'lamps' && hour === 0) {
       const lighting = await page.evaluate(async () => {
@@ -125,7 +126,7 @@ async function checkScene(pose, mobile = false, eye = 0.25, hour = 17.6) {
           subduedPond: pond.emissiveIntensity < S.waterMat.emissiveIntensity,
         };
         const materials = [...new Set(S.scene.children.map(mesh => mesh.material).filter(material =>
-          ['lawn-detail', 'gravel-detail'].includes(material?.customProgramCacheKey?.())))];
+          ['lawn-detail', 'gravel-detail', 'sett-detail'].includes(material?.customProgramCacheKey?.())))];
         const combinedMaterials = materials.filter(material => {
           const shader = { ...ShaderLib.standard, uniforms: {} };
           material.onBeforeCompile(shader);
@@ -146,7 +147,7 @@ async function checkScene(pose, mobile = false, eye = 0.25, hour = 17.6) {
         'Frog Pond must use a separate, subdued cool grade at midnight');
       assert.ok(lighting.poolLevel > 0, 'post-lamp ground pools must be lit at midnight');
       assert.equal(lighting.combinedMaterials, 3,
-        'lawn, gravel and shoulders must retain their surface detail under the post lamps');
+        'lawn, gravel and setts must retain their surface detail under the post lamps');
       assert.ok(lighting.fill < lighting.duskFill * 0.65,
         'midnight hemisphere fill must leave the ground noticeably darker than dusk');
     }
@@ -190,6 +191,7 @@ async function checkScene(pose, mobile = false, eye = 0.25, hour = 17.6) {
     console.log(title + ': PASS ' + JSON.stringify(info));
   } catch (error) {
     faults.push(title + ': ' + (error.stack || error));
+    console.log(title + ': FAIL ' + error.message);
     results.push({ title, status: 'FAIL' });
     try { await page.screenshot({ path: out + '/' + title + '-failure.png' }); }
     catch { /* no screenshot possible after an unavailable page */ }
@@ -1624,28 +1626,36 @@ try {
     await checkBootRecovery();
   }
   if (suite==='all'||suite==='visuals') {
-    await checkScene('spawn');
-    await checkScene('garden');
-    await checkScene('lamps', false, 0.25, 0);
-    await checkScene('bench',false,1.7);
-    await checkScene('seat-chairs',false,1.7);
-    await checkScene('tdgarden');
-    await checkScene('tdgardenbowl');
-    await checkScene('fenway');
-    await checkScene('fenwaycitgo');
-    await checkScene('cityhallfacade');
-    await checkScene('esplanadeshell');
-    await checkScene('fenwayhood');
-    await checkScene('gardenisland');
-    await checkScene('swanunderpass');
-    // These are separate from the physics raycast: preserve visual
-    // evidence of the correctly oriented crossing and dry south dock.
-    await checkScene('bridge');
-    await checkScene('swanclose');
-    await checkScene('geese');
-    await checkScene('charles');
-    await checkScene('charles',false,1.7);
-    await checkScene('spawn',true);
+    // Every scene is its own page and its own checks, so two browsers
+    // share them; one after another they brushed CI's fifteen-minute limit.
+    const scenes = [
+      ['spawn'],
+      ['garden'],
+      ['lamps', false, 0.25, 0],
+      ['bench',false,1.7],
+      ['seat-chairs',false,1.7],
+      ['tdgarden'],
+      ['tdgardenbowl'],
+      ['fenway'],
+      ['fenwaycitgo'],
+      ['cityhallfacade'],
+      ['esplanadeshell'],
+      ['fenwayhood'],
+      ['gardenisland'],
+      ['swanunderpass'],
+      ['bridge'],
+      ['swanclose'],
+      ['geese'],
+      ['charles'],
+      ['charles',false,1.7],
+      ['spawn',true],
+    ];
+    const second = await launch();
+    try {
+      await Promise.all([browser, second].map(async own => {
+        while (scenes.length) await checkScene(own, ...scenes.shift());
+      }));
+    } finally { await second.close(); }
   }
 } finally {
   await browser.close();

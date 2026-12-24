@@ -109,6 +109,42 @@ function fitCrown(rec, leaves, group) {
 }
 
 const up = new THREE.Vector3(0, 1, 0);
+// Buttress roots: one skin that swells out of the trunk and runs down five
+// ridges to wherever the lawn really is.
+function rootFlare(rec, radius, baseAngle) {
+  const seg = 30, rows = [[0, 1], [.1, .62], [.26, .32], [.5, .13], [.82, .03], [1.25, -.03]];
+  const pos = [], uv = [], idx = [];
+  rows.forEach(([rise, spread], r) => {
+    for (let i = 0; i <= seg; i++) {
+      const a = i / seg * Math.PI * 2, ridge = Math.pow(.5 + .5 * Math.cos((a - baseAngle) * 5 + .7 * Math.sin(a * 2)), 1.6);
+      const reach = radius * (1.02 + spread * (.32 + (1.35 + .3 * Math.sin(a * 3 + baseAngle)) * ridge));
+      const x = Math.cos(a) * reach, z = Math.sin(a) * reach;
+      const lawn = visibleGroundHeight(rec.x + x, rec.z + z) - rec.gy;
+      const y = r ? lawn * (1 - rise / 1.25) + radius * 1.7 * rise * (1 - .25 * spread) : lawn - .05;
+      pos.push(x, y, z); uv.push(i / seg * 2, y / (radius * 6));
+      if (r && i < seg) {
+        const p = (r - 1) * (seg + 1) + i, q = p + seg + 1;
+        idx.push(p, q, p + 1, p + 1, q, q + 1);
+      }
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Every limb and root wears the bark of the tree model it grows from.
+function wearModelBark(source) {
+  if (S.elmBark || !source.map) return;
+  S.elmBark = source;
+  for (const m of [trunkMat, trunkMat2]) {
+    m.map = source.map; m.color.copy(source.color); m.normalMap = source.normalMap; m.needsUpdate = true;
+  }
+}
+
 function trunkDetails(scene, rec, radius, baseAngle, hollow = false) {
   const limbs = [];
   function taper(from, to, bottom, top) {
@@ -118,14 +154,7 @@ function trunkDetails(scene, rec, radius, baseAngle, hollow = false) {
       new THREE.Quaternion().setFromUnitVectors(up, axis.normalize()), new THREE.Vector3(1, 1, 1));
     limbs.push(geo.applyMatrix4(matrix));
   }
-  for (let i = 0; i < 4; i++) {
-    const angle = baseAngle + i * Math.PI / 2 + .19 * Math.sin(i * 7);
-    const dx = Math.cos(angle), dz = Math.sin(angle);
-    const reach = radius * (1.85 + .38 * Math.sin(angle * 5));
-    const y = visibleGroundHeight(rec.x + dx * reach, rec.z + dz * reach) - rec.gy;
-    taper(new THREE.Vector3(dx * reach, y - .025, dz * reach),
-      new THREE.Vector3(dx * radius * .38, radius * 1.22, dz * radius * .38), radius * .13, radius * .53);
-  }
+  limbs.push(rootFlare(rec, radius, baseAngle));
   const h = rec.crown.y - rec.gy;
   for (let i = 0; i < 2; i++) {
     const angle = baseAngle + i * 2.45;
@@ -501,7 +530,19 @@ function stageHeroTree(file, targetH, mount, background) {
     m.position.x -= (meta.ax - meta.cx) * s;
     m.position.z -= (meta.az - meta.cz) * s;
     shadowify(m);
-    m.traverse(o => { if (o.isMesh && o.material.name.endsWith('_Leaves')) clearNearLeaves(o.material); });
+    m.traverse(o => { 
+      if (!o.isMesh) return;
+      // the model ships its bark and leaves as polished metal, which mirrors
+      // the sky and turns whole crowns mint
+      o.material.metalness = 0; o.material.roughness = 1;
+      if (o.material.name.endsWith('_Leaves')) {
+        o.material.color.setHex(0xb9bf8c);
+        clearNearLeaves(o.material);
+      } else {
+        o.material.color.setHex(0xbccdd0); // elm brown, not terracotta
+        wearModelBark(o.material);
+      }
+    });
     const g = new THREE.Group();
     g.add(m);
     return g;
