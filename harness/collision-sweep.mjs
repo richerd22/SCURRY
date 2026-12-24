@@ -55,12 +55,12 @@ try {
     await page.evaluate(() => window.__scurryCollisionSweep.finish());
   };
 
-  const approach = async (name,x,z,yaw,steps,check,seedY=0,jump=false,walk=true) => {
-    await page.evaluate(({x,z,yaw,seedY}) => {
+  const approach = async (name,x,z,yaw,steps,check,seedY=0,jump=false,walk=true,perch=false) => {
+    await page.evaluate(({x,z,yaw,seedY,perch}) => {
       const qa=window.__scurryQA;
       qa.place(x,seedY,z,yaw);
-      window.__scurryCollisionSweep.prepareApproach(x,qa.state().floor,z,yaw);
-    },{x,z,yaw,seedY});
+      window.__scurryCollisionSweep.prepareApproach(x,perch ? seedY : qa.state().floor,z,yaw);
+    },{x,z,yaw,seedY,perch});
     if (walk) await page.keyboard.down('w');
     if (jump) await page.keyboard.down(' ');
     let trace;
@@ -146,7 +146,7 @@ try {
   await approach('Gate leaf top rail',leaf.x0+.8,leaf.z0+.1,Math.atan2(leaf.x0-leaf.x1,leaf.z0-leaf.z1),40,({start,end})=>{
     assert.ok(Math.abs(start.y-leaf.rail.y0)<.25,'the hinge end must hold the squirrel: '+start.y);
     assert.ok(end.x>start.x+.5&&end.y<start.y&&end.y>leaf.rail.y1-.02,'the rail must carry it toward the latch');
-  },leaf.rail.y0);
+  },leaf.rail.y0,false,true,true);
   await portal('dive into the burrow','inBurrow');
   for (const [realm,label,flag] of [
     ['fenway','long west run','inFenway'],['garden','north run','inGarden'],
