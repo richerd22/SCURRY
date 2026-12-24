@@ -616,10 +616,11 @@ function buildPerimeter(scene) {
   }
   // Turn-of-century park fence vocabulary: thicker regular uprights,
   // close slender pickets, and spear-tip silhouettes readable at 25cm.
-  placeVertical(posts,new THREE.CylinderGeometry(.055,.07,1.09,7),1.09,.545);
+  // Thousands are always in view, so the shafts have no hidden end caps.
+  placeVertical(posts,new THREE.CylinderGeometry(.055,.07,1.09,7,1,true),1.09,.545);
   placeVertical(posts,new THREE.ConeGeometry(.078,.16,5),.16,1.17);
-  placeVertical(pickets,new THREE.CylinderGeometry(.018,.021,1.05,5),1.05,.525);
-  placeVertical(pickets,new THREE.ConeGeometry(.042,.115,5),.115,1.1075);
+  placeVertical(pickets,new THREE.CylinderGeometry(.018,.021,1.05,4,1,true),1.05,.525);
+  placeVertical(pickets,new THREE.ConeGeometry(.042,.115,4),.115,1.1075);
 
   // Two locally graded horizontal rails, top one matched exactly to the
   // physical jump-on platform at ground + .975m at each panel midpoint.

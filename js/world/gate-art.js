@@ -11,8 +11,8 @@ import { makeParkEntranceLayout, makeGateLeaves, GATE_LEAF } from './entrance-la
 // bars at squirrel height, a ring frieze and a top rail that dips to the latch.
 export function gateLeafGeometry() {
   const { width: W, hinge, latch } = GATE_LEAF, parts = [], top = x => hinge + (latch - hinge) * x / W;
-  const rod = (x, y0, y1, r) => parts.push(new THREE.CylinderGeometry(r, r, y1 - y0, 6).translate(x, (y0 + y1) / 2, 0));
-  const spear = (x, y) => parts.push(new THREE.ConeGeometry(.034, .15, 5).translate(x, y + .07, 0));
+  const rod = (x, y0, y1, r) => parts.push(new THREE.CylinderGeometry(r, r, y1 - y0, r > .02 ? 6 : 3, 1, r < .02).translate(x, (y0 + y1) / 2, 0));
+  const spear = (x, y) => parts.push(new THREE.ConeGeometry(.034, .15, 4, 1, true).translate(x, y + .07, 0));
   const rail = (y0, y1, h) => {
     const len = Math.hypot(W, y1 - y0);
     parts.push(new THREE.BoxGeometry(len, h, .05).rotateZ(Math.atan2(y1 - y0, W)).translate(W / 2, (y0 + y1) / 2, 0));
@@ -25,7 +25,7 @@ export function gateLeafGeometry() {
     const x = i / n * W;
     rod(x, .12, top(x) + .06, .014); spear(x, top(x) + .06);
     if (i < n) rod(x - W / n / 2, .12, .66, .01);
-    parts.push(new THREE.TorusGeometry(.052, .009, 5, 10).translate(x - W / n / 2, top(x - W / n / 2) - .165, 0));
+    parts.push(new THREE.TorusGeometry(.052, .01, 3, 8).translate(x - W / n / 2, top(x - W / n / 2) - .165, 0));
   }
   return mergeGeometries(parts.map(g => g.toNonIndexed()));
 }

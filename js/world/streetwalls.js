@@ -104,7 +104,7 @@ export function buildBeaconRow(scene, groundHeight) {
 
   const bodies = [[], [], [], []], bows = [], bowWinDark = [], bowWinLit = [];
   const cornices = [], caps = [], stoops = [], doors = [], rails = [];
-  const lintels = [], sills = [], bowTrim = [], bowBands = [], boxes = [], blooms = [];
+  const pickets = [], lintels = [], sills = [], bowTrim = [], bowBands = [], boxes = [], blooms = [];
   // recessed glass (v0.6.23): real panes set into the flat fronts, sitting
   // a hand's width behind the lintel/sill faces so the stone frames them.
   // The painted window border stays visible around each pane.
@@ -131,7 +131,7 @@ export function buildBeaconRow(scene, groundHeight) {
         rails.push({ p: [mid, base + 1.62, frontZ + 1.62], s: [w, 0.05, 0.05] });
         rails.push({ p: [mid, base + 0.86, frontZ + 1.62], s: [w, 0.04, 0.04] });
         const n = Math.max(2, Math.round(w / .26));
-        for (let i = 0; i <= n; i++) rails.push({ p: [a + w * i / n, base + 1.2, frontZ + 1.62], s: [.025, 1.02, .025] });
+        for (let i = 0; i <= n; i++) pickets.push({ p: [a + w * i / n, base + 1.2, frontZ + 1.62], s: [.034, 1.02, 1] });
       }
       // handrails down the stoop, a stone door case and its fanlight
       for (const s of [-1.02, 1.02]) {
@@ -208,11 +208,12 @@ export function buildBeaconRow(scene, groundHeight) {
   scene.add(instanced(boxGeo(), stoneMat, [...cornices, ...bowTrim]));
   scene.add(instanced(bowGeo, stoneMat, bowBands));
   scene.add(instanced(boxGeo(), ironMat, boxes));
-  scene.add(instanced(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: .9 }), blooms));
+  scene.add(instanced(new THREE.OctahedronGeometry(1, 0), new THREE.MeshStandardMaterial({ roughness: .9 }), blooms));
   scene.add(instanced(boxGeo(), roofMat, caps));
   scene.add(instanced(boxGeo(), graniteMat, stoops));
   scene.add(instanced(boxGeo(), doorMat, doors));
   scene.add(instanced(boxGeo(), ironMat, rails));
+  scene.add(instanced(planeGeo(), ironMat, pickets)); // the row is only ever seen from the park
   if (lintels.length) scene.add(instanced(boxGeo(), stoneMat, lintels));
   if (sills.length) scene.add(instanced(boxGeo(), stoneMat, sills));
   if (flatDark.length) scene.add(instanced(boxGeo(), glassDark, flatDark));
