@@ -16,7 +16,7 @@ mkdirSync(out, { recursive: true });
 const faults = [];
 const retiredModel = /\/assets\/models\/(?:garden|fenway|fenway-neighborhood|cityhall|hatchshell)\.glb$/;
 const results = [];
-const browser = await chromium.launch({
+const launch = () => chromium.launch({
   headless: true,
   args: [
     '--use-angle=swiftshader',
@@ -24,7 +24,8 @@ const browser = await chromium.launch({
     '--disable-gpu-sandbox',
   ],
 });
-async function checkScene(pose, mobile = false, eye = 0.25, hour = 17.6) {
+const browser = await launch();
+async function checkScene(browser, pose, mobile = false, eye = 0.25, hour = 17.6) {
   const context = await browser.newContext({
     viewport: mobile ? { width: 390, height: 844 } :
       pose === 'seat-chairs' ? { width: 800, height: 560 } : { width: 1024, height: 720 },
@@ -190,6 +191,7 @@ async function checkScene(pose, mobile = false, eye = 0.25, hour = 17.6) {
     console.log(title + ': PASS ' + JSON.stringify(info));
   } catch (error) {
     faults.push(title + ': ' + (error.stack || error));
+    console.log(title + ': FAIL ' + error.message);
     results.push({ title, status: 'FAIL' });
     try { await page.screenshot({ path: out + '/' + title + '-failure.png' }); }
     catch { /* no screenshot possible after an unavailable page */ }
@@ -1624,28 +1626,36 @@ try {
     await checkBootRecovery();
   }
   if (suite==='all'||suite==='visuals') {
-    await checkScene('spawn');
-    await checkScene('garden');
-    await checkScene('lamps', false, 0.25, 0);
-    await checkScene('bench',false,1.7);
-    await checkScene('seat-chairs',false,1.7);
-    await checkScene('tdgarden');
-    await checkScene('tdgardenbowl');
-    await checkScene('fenway');
-    await checkScene('fenwaycitgo');
-    await checkScene('cityhallfacade');
-    await checkScene('esplanadeshell');
-    await checkScene('fenwayhood');
-    await checkScene('gardenisland');
-    await checkScene('swanunderpass');
-    // These are separate from the physics raycast: preserve visual
-    // evidence of the correctly oriented crossing and dry south dock.
-    await checkScene('bridge');
-    await checkScene('swanclose');
-    await checkScene('geese');
-    await checkScene('charles');
-    await checkScene('charles',false,1.7);
-    await checkScene('spawn',true);
+    // Every scene is its own page and its own checks, so two browsers
+    // share them; one after another they brushed CI's fifteen-minute limit.
+    const scenes = [
+      ['spawn'],
+      ['garden'],
+      ['lamps', false, 0.25, 0],
+      ['bench',false,1.7],
+      ['seat-chairs',false,1.7],
+      ['tdgarden'],
+      ['tdgardenbowl'],
+      ['fenway'],
+      ['fenwaycitgo'],
+      ['cityhallfacade'],
+      ['esplanadeshell'],
+      ['fenwayhood'],
+      ['gardenisland'],
+      ['swanunderpass'],
+      ['bridge'],
+      ['swanclose'],
+      ['geese'],
+      ['charles'],
+      ['charles',false,1.7],
+      ['spawn',true],
+    ];
+    const second = await launch();
+    try {
+      await Promise.all([browser, second].map(async own => {
+        while (scenes.length) await checkScene(own, ...scenes.shift());
+      }));
+    } finally { await second.close(); }
   }
 } finally {
   await browser.close();
